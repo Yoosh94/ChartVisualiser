@@ -89,3 +89,24 @@ export function isTseSessionHours(epochSec: number): boolean {
   const h = new Date(jstSec * 1000).getUTCHours();
   return h >= 9 && h < 15;
 }
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** A stored UTC instant as wall-clock text in a zone: "18:51 (Tue)", or "2026-05-26 18:51 (Tue)"
+ *  with the date. Times are only ever stored as UTC; this is the display step. */
+export function formatInZone(epochSec: number, ianaZone: string, withDate = false): string {
+  const d = new Date((epochSec + getUtcOffsetHours(epochSec, ianaZone) * 3600) * 1000);
+  const iso = d.toISOString();
+  return `${withDate ? `${iso.slice(0, 10)} ` : ''}${iso.slice(11, 16)} (${DAY_NAMES[d.getUTCDay()]})`;
+}
+
+/** Move a drawing (or a partial update to one) between stored UTC and the chart's shifted time
+ *  axis: +offsetSec to draw it, -offsetSec to store it. */
+export function shiftSpan<T extends { startTime?: number; endTime?: number }>(item: T, deltaSec: number): T {
+  if (deltaSec === 0) return item;
+  return {
+    ...item,
+    ...(item.startTime !== undefined && { startTime: item.startTime + deltaSec }),
+    ...(item.endTime !== undefined && { endTime: item.endTime + deltaSec }),
+  };
+}

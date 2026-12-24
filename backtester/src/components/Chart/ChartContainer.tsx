@@ -9,14 +9,14 @@ import type {
   CandlestickData,
 } from 'lightweight-charts';
 import { useStore } from '../../store/useStore';
-import type { Candle, PlacementStep, Timeframe, ChartBox } from '../../types';
+import type { Candle, PlacementStep, Timeframe, ChartBox, ChartLine, ChartRay, ChartFib } from '../../types';
 import { DEFAULT_FIB_LEVELS } from '../../types';
 import { aggregateCandles } from '../../utils/aggregation';
 import { htfProgress, formatRemaining, formatCloseClock } from '../../utils/htfCountdown';
 import { measureMove, formatPips, formatPoints, formatSpan, priceFormatFor, type Measurement } from '../../utils/pips';
 import { calculateEMA } from '../../utils/tradeCalculations';
 import { barsForDays, DEFAULT_CONTEXT_DAYS, lastTradingDays } from '../../utils/contextWindow';
-import { isTseSessionHours, isNyseRegularHours } from '../../utils/timezone';
+import { isTseSessionHours, isNyseRegularHours, shiftSpan } from '../../utils/timezone';
 import { BoxDrawingPrimitive } from './BoxDrawingPlugin';
 import type { BoxData, LineData, RayData, FibData, SessionBandData } from './BoxDrawingPlugin';
 import { computeExtendedHoursBands } from '../../utils/autoDrawings';
@@ -717,26 +717,14 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   const setPlacementTakeProfit = useStore((s) => s.setPlacementTakeProfit);
 
   // Drawing store selectors
-  const boxes = useStore((s) => s.boxes);
   const autoZones = useStore((s) => s.autoZones);   // CFD gap / swept-liquidity zones (reference chart only)
-  const lines = useStore((s) => s.lines);
-  const rays = useStore((s) => s.rays);
-  const fibs = useStore((s) => s.fibs);
   const drawingMode = useStore((s) => s.drawingMode);
   const activeDrawingTool = useStore((s) => s.activeDrawingTool);
   const setActiveDrawingTool = useStore((s) => s.setActiveDrawingTool);
   const drawingSettings = useStore((s) => s.drawingSettings);
-  const addBox = useStore((s) => s.addBox);
-  const addLine = useStore((s) => s.addLine);
-  const addRay = useStore((s) => s.addRay);
-  const addFib = useStore((s) => s.addFib);
-  const updateBox = useStore((s) => s.updateBox);
   const removeBox = useStore((s) => s.removeBox);
-  const updateLine = useStore((s) => s.updateLine);
   const removeLine = useStore((s) => s.removeLine);
-  const updateRay = useStore((s) => s.updateRay);
   const removeRay = useStore((s) => s.removeRay);
-  const updateFib = useStore((s) => s.updateFib);
   const removeFib = useStore((s) => s.removeFib);
   const emas = useStore((s) => s.emas);
 
@@ -745,6 +733,33 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   // --------------------------------------------------------------------------
   const displayTimezoneOffset = useStore((s) => s.displayTimezoneOffset);
   const offsetSec = displayTimezoneOffset * 3600;
+
+  // Drawings are stored in UTC; everything on this chart works on its shifted time axis. Convert
+  // here, in both directions, so nothing below has to think about it.
+  const storedBoxes = useStore((s) => s.boxes);
+  const boxes = useMemo(() => storedBoxes.map((d) => shiftSpan(d, offsetSec)), [storedBoxes, offsetSec]);
+  const storedLines = useStore((s) => s.lines);
+  const lines = useMemo(() => storedLines.map((d) => shiftSpan(d, offsetSec)), [storedLines, offsetSec]);
+  const storedRays = useStore((s) => s.rays);
+  const rays = useMemo(() => storedRays.map((d) => shiftSpan(d, offsetSec)), [storedRays, offsetSec]);
+  const storedFibs = useStore((s) => s.fibs);
+  const fibs = useMemo(() => storedFibs.map((d) => shiftSpan(d, offsetSec)), [storedFibs, offsetSec]);
+  const storeAddBox = useStore((s) => s.addBox);
+  const addBox = useCallback((d: ChartBox) => storeAddBox(shiftSpan(d, -offsetSec)), [storeAddBox, offsetSec]);
+  const storeUpdateBox = useStore((s) => s.updateBox);
+  const updateBox = useCallback((id: string, u: Partial<ChartBox>) => storeUpdateBox(id, shiftSpan(u, -offsetSec)), [storeUpdateBox, offsetSec]);
+  const storeAddLine = useStore((s) => s.addLine);
+  const addLine = useCallback((d: ChartLine) => storeAddLine(shiftSpan(d, -offsetSec)), [storeAddLine, offsetSec]);
+  const storeUpdateLine = useStore((s) => s.updateLine);
+  const updateLine = useCallback((id: string, u: Partial<ChartLine>) => storeUpdateLine(id, shiftSpan(u, -offsetSec)), [storeUpdateLine, offsetSec]);
+  const storeAddRay = useStore((s) => s.addRay);
+  const addRay = useCallback((d: ChartRay) => storeAddRay(shiftSpan(d, -offsetSec)), [storeAddRay, offsetSec]);
+  const storeUpdateRay = useStore((s) => s.updateRay);
+  const updateRay = useCallback((id: string, u: Partial<ChartRay>) => storeUpdateRay(id, shiftSpan(u, -offsetSec)), [storeUpdateRay, offsetSec]);
+  const storeAddFib = useStore((s) => s.addFib);
+  const addFib = useCallback((d: ChartFib) => storeAddFib(shiftSpan(d, -offsetSec)), [storeAddFib, offsetSec]);
+  const storeUpdateFib = useStore((s) => s.updateFib);
+  const updateFib = useCallback((id: string, u: Partial<ChartFib>) => storeUpdateFib(id, shiftSpan(u, -offsetSec)), [storeUpdateFib, offsetSec]);
 
   // Split view loads history for the LARGEST timeframe on screen — a weekly pane pulls ~a year —
   // so each pane keeps only its own span (Settings → context days). Re-drawing a year of 1m bars

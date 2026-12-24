@@ -27,7 +27,7 @@ import { serverLoadScreenshots } from '../utils/tradeSync';
 import {
   extractTradingDatesWithOffset, getCandlesForDate,
 } from '../utils/csvParser';
-import { getUtcOffsetHours, noonUtcSecondsForDateString, isTseSessionHours, isNyseRegularHours } from '../utils/timezone';
+import { getUtcOffsetHours, noonUtcSecondsForDateString, isTseSessionHours, isNyseRegularHours, shiftSpan } from '../utils/timezone';
 import {
   calculateTakeProfit, closeTrade, updateTradeExcursions,
   checkTradeHit, calculatePlaybookStats,
@@ -354,13 +354,6 @@ function contextDaysNeeded(state: {
     ? Math.max(...splitViewTimeframes(state.splitView).map(d))
     : d(state.mainTimeframe);
   return clampContextDays(days);
-}
-
-// Drawings are anchored in display-shifted time (placed from chart click coordinates, not raw
-// UTC) — when the resolved display offset changes (timezone switch, or paging across a DST
-// transition), shift them by the delta so they stay glued to the same candles.
-function shiftDrawingTimes<T extends { startTime: number; endTime: number }>(items: T[], deltaSec: number): T[] {
-  return deltaSec === 0 ? items : items.map(item => ({ ...item, startTime: item.startTime + deltaSec, endTime: item.endTime + deltaSec }));
 }
 
 // Debounced mirror of drawings to the durable server store — batches rapid edits (e.g. dragging
@@ -743,15 +736,7 @@ export const useStore = create<AppStore>((set, get) => ({
     // whatever date was previously active (e.g. paging from January into July in New York).
     const resolvedOffsetHours = getUtcOffsetHours(noonUtcSecondsForDateString(date), get().displayTimezoneZone);
     if (resolvedOffsetHours !== get().displayTimezoneOffset) {
-      const deltaSec = (resolvedOffsetHours - get().displayTimezoneOffset) * 3600;
-      set({
-        displayTimezoneOffset: resolvedOffsetHours,
-        boxes: shiftDrawingTimes(get().boxes, deltaSec),
-        lines: shiftDrawingTimes(get().lines, deltaSec),
-        rays: shiftDrawingTimes(get().rays, deltaSec),
-        fibs: shiftDrawingTimes(get().fibs, deltaSec),
-      });
-      void get().saveDrawings();
+      set({ displayTimezoneOffset: resolvedOffsetHours });
     }
 
     // An open position carried across the boundary (its backtestDate stays the entry day).
@@ -1071,24 +1056,18 @@ export const useStore = create<AppStore>((set, get) => ({
     // Exception: market orders fill immediately
     const isPending = orderType !== 'market';
 
-    // entryTs is raw UTC. The time-of-day label and user boxes are in display-tz time, so add
-    // offsetSec for those; autoZones are raw UTC, so detectReferenceTags gets raw entryTs.
-    const offsetSec = get().displayTimezoneOffset * 3600;
+    // Everything stored is UTC: the trade, the user's boxes and the auto zones.
     const entryTs = placement.entryTime || (lastCandle ? lastCandle.time : Date.now() / 1000);
-    const entryDate = new Date((entryTs + offsetSec) * 1000);
-    const entryTimeOfDay = `${String(entryDate.getUTCHours()).padStart(2, '0')}:${String(entryDate.getUTCMinutes()).padStart(2, '0')}`;
-    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const entryDayOfWeek = dayNames[entryDate.getUTCDay()];
 
-    // Auto-detect entry zone tags from boxes containing the entry point (boxes are display-tz time)
-    const entryZoneTags = detectZoneTags(placement.entryPrice, entryTs + offsetSec, get().boxes);
-    // Auto-detect CFD reference-context tags (gap / swept-liquidity) at the entry point (autoZones raw UTC)
+    // Auto-detect entry zone tags from boxes containing the entry point
+    const entryZoneTags = detectZoneTags(placement.entryPrice, entryTs, get().boxes);
+    // Auto-detect CFD reference-context tags (gap / swept-liquidity) at the entry point
     const entryReferenceTags = detectReferenceTags(placement.entryPrice, entryTs, get().autoZones);
 
     // Merge auto-captured fields into metadata
     const enrichedMetadata: TradeMetadata = metadata
-      ? { ...metadata, entryZoneTags: [...new Set([...metadata.entryZoneTags, ...entryZoneTags])], referenceTags: [...new Set([...(metadata.referenceTags ?? []), ...entryReferenceTags])], entryTimeOfDay, entryDayOfWeek }
-      : { patternTags: [], entryZoneTags, exitZoneTags: [], interactionTags: [], referenceTags: entryReferenceTags, entryTimeOfDay, entryDayOfWeek };
+      ? { ...metadata, entryZoneTags: [...new Set([...metadata.entryZoneTags, ...entryZoneTags])], referenceTags: [...new Set([...(metadata.referenceTags ?? []), ...entryReferenceTags])] }
+      : { patternTags: [], entryZoneTags, exitZoneTags: [], interactionTags: [], referenceTags: entryReferenceTags };
 
     const trade: Trade = {
       uid: newTradeUid(),
@@ -1209,14 +1188,8 @@ export const useStore = create<AppStore>((set, get) => ({
       const exitPrice = hit === 'stop_loss' ? updatedTrade.stopLoss : updatedTrade.takeProfit!;
       const closeUpdates = closeTrade(updatedTrade, exitPrice, candle.time, hit);
 
-      // Auto-detect exit zone tags and capture exit time. candle.time is raw UTC; boxes and
-      // the time-of-day label are display-tz, so shift by offsetSec.
-      const offsetSec = get().displayTimezoneOffset * 3600;
-      const exitZoneTags = detectZoneTags(exitPrice, candle.time + offsetSec, get().boxes);
-      const exitDate = new Date((candle.time + offsetSec) * 1000);
-      const exitTimeOfDay = `${String(exitDate.getUTCHours()).padStart(2, '0')}:${String(exitDate.getUTCMinutes()).padStart(2, '0')}`;
-      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const exitDayOfWeek = dayNames[exitDate.getUTCDay()];
+      // Auto-detect exit zone tags
+      const exitZoneTags = detectZoneTags(exitPrice, candle.time, get().boxes);
 
       // Calculate potential max RR
       const potentialMaxRR = calculatePotentialMaxRR(updatedTrade, get().dayCandles);
@@ -1225,8 +1198,6 @@ export const useStore = create<AppStore>((set, get) => ({
       closeUpdates.metadata = {
         ...existingMeta,
         exitZoneTags: [...new Set([...(existingMeta.exitZoneTags || []), ...exitZoneTags])],
-        exitTimeOfDay,
-        exitDayOfWeek,
       };
       closeUpdates.potentialMaxRR = potentialMaxRR;
 
@@ -1278,10 +1249,6 @@ export const useStore = create<AppStore>((set, get) => ({
 
     // Auto-detect exit zone tags
     const exitZoneTags = detectZoneTags(exitPrice, exitTime, boxes);
-    const exitDate = new Date(exitTime * 1000);
-    const exitTimeOfDay = `${String(exitDate.getUTCHours()).padStart(2, '0')}:${String(exitDate.getUTCMinutes()).padStart(2, '0')}`;
-    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const exitDayOfWeek = dayNames[exitDate.getUTCDay()];
 
     // Calculate potential max RR (how far trade could have gone)
     const potentialMaxRR = calculatePotentialMaxRR(activeTrade, dayCandles);
@@ -1290,8 +1257,6 @@ export const useStore = create<AppStore>((set, get) => ({
     closeUpdates.metadata = {
       ...existingMeta,
       exitZoneTags: [...new Set([...(existingMeta.exitZoneTags || []), ...exitZoneTags])],
-      exitTimeOfDay,
-      exitDayOfWeek,
     };
     closeUpdates.potentialMaxRR = potentialMaxRR;
 
@@ -1891,11 +1856,8 @@ export const useStore = create<AppStore>((set, get) => ({
     // Start with manually selected zone tags
     const manualTags = box.zoneTags?.length ? box.zoneTags : [...get().activeZoneTags];
 
-    // Auto-detect time-based (session + AM/PM) tags. Box times are stored in display-tz; convert
-    // the start edge to raw UTC so the session windows (defined in UTC) match correctly.
-    const offsetSec = get().displayTimezoneOffset * 3600;
-    const startRawUTC = Math.min(box.startTime, box.endTime) - offsetSec;
-    const timeTags = detectTimeBasedZoneTags(startRawUTC, get().displayTimezoneOffset);
+    // Auto-detect time-based (session + AM/PM) tags from the start edge (UTC, as are the sessions).
+    const timeTags = detectTimeBasedZoneTags(Math.min(box.startTime, box.endTime), get().displayTimezoneOffset);
 
     // Keep ALL tags (manual + session) for filtering, but build the label from NON-session tags
     // only — the session/AM-PM tags stay off the box so it isn't auto-labelled.
@@ -1972,7 +1934,7 @@ export const useStore = create<AppStore>((set, get) => ({
   saveDrawings: async () => {
     const { symbol, boxes, lines, rays, fibs, emas } = get();
     if (!symbol) return;
-    const drawings: ChartDrawings = { boxes, lines, rays, fibs, emas };
+    const drawings: ChartDrawings = { timeBase: 'utc', boxes, lines, rays, fibs, emas };
     await dbSaveDrawings(symbol, drawings);           // local cache (works offline)
     scheduleServerDrawingsSave(symbol, drawings);     // durable server store (debounced)
   },
@@ -1985,7 +1947,10 @@ export const useStore = create<AppStore>((set, get) => ({
       // Migrate boxes: re-detect session/AM-PM tags correctly (old ones were tz-shifted) and
       // rebuild the label from NON-session tags only, so drawings aren't auto-labelled with a
       // session. Box labels are always auto-generated, so this is safe. Manual tags preserved.
-      const offsetSec = get().displayTimezoneOffset * 3600;
+      // Records from before drawings were stored in UTC hold chart-timezone times; convert them once.
+      const legacy = drawings.timeBase !== 'utc';
+      const toUtcSec = legacy ? -get().displayTimezoneOffset * 3600 : 0;
+      const toUtc = <T extends { startTime: number; endTime: number }>(items: T[] = []) => items.map(i => shiftSpan(i, toUtcSec));
       const tagDefs = get().tagDefinitions;
       // Only resave if migration actually changes something. This used to run unconditionally,
       // which meant EVERY load (including the one every ticker switch triggers via selectTicker)
@@ -1993,10 +1958,11 @@ export const useStore = create<AppStore>((set, get) => ({
       // resolves slowly enough could schedule its (stale) resave AFTER a delete made moments
       // later, silently resurrecting the deleted drawing. Once a box is migrated it's a no-op
       // on every subsequent load, so this closes that race down to (at most) the one real pass.
-      let changed = false;
-      const boxes = (drawings.boxes || []).map(b => {
+      const count = [drawings.boxes, drawings.lines, drawings.rays, drawings.fibs].reduce((n, a) => n + (a?.length ?? 0), 0);
+      let changed = legacy && count > 0;
+      const boxes = toUtc(drawings.boxes).map(b => {
         const manual = (b.zoneTags || []).filter(id => !TIME_BASED_TAG_IDS.includes(id));
-        const timeTags = detectTimeBasedZoneTags(Math.min(b.startTime, b.endTime) - offsetSec, get().displayTimezoneOffset);
+        const timeTags = detectTimeBasedZoneTags(Math.min(b.startTime, b.endTime), get().displayTimezoneOffset);
         const zoneTags = [...new Set([...manual, ...timeTags])];
         const labelNames = manual.map(id => tagDefs.find(d => d.id === id)?.name || id);
         const label = labelNames.length > 0 ? labelNames.join(', ') : undefined;
@@ -2005,8 +1971,11 @@ export const useStore = create<AppStore>((set, get) => ({
         if (!sameTags || label !== b.label) changed = true;
         return { ...b, zoneTags, label };
       });
-      const migrated: ChartDrawings = { boxes, lines: drawings.lines || [], rays: drawings.rays || [], fibs: drawings.fibs || [], emas: drawings.emas || [] };
-      set({ ...migrated, emas: drawings.emas || [] });
+      const migrated: ChartDrawings = { timeBase: 'utc', boxes, lines: toUtc(drawings.lines), rays: toUtc(drawings.rays), fibs: toUtc(drawings.fibs), emas: drawings.emas || [] };
+      set({
+        boxes: migrated.boxes, lines: migrated.lines, rays: migrated.rays,
+        fibs: migrated.fibs, emas: migrated.emas,
+      });
       if (changed) {
         dbSaveDrawings(symbol, migrated);              // refresh local cache with cleaned data
         scheduleServerDrawingsSave(symbol, migrated);  // mirror cleaned data to the server
@@ -2027,18 +1996,12 @@ export const useStore = create<AppStore>((set, get) => ({
       ? noonUtcSecondsForDateString(btForRef.currentDate)
       : Math.floor(Date.now() / 1000);
     const offsetHours = getUtcOffsetHours(referenceEpochSec, ianaZone);
-    const deltaSec = (offsetHours - get().displayTimezoneOffset) * 3600;
 
     set({
       displayTimezoneName: name,
       displayTimezoneZone: ianaZone,
       displayTimezoneOffset: offsetHours,
-      boxes: shiftDrawingTimes(get().boxes, deltaSec),
-      lines: shiftDrawingTimes(get().lines, deltaSec),
-      rays: shiftDrawingTimes(get().rays, deltaSec),
-      fibs: shiftDrawingTimes(get().fibs, deltaSec),
     });
-    if (deltaSec !== 0) void get().saveDrawings();
 
     // Keep the full date index when present (don't shrink to loaded years); otherwise
     // rebuild trading dates from whatever candles are loaded.

@@ -75,14 +75,6 @@ export interface TradeMetadata {
   interactionTags: string[];
   /** Reference-context tags (auto-captured): CFD gap / swept-liquidity zones the entry fell inside */
   referenceTags?: string[];
-  /** Auto-captured: time of day of entry (HH:MM format) */
-  entryTimeOfDay?: string;
-  /** Auto-captured: day of week (Mon, Tue, etc.) */
-  entryDayOfWeek?: string;
-  /** Auto-captured: time of day of exit (HH:MM format) */
-  exitTimeOfDay?: string;
-  /** Auto-captured: day of week of exit (Mon, Tue, etc.) */
-  exitDayOfWeek?: string;
 }
 
 /** Trade direction */
@@ -287,8 +279,8 @@ export type Timeframe = '1m' | '2m' | '3m' | '5m' | '15m' | '30m' | '1h' | '4h' 
 /** A drawable box/rectangle on the chart */
 export interface ChartBox {
   id: string;
-  startTime: number;   // Unix timestamp
-  endTime: number;      // Unix timestamp
+  startTime: number;   // UTC seconds (shifted to the chart timezone only when drawn)
+  endTime: number;      // UTC seconds
   startPrice: number;
   endPrice: number;
   fillColor: string;    // CSS color
@@ -369,6 +361,8 @@ export interface EMAConfig {
 
 /** All drawings for persistence */
 export interface ChartDrawings {
+  /** Start/end times are UTC seconds. Absent on older records, which held chart-timezone times. */
+  timeBase?: 'utc';
   boxes: ChartBox[];
   lines: ChartLine[];
   rays: ChartRay[];

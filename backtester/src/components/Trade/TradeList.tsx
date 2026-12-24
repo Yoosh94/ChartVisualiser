@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useStore } from '../../store/useStore';
 import type { Trade, TradeMetadata } from '../../types';
+import { formatInZone } from '../../utils/timezone';
 
 // ============================================================
 // Helpers
@@ -14,9 +15,9 @@ function formatDuration(seconds: number | undefined): string {
   return `${m}m`;
 }
 
-function formatDate(timestamp: number | undefined): string {
+function formatDate(timestamp: number | undefined, ianaZone: string): string {
   if (!timestamp) return '—';
-  return new Date(timestamp * 1000).toLocaleString();
+  return formatInZone(timestamp, ianaZone, true);
 }
 
 function fmt(n: number | undefined, decimals = 2): string {
@@ -180,7 +181,7 @@ const detailLabel: React.CSSProperties = {
 // ============================================================
 
 function TradeExpandedRow({ trade }: { trade: Trade }) {
-  const { playbooks, zoneTags, patternTags, interactionTags, editTradeById, loadTradeScreenshots, addTagDefinition } = useStore();
+  const { playbooks, zoneTags, patternTags, interactionTags, editTradeById, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
 
   const [isEditing, setIsEditing] = useState(false);
   const [editComment, setEditComment] = useState(trade.comment || '');
@@ -251,8 +252,8 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     <div style={expandedRowStyle}>
       {/* Read-only stats grid */}
       <div style={detailGrid}>
-        <div><span style={detailLabel}>Entry Time:</span>{formatDate(trade.entryTime)}</div>
-        <div><span style={detailLabel}>Exit Time:</span>{formatDate(trade.exitTime)}</div>
+        <div><span style={detailLabel}>Entry Time:</span>{formatDate(trade.entryTime, timezone)}</div>
+        <div><span style={detailLabel}>Exit Time:</span>{formatDate(trade.exitTime, timezone)}</div>
         <div><span style={detailLabel}>Duration:</span>{formatDuration(trade.duration)}</div>
         <div><span style={detailLabel}>Direction:</span><span style={{ color: dirColor }}>{trade.direction.toUpperCase()}</span></div>
         <div><span style={detailLabel}>Entry:</span>{fmt(trade.entryPrice)}</div>
@@ -362,12 +363,10 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
                     })}
                   </div>
                 )}
-                {trade.metadata.entryTimeOfDay && (
-                  <div style={{ fontSize: 9, color: '#a0a0a0', marginTop: 2 }}>
-                    Entry: {trade.metadata.entryTimeOfDay} ({trade.metadata.entryDayOfWeek})
-                    {trade.metadata.exitTimeOfDay && ` | Exit: ${trade.metadata.exitTimeOfDay} (${trade.metadata.exitDayOfWeek})`}
-                  </div>
-                )}
+                <div style={{ fontSize: 9, color: '#a0a0a0', marginTop: 2 }}>
+                  Entry: {formatInZone(trade.entryTime, timezone)}
+                  {trade.exitTime && ` | Exit: ${formatInZone(trade.exitTime, timezone)}`}
+                </div>
               </div>
             )}
             <button onClick={() => setIsEditing(true)} style={{

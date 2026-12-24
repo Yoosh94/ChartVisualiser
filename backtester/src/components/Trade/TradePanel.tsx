@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { useStore } from '../../store/useStore';
 import type { PlacementStep, Trade, TradeLeg, TradeMetadata, TagDefinition } from '../../types';
+import { formatInZone } from '../../utils/timezone';
 
 // ============================================================
 // Theme constants
@@ -40,11 +41,6 @@ function formatDuration(seconds: number): string {
 function fmtPrice(price: number | undefined): string {
   if (price == null) return '--';
   return price.toFixed(2);
-}
-
-function formatTime(ts: number): string {
-  const d = new Date(ts * 1000);
-  return `${d.getUTCHours().toString().padStart(2, '0')}:${d.getUTCMinutes().toString().padStart(2, '0')}`;
 }
 
 // ============================================================
@@ -177,6 +173,7 @@ function Divider() {
 
 /** Single leg display row */
 function LegRow({ leg }: { leg: TradeLeg }) {
+  const timezone = useStore((s) => s.displayTimezoneZone);
   const isExit = leg.type === 'partial_exit' || leg.type === 'final_exit';
   const typeLabel = leg.type === 'entry' ? 'Entry' : leg.type === 'reentry' ? 'Re-entry' : leg.type === 'partial_exit' ? 'Partial Exit' : 'Final Exit';
   const typeColor = isExit ? (leg.pnl != null && leg.pnl >= 0 ? colors.green : colors.red) : colors.blue;
@@ -188,7 +185,7 @@ function LegRow({ leg }: { leg: TradeLeg }) {
     }}>
       <div>
         <span style={{ color: typeColor, fontWeight: 600 }}>{typeLabel}</span>
-        <span style={{ color: colors.muted, marginLeft: 6 }}>{formatTime(leg.time)}</span>
+        <span style={{ color: colors.muted, marginLeft: 6 }}>{formatInZone(leg.time, timezone)}</span>
       </div>
       <div style={{ textAlign: 'right' }}>
         <span style={{ color: colors.text }}>{fmtPrice(leg.price)}</span>
@@ -289,6 +286,7 @@ function TagDisplay({ label, labelColor, tagIds, allTags }: {
 // ============================================================
 
 function TradePanel() {
+  const timezone = useStore((s) => s.displayTimezoneZone);
   const {
     placement, activeTrade, playbooks, visibleCandles, defaultRR,
     showTradePanel, startPlacement, startMarketPlacement,
@@ -781,11 +779,9 @@ function TradePanel() {
                   tagIds={activeTrade.metadata.patternTags || []} allTags={patternTags} />
                 <TagDisplay label="Interactions" labelColor={colors.pink}
                   tagIds={activeTrade.metadata.interactionTags || []} allTags={interactionTags} />
-                {activeTrade.metadata.entryTimeOfDay && (
-                  <div style={{ fontSize: 10, color: colors.muted, marginTop: 2 }}>
-                    Entry: {activeTrade.metadata.entryTimeOfDay} ({activeTrade.metadata.entryDayOfWeek})
-                  </div>
-                )}
+                <div style={{ fontSize: 10, color: colors.muted, marginTop: 2 }}>
+                  Entry: {formatInZone(activeTrade.entryTime, timezone)}
+                </div>
               </>
             )}
 
