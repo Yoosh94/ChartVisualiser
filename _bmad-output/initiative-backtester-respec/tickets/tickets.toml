@@ -1,0 +1,94 @@
+# Epics in build order. Names and scope come from the PRD Epic map; id N is E0N.
+
+[[epic]]
+id = 1
+slug = "epic-trustworthy-times"
+title = "Trustworthy times"
+description = "Every candle shows the right time in the selected zone, across clock changes. The user can skip to any time on this day or the next, and see where the Asia, London and New York sessions open and close."
+covers = ["CAP-1"]
+okrs = ["OKR-1"]
+
+[[epic]]
+id = 2
+slug = "epic-backtests"
+title = "Backtests"
+description = "The user starts a named backtest, leaves it, and comes back to the same minute with its open trades still there. Each backtest keeps its own trades, drawings and place, saved on the server with visible errors and a daily backup."
+covers = ["CAP-8"]
+okrs = ["OKR-2", "OKR-3"]
+after = [{ epic = 1, needs = "the replay time and minute stepping, which this epic saves on the backtest" }]
+
+[[epic]]
+id = 3
+slug = "epic-place-trades-on-the-chart"
+title = "Place trades on the chart"
+description = "The user draws, drags and confirms a trade on any open chart, and is asked for notes at entry and at exit."
+covers = ["CAP-2"]
+okrs = ["OKR-2"]
+after = [
+  { epic = 1, needs = "minute stepping, so a skip can stop where a trade hits its stop or target" },
+  { epic = 2, needs = "the backtest record that every trade belongs to, and the server save rules" },
+]
+
+[[epic]]
+id = 4
+slug = "epic-flexible-charts"
+title = "Flexible charts"
+description = "The user opens up to three charts and resizes each one freely."
+covers = ["CAP-3"]
+okrs = ["OKR-2"]
+after = [
+  { epic = 1, needs = "the shared candle building, so every chart cuts daily and 4-hour candles the same way" },
+  { epic = 3, needs = "trade drawing that works on every open chart, which changes the same chart code" },
+]
+
+[[epic]]
+id = 5
+slug = "epic-notes-become-tags"
+title = "Notes become tags"
+description = "After each trade, AI creates entry tags from the entry note and exit tags from the exit note. The user can create, view, edit and delete tags."
+covers = ["CAP-4"]
+okrs = ["OKR-3"]
+after = [
+  { epic = 3, needs = "saved entry and exit notes on each trade" },
+  { epic = 4, needs = "the finished chart layout, because removing the AI setup analysis changes the same screen code" },
+]
+
+[[epic]]
+id = 6
+slug = "epic-compare-what-works"
+title = "Compare what works"
+description = "The user starts from a base strategy, narrows it by entry tag and session, and compares each combination's results after commission."
+covers = ["CAP-5"]
+okrs = ["OKR-3"]
+after = [
+  { epic = 1, needs = "the session of any UTC time" },
+  { epic = 2, needs = "the playbook and commission on each backtest" },
+  { epic = 3, needs = "the shared calculation of R and profit in points, which this epic extends with US dollars and commission" },
+  { epic = 5, needs = "entry tags on trades" },
+]
+
+[[epic]]
+id = 7
+slug = "epic-us-news-on-trades"
+title = "US news on trades"
+description = "The app knows when US high-impact news came out and records which trades had it that day or that week. The user can narrow combinations by news."
+covers = ["CAP-6"]
+okrs = ["OKR-3"]
+after = [
+  { epic = 3, needs = "trade times to match news against" },
+  { epic = 6, needs = "the combination comparison that news is added to" },
+]
+
+[[epic]]
+id = 8
+slug = "epic-better-chart-tools"
+title = "Better chart tools"
+description = "The user switches indicators on and off from one menu, and draws on the chart with improved tools."
+covers = ["CAP-7"]
+okrs = ["OKR-2"]
+after = [
+  { epic = 1, needs = "the replay time and shared candle building that indicators read" },
+  { epic = 2, needs = "drawings saved on the server and filtered by backtest, with EMA settings stored apart from them" },
+  { epic = 4, needs = "the finished chart layout, which changes the same chart code" },
+  { epic = 5, needs = "the decision on whether drawn boxes keep tags" },
+]
