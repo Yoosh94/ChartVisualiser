@@ -1,0 +1,327 @@
+// Local, provider-agnostic AI proxy for the backtester's "AI Analyze" button.
+// Holds your AI key server-side so it's never shipped to the browser.
+// The Vite dev server proxies /api -> here (see vite.config.ts).
+//
+// Provider is auto-detected from whichever key is set (override with AI_PROVIDER):
+//   ANTHROPIC_API_KEY  -> Anthropic (default model claude-opus-4-8)
+//   OPENAI_API_KEY     -> OpenAI    (default model gpt-4o)
+// Override the model with AI_MODEL. Run: set a key in backtester/.env, then `npm run server`.
+import express from 'express';
+import 'dotenv/config';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createDocIndex } from './docIndex.mjs';
+import { parseTradeQuery, queryTrades } from './tradeQuery.mjs';
+import { CHARTS, createScreenshotStore, versionTag } from './screenshots.mjs';
+
+const PORT = process.env.AI_PROXY_PORT || 8787;
+
+// ---- Server-side document store ------------------------------------------
+// A durable on-disk JSON store so drawings (and later trades/playbooks) live on the
+// server, not only in the browser's IndexedDB. Files: server/data/<collection>/<key>.json
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const safeName = (s) => String(s).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 128) || '_';
+const docPath = (collection, key) => path.join(DATA_DIR, safeName(collection), safeName(key) + '.json');
+
+// Trades are listed on every page load and paged through by the trade list, so that collection is
+// held in memory (docIndex.mjs). Every other collection is still read from disk per request.
+const tradesIndex = createDocIndex(path.join(DATA_DIR, 'trades'));
+const indexFor = (collection) => (safeName(collection) === 'trades' ? tradesIndex : null);
+const screenshots = createScreenshotStore((uid) => docPath('trade-screenshots', uid));
+
+// ---- Provider resolution -------------------------------------------------
+function resolveProvider() {
+  const explicit = (process.env.AI_PROVIDER || '').toLowerCase();
+  if (explicit === 'openai' || explicit === 'anthropic') return explicit;
+  if (process.env.OPENAI_API_KEY) return 'openai';
+  if (process.env.ANTHROPIC_API_KEY) return 'anthropic';
+  return null;
+}
+const PROVIDER = resolveProvider();
+const MODEL = process.env.AI_MODEL || (PROVIDER === 'openai' ? 'gpt-4o' : 'claude-opus-4-8');
+const keyEnv = PROVIDER === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY';
+const hasKey = PROVIDER ? Boolean(process.env[keyEnv]) : false;
+
+// Lazy clients so only the SDK actually in use is loaded.
+let _anthropic, _openai;
+async function anthropicClient() {
+  if (!_anthropic) { const { default: Anthropic } = await import('@anthropic-ai/sdk'); _anthropic = new Anthropic(); }
+  return _anthropic;
+}
+async function openaiClient() {
+  if (!_openai) { const { default: OpenAI } = await import('openai'); _openai = new OpenAI(); }
+  return _openai;
+}
+
+/** Provider-agnostic single-shot completion: (system, user, model) -> text. */
+async function complete(system, user, model) {
+  if (PROVIDER === 'openai') {
+    const client = await openaiClient();
+    const r = await client.chat.completions.create({
+      model,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+    });
+    return (r.choices?.[0]?.message?.content ?? '').trim();
+  }
+  // Anthropic (default)
+  const client = await anthropicClient();
+  const m = await client.messages.create({
+    model,
+    max_tokens: 6000,
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'medium' },
+    system,
+    messages: [{ role: 'user', content: user }],
+  });
+  return m.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+}
+
+/** List chat-capable models for the configured provider/key (for the UI picker). */
+async function listModels() {
+  if (PROVIDER === 'openai') {
+    const client = await openaiClient();
+    const ids = [];
+    for await (const m of await client.models.list()) ids.push(m.id);
+    const chat = ids
+      .filter((id) => /^(gpt-|o[0-9]|chatgpt)/i.test(id))
+      .filter((id) => !/(audio|realtime|transcribe|tts|image|embedding|moderation|dall-e|whisper|search|instruct)/i.test(id))
+      .sort();
+    return chat.length ? chat : [MODEL];
+  }
+  const client = await anthropicClient();
+  const ids = [];
+  for await (const m of await client.models.list()) ids.push(m.id);
+  return ids.length ? ids : [MODEL];
+}
+
+// ---- Prompt building (provider-agnostic) ---------------------------------
+const SYSTEM = `You are an expert intraday price-action analyst reviewing a Nikkei 225 chart at a
+specific moment during a backtest replay. You are given the recent candle window, auto-detected
+context (the daily 06:00-07:00 JST trading gap and the last 4 weeks' OHLC levels), any user-drawn
+zones, the active trade if one is open, and the trader's historical stats.
+
+Analyse the CURRENT setup at this point in time and respond in concise markdown with:
+1. **Bias** — long / short / neutral, and why (1-2 sentences).
+2. **Key levels** — the most relevant nearby levels (weekly OHLC, gap edges, swing highs/lows) with prices.
+3. **Strategy criteria** — concrete, checkable IF/THEN entry conditions that fit THIS context
+   (e.g. "IF price reclaims the 1W low at X after sweeping it, THEN long toward the gap fill at Y").
+4. **Invalidation** — what would make the idea wrong.
+5. **Confidence** — low / medium / high.
+
+Only use the data provided. Do not invent levels. Be specific with numbers. Keep it under ~250 words.`;
+
+function fmt(n) { return n == null ? '?' : Number(n).toFixed(1); }
+
+function buildPrompt(ctx) {
+  const lines = [];
+  lines.push(`Symbol: ${ctx.symbol ?? '?'}   Backtest date: ${ctx.date ?? '?'}   Display TZ: ${ctx.tz ?? 'JST'}`);
+  if (ctx.now) lines.push(`Replay cursor (last revealed bar): ${ctx.now}`);
+  if (ctx.lastPrice != null) lines.push(`Current price: ${fmt(ctx.lastPrice)}`);
+
+  if (ctx.window?.length) {
+    const w = ctx.window;
+    const hi = Math.max(...w.map((c) => c.h)), lo = Math.min(...w.map((c) => c.l));
+    lines.push(`\nRecent window (${w.length} bars, oldest→newest), high ${fmt(hi)} / low ${fmt(lo)}:`);
+    const tail = w.slice(-40).map((c) => `${c.t} O${fmt(c.o)} H${fmt(c.h)} L${fmt(c.l)} C${fmt(c.c)}${c.v != null ? ` V${c.v}` : ''}`);
+    lines.push(tail.join('\n'));
+  }
+
+  if (ctx.dailyGap) lines.push(`\nDaily 06:00-07:00 JST gap: ${ctx.dailyGap}`);
+  if (ctx.weekly?.length) lines.push(`\nWeekly OHLC levels (last 4 weeks):\n` + ctx.weekly.join('\n'));
+  if (ctx.zones?.length) lines.push(`\nUser-drawn zones:\n` + ctx.zones.join('\n'));
+  if (ctx.activeTrade) lines.push(`\nActive trade: ${ctx.activeTrade}`);
+  if (ctx.stats) lines.push(`\nTrader stats: ${ctx.stats}`);
+  lines.push(`\nGive your analysis of the setup right now.`);
+  return lines.join('\n');
+}
+
+// ---- Routes --------------------------------------------------------------
+const app = express();
+app.use(express.json({ limit: '32mb' }));   // trade screenshots (base64 PNGs, wide for long trades)
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, provider: PROVIDER, model: PROVIDER ? MODEL : null, hasKey });
+});
+
+// List the models the configured key can actually use (populates the UI picker).
+app.get('/api/models', async (_req, res) => {
+  if (!PROVIDER || !hasKey) return res.json({ provider: PROVIDER, current: null, models: [] });
+  try {
+    const models = await listModels();
+    res.json({ provider: PROVIDER, current: MODEL, models });
+  } catch (e) {
+    console.error('models error:', e?.message || e);
+    res.json({ provider: PROVIDER, current: MODEL, models: [MODEL], error: String(e?.message || e) });
+  }
+});
+
+app.post('/api/analyze', async (req, res) => {
+  if (!PROVIDER || !hasKey) {
+    return res.status(400).json({
+      error: 'No AI key configured. Set ANTHROPIC_API_KEY or OPENAI_API_KEY in backtester/.env, then restart `npm run server`.',
+    });
+  }
+  try {
+    const model = (typeof req.body?.model === 'string' && req.body.model.trim()) ? req.body.model.trim() : MODEL;
+    const analysis = await complete(SYSTEM, buildPrompt(req.body ?? {}), model);
+    res.json({ analysis, provider: PROVIDER, model });
+  } catch (e) {
+    console.error('analyze error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+// ---- Document store routes -----------------------------------------------
+// GET  /api/store/:collection/:key  -> the stored JSON (or null if absent)
+// PUT  /api/store/:collection/:key  -> writes the request body as the stored JSON
+// GET  /api/store/:collection            -> array of every document in the collection
+app.get('/api/store/:collection', async (req, res) => {
+  try {
+    const index = indexFor(req.params.collection);
+    if (index) {
+      await index.ensureLoaded();
+      if (index.ok) {
+        res.set('ETag', index.etag);
+        return res.type('application/json').send(index.listJson());
+      }
+      // The collection could not be read into memory — fall through to reading the disk.
+    }
+    const dir = path.join(DATA_DIR, safeName(req.params.collection));
+    let files;
+    try {
+      files = await fs.readdir(dir);
+    } catch (e) {
+      if (e.code === 'ENOENT') return res.json([]);
+      throw e;
+    }
+    const out = [];
+    for (const f of files) {
+      if (!f.endsWith('.json')) continue;
+      try {
+        out.push(JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')));
+      } catch { /* skip a corrupt/partial file */ }
+    }
+    res.json(out);
+  } catch (e) {
+    console.error('store list error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+app.get('/api/store/:collection/:key', async (req, res) => {
+  try {
+    const txt = await fs.readFile(docPath(req.params.collection, req.params.key), 'utf8');
+    res.type('application/json').send(txt);
+  } catch (e) {
+    if (e.code === 'ENOENT') return res.json(null);
+    console.error('store read error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+app.delete('/api/store/:collection/:key', async (req, res) => {
+  const index = indexFor(req.params.collection);
+  try {
+    await fs.unlink(docPath(req.params.collection, req.params.key));
+    index?.remove(safeName(req.params.key));
+    res.json({ ok: true });
+  } catch (e) {
+    if (e.code === 'ENOENT') {   // already gone
+      index?.remove(safeName(req.params.key));
+      return res.json({ ok: true });
+    }
+    console.error('store delete error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+app.put('/api/store/:collection/:key', async (req, res) => {
+  try {
+    const p = docPath(req.params.collection, req.params.key);
+    const text = JSON.stringify(req.body ?? null);
+    await fs.mkdir(path.dirname(p), { recursive: true });
+    await fs.writeFile(p, text, 'utf8');
+    // Only once it is on disk, so the in-memory copy never holds a write that failed.
+    indexFor(req.params.collection)?.set(safeName(req.params.key), JSON.parse(text), text);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('store write error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+// ---- Trade list + screenshot routes --------------------------------------
+// GET /api/trades?status=&playbook=&symbol=&direction=&result=&from=&to=
+//                &pattern=&entryZone=&exitZone=&interaction=&sort=&dir=&page=&pageSize=
+//   -> { total, page, pageSize, items, summary } over the live (non-tombstoned) trades. `playbook`
+//      is a playbook NAME (or 'none'): playbookId is per-browser. See tradeQuery.mjs.
+app.get('/api/trades', async (req, res) => {
+  try {
+    await tradesIndex.ensureLoaded();
+    if (!tradesIndex.ok) return res.status(503).json({ error: 'trades could not be read' });
+    res.set('Cache-Control', 'no-store');
+    res.json(queryTrades(tradesIndex.list(), parseTradeQuery(req.query)));
+  } catch (e) {
+    console.error('trades query error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+// GET /api/screenshots/:uid         -> { uid, charts: ['chart15m', 'chart3m', 'chart1m'] } — which
+//                                      charts the trade has, without the image data
+// GET /api/screenshots/:uid/:chart  -> that chart as an image (image/webp or image/png)
+// The ETag comes from the document's size + mtime and the Cache-Control is `no-cache`: the browser
+// keeps the image and revalidates it on reuse, which costs a stat and a 304 — never the 180 KB read —
+// yet a re-captured screenshot still shows up straight away.
+app.get('/api/screenshots/:uid', async (req, res) => {
+  try {
+    const { uid } = req.params;
+    res.set('Cache-Control', 'private, no-cache');
+    const st = await screenshots.stat(uid);
+    if (!st) return res.json({ uid, charts: [] });
+    res.set('ETag', `W/"${versionTag(st)}"`);
+    if (req.fresh) return res.status(304).end();
+    const { charts } = await screenshots.load(uid, st);
+    res.json({ uid, charts: [...charts.keys()] });
+  } catch (e) {
+    console.error('screenshots error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+app.get('/api/screenshots/:uid/:chart', async (req, res) => {
+  try {
+    const { uid, chart } = req.params;
+    res.set('Cache-Control', 'private, no-cache');
+    if (!CHARTS.includes(chart)) return res.status(404).json({ error: `unknown chart "${chart}"` });
+    const st = await screenshots.stat(uid);
+    if (!st) return res.status(404).json({ error: 'no screenshots for this trade' });
+    res.set('ETag', `W/"${versionTag(st)}-${chart}"`);
+    res.set('Last-Modified', st.mtime.toUTCString());
+    if (req.fresh) return res.status(304).end();
+    const img = (await screenshots.load(uid, st)).charts.get(chart);
+    if (!img) return res.status(404).json({ error: `no ${chart} screenshot for this trade` });
+    res.type(img.contentType).send(img.data);
+  } catch (e) {
+    console.error('screenshot error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`AI proxy listening on http://localhost:${PORT}`);
+  console.log(`Document store at ${DATA_DIR}`);
+  tradesIndex.ready.then(() => {
+    if (tradesIndex.ok) console.log(`Trades in memory: ${tradesIndex.list().length}`);
+  });
+  if (!PROVIDER) {
+    console.warn('⚠  No AI key set. Add ANTHROPIC_API_KEY or OPENAI_API_KEY to backtester/.env, then restart.');
+  } else {
+    console.log(`Provider: ${PROVIDER}   Model: ${MODEL}   Key: ${hasKey ? 'set' : 'MISSING'}`);
+  }
+});

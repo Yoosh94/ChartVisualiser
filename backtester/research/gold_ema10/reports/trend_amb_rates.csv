@@ -1,0 +1,256 @@
+mode,stop,sample,segment,n,amb_rate
+fixed,candle_b10,IS,baseline,3910,0.031202046035805626
+fixed,candle_b10,IS,15m stack with,1989,0.03569632981397687
+fixed,candle_b10,IS,15m stack against,1921,0.02654867256637168
+fixed,candle_b10,IS,15m stack with&pb9,952,0.028361344537815126
+fixed,candle_b10,IS,15m stack with&depth=none,271,0.02952029520295203
+fixed,candle_b10,IS,15m stack with&depth=ema9,451,0.037694013303769404
+fixed,candle_b10,IS,15m stack with&depth=ema21,522,0.0210727969348659
+fixed,candle_b10,IS,15m stack with&depth=beyond21,745,0.04697986577181208
+fixed,candle_b10,IS,15m slope with,1319,0.03184230477634572
+fixed,candle_b10,IS,15m slope against,1323,0.019652305366591082
+fixed,candle_b10,IS,15m slope with&pb9,806,0.028535980148883373
+fixed,candle_b10,IS,15m slope with&depth=none,271,0.02952029520295203
+fixed,candle_b10,IS,15m slope with&depth=ema9,445,0.038202247191011236
+fixed,candle_b10,IS,15m slope with&depth=ema21,381,0.01837270341207349
+fixed,candle_b10,IS,15m slope with&depth=beyond21,222,0.04504504504504504
+fixed,candle_b10,IS,15m ema50 with,2077,0.033702455464612424
+fixed,candle_b10,IS,15m ema50 against,1829,0.028430836522689993
+fixed,candle_b10,IS,15m structure with,1191,0.02938706968933669
+fixed,candle_b10,IS,15m structure against,1156,0.020761245674740483
+fixed,candle_b10,IS,15m strong with,1299,0.03002309468822171
+fixed,candle_b10,IS,15m strong against,1302,0.019201228878648235
+fixed,candle_b10,IS,30m stack with,1986,0.03272910372608258
+fixed,candle_b10,IS,30m stack against,1920,0.0296875
+fixed,candle_b10,IS,30m stack with&pb9,936,0.03418803418803419
+fixed,candle_b10,IS,30m stack with&depth=none,528,0.030303030303030304
+fixed,candle_b10,IS,30m stack with&depth=ema9,463,0.04319654427645788
+fixed,candle_b10,IS,30m stack with&depth=ema21,483,0.024844720496894408
+fixed,candle_b10,IS,30m stack with&depth=beyond21,512,0.033203125
+fixed,candle_b10,IS,30m slope with,1324,0.03625377643504532
+fixed,candle_b10,IS,30m slope against,1274,0.02197802197802198
+fixed,candle_b10,IS,30m slope with&pb9,741,0.04183535762483131
+fixed,candle_b10,IS,30m slope with&depth=none,529,0.030245746691871456
+fixed,candle_b10,IS,30m slope with&depth=ema9,450,0.044444444444444446
+fixed,candle_b10,IS,30m slope with&depth=ema21,306,0.03594771241830065
+fixed,candle_b10,IS,30m slope with&depth=beyond21,39,0.02564102564102564
+fixed,candle_b10,IS,30m ema50 with,1999,0.03401700850425213
+fixed,candle_b10,IS,30m ema50 against,1907,0.02831672784478238
+fixed,candle_b10,IS,30m structure with,1183,0.029585798816568046
+fixed,candle_b10,IS,30m structure against,1191,0.02938706968933669
+fixed,candle_b10,IS,30m strong with,1309,0.03666921313980138
+fixed,candle_b10,IS,30m strong against,1238,0.022617124394184167
+fixed,candle_b10,OOS,baseline,1319,0.027293404094010616
+fixed,candle_b10,OOS,R1 30m slope with-trend | selected,453,0.033112582781456956
+fixed,candle_b10,OOS,R1 30m slope with-trend | against,468,0.02564102564102564
+fixed,candle_b10,OOS,R2 15m slope with-trend | selected,460,0.02826086956521739
+fixed,candle_b10,OOS,R2 15m slope with-trend | against,476,0.01680672268907563
+fixed,candle_b10,OOS,"R3 shorts, 30m slope down | selected",215,0.04186046511627907
+fixed,candle_b10,OOS,"R3 shorts, 30m slope down | against",254,0.031496062992125984
+fixed,candle_b10,OOS,"R3 shorts, 30m slope down | baseline",654,0.0382262996941896
+fixed,candle_b10,OOS,T 15m stack with & pb9 (trader idea) | selected,301,0.029900332225913623
+fixed,candle_b10,OOS,T 15m stack with & pb9 (trader idea) | against,655,0.024427480916030534
+trail,candle_b10,IS,baseline,7054,0.04990076552310746
+trail,candle_b10,IS,15m stack with,3588,0.04905239687848383
+trail,candle_b10,IS,15m stack against,3466,0.050778995960761686
+trail,candle_b10,IS,15m stack with&pb9,1730,0.04682080924855491
+trail,candle_b10,IS,15m stack with&depth=none,472,0.0423728813559322
+trail,candle_b10,IS,15m stack with&depth=ema9,806,0.04714640198511166
+trail,candle_b10,IS,15m stack with&depth=ema21,954,0.04716981132075472
+trail,candle_b10,IS,15m stack with&depth=beyond21,1356,0.05383480825958702
+trail,candle_b10,IS,15m slope with,2455,0.04765784114052953
+trail,candle_b10,IS,15m slope against,2349,0.04597701149425287
+trail,candle_b10,IS,15m slope with&pb9,1527,0.04649639816633923
+trail,candle_b10,IS,15m slope with&depth=none,472,0.0423728813559322
+trail,candle_b10,IS,15m slope with&depth=ema9,800,0.0475
+trail,candle_b10,IS,15m slope with&depth=ema21,756,0.046296296296296294
+trail,candle_b10,IS,15m slope with&depth=beyond21,427,0.05620608899297424
+trail,candle_b10,IS,15m ema50 with,3852,0.05010384215991693
+trail,candle_b10,IS,15m ema50 against,3194,0.04978083907326237
+trail,candle_b10,IS,15m structure with,2131,0.044580009385265136
+trail,candle_b10,IS,15m structure against,2114,0.046357615894039736
+trail,candle_b10,IS,15m strong with,2417,0.046752172114191144
+trail,candle_b10,IS,15m strong against,2307,0.045947117468573904
+trail,candle_b10,IS,30m stack with,3543,0.04939316963025685
+trail,candle_b10,IS,30m stack against,3503,0.050528118755352555
+trail,candle_b10,IS,30m stack with&pb9,1691,0.056179775280898875
+trail,candle_b10,IS,30m stack with&depth=none,919,0.042437431991294884
+trail,candle_b10,IS,30m stack with&depth=ema9,842,0.0665083135391924
+trail,candle_b10,IS,30m stack with&depth=ema21,873,0.044673539518900345
+trail,candle_b10,IS,30m stack with&depth=beyond21,909,0.045104510451045104
+trail,candle_b10,IS,30m slope with,2364,0.051184433164128594
+trail,candle_b10,IS,30m slope against,2318,0.04702329594477998
+trail,candle_b10,IS,30m slope with&pb9,1330,0.06015037593984962
+trail,candle_b10,IS,30m slope with&depth=none,925,0.04216216216216216
+trail,candle_b10,IS,30m slope with&depth=ema9,822,0.0681265206812652
+trail,candle_b10,IS,30m slope with&depth=ema21,547,0.043875685557586835
+trail,candle_b10,IS,30m slope with&depth=beyond21,70,0.02857142857142857
+trail,candle_b10,IS,30m ema50 with,3586,0.051868377021751254
+trail,candle_b10,IS,30m ema50 against,3460,0.04797687861271676
+trail,candle_b10,IS,30m structure with,2119,0.048607833883907506
+trail,candle_b10,IS,30m structure against,2104,0.04847908745247148
+trail,candle_b10,IS,30m strong with,2324,0.05163511187607573
+trail,candle_b10,IS,30m strong against,2263,0.0481661511268228
+trail,candle_b10,OOS,baseline,2411,0.050186644545831605
+trail,candle_b10,OOS,R1 30m slope with-trend | selected,855,0.05730994152046784
+trail,candle_b10,OOS,R1 30m slope with-trend | against,844,0.041469194312796206
+trail,candle_b10,OOS,R2 15m slope with-trend | selected,849,0.05418138987043581
+trail,candle_b10,OOS,R2 15m slope with-trend | against,849,0.043580683156654886
+trail,candle_b10,OOS,"R3 shorts, 30m slope down | selected",385,0.06493506493506493
+trail,candle_b10,OOS,"R3 shorts, 30m slope down | against",459,0.05228758169934641
+trail,candle_b10,OOS,"R3 shorts, 30m slope down | baseline",1192,0.06040268456375839
+trail,candle_b10,OOS,T 15m stack with & pb9 (trader idea) | selected,565,0.06371681415929203
+trail,candle_b10,OOS,T 15m stack with & pb9 (trader idea) | against,1179,0.04240882103477523
+fixed,pivot,IS,baseline,3910,0.0005115089514066496
+fixed,pivot,IS,15m stack with,1989,0.001005530417295123
+fixed,pivot,IS,15m stack against,1921,0.0
+fixed,pivot,IS,15m stack with&pb9,952,0.0
+fixed,pivot,IS,15m stack with&depth=none,271,0.0
+fixed,pivot,IS,15m stack with&depth=ema9,451,0.0
+fixed,pivot,IS,15m stack with&depth=ema21,522,0.0
+fixed,pivot,IS,15m stack with&depth=beyond21,745,0.0026845637583892616
+fixed,pivot,IS,15m slope with,1319,0.000758150113722517
+fixed,pivot,IS,15m slope against,1323,0.0
+fixed,pivot,IS,15m slope with&pb9,806,0.0
+fixed,pivot,IS,15m slope with&depth=none,271,0.0
+fixed,pivot,IS,15m slope with&depth=ema9,445,0.0
+fixed,pivot,IS,15m slope with&depth=ema21,381,0.0
+fixed,pivot,IS,15m slope with&depth=beyond21,222,0.0045045045045045045
+fixed,pivot,IS,15m ema50 with,2077,0.0009629272989889263
+fixed,pivot,IS,15m ema50 against,1829,0.0
+fixed,pivot,IS,15m structure with,1191,0.0
+fixed,pivot,IS,15m structure against,1156,0.0
+fixed,pivot,IS,15m strong with,1299,0.0007698229407236335
+fixed,pivot,IS,15m strong against,1302,0.0
+fixed,pivot,IS,30m stack with,1986,0.0010070493454179255
+fixed,pivot,IS,30m stack against,1920,0.0
+fixed,pivot,IS,30m stack with&pb9,936,0.002136752136752137
+fixed,pivot,IS,30m stack with&depth=none,528,0.0
+fixed,pivot,IS,30m stack with&depth=ema9,463,0.0021598272138228943
+fixed,pivot,IS,30m stack with&depth=ema21,483,0.002070393374741201
+fixed,pivot,IS,30m stack with&depth=beyond21,512,0.0
+fixed,pivot,IS,30m slope with,1324,0.0015105740181268882
+fixed,pivot,IS,30m slope against,1274,0.0
+fixed,pivot,IS,30m slope with&pb9,741,0.002699055330634278
+fixed,pivot,IS,30m slope with&depth=none,529,0.0
+fixed,pivot,IS,30m slope with&depth=ema9,450,0.0022222222222222222
+fixed,pivot,IS,30m slope with&depth=ema21,306,0.0032679738562091504
+fixed,pivot,IS,30m slope with&depth=beyond21,39,0.0
+fixed,pivot,IS,30m ema50 with,1999,0.0010005002501250625
+fixed,pivot,IS,30m ema50 against,1907,0.0
+fixed,pivot,IS,30m structure with,1183,0.0008453085376162299
+fixed,pivot,IS,30m structure against,1191,0.0
+fixed,pivot,IS,30m strong with,1309,0.0015278838808250573
+fixed,pivot,IS,30m strong against,1238,0.0
+fixed,pivot,OOS,baseline,1319,0.001516300227445034
+fixed,pivot,OOS,R1 30m slope with-trend | selected,453,0.002207505518763797
+fixed,pivot,OOS,R1 30m slope with-trend | against,468,0.0
+fixed,pivot,OOS,R2 15m slope with-trend | selected,460,0.002173913043478261
+fixed,pivot,OOS,R2 15m slope with-trend | against,476,0.0
+fixed,pivot,OOS,"R3 shorts, 30m slope down | selected",215,0.0
+fixed,pivot,OOS,"R3 shorts, 30m slope down | against",254,0.0
+fixed,pivot,OOS,"R3 shorts, 30m slope down | baseline",654,0.0015290519877675841
+fixed,pivot,OOS,T 15m stack with & pb9 (trader idea) | selected,301,0.0
+fixed,pivot,OOS,T 15m stack with & pb9 (trader idea) | against,655,0.0015267175572519084
+trail,pivot,IS,baseline,7054,0.0011341083073433513
+trail,pivot,IS,15m stack with,3588,0.0011148272017837235
+trail,pivot,IS,15m stack against,3466,0.001154068090017311
+trail,pivot,IS,15m stack with&pb9,1730,0.0
+trail,pivot,IS,15m stack with&depth=none,472,0.0
+trail,pivot,IS,15m stack with&depth=ema9,806,0.0
+trail,pivot,IS,15m stack with&depth=ema21,954,0.0
+trail,pivot,IS,15m stack with&depth=beyond21,1356,0.0029498525073746312
+trail,pivot,IS,15m slope with,2455,0.0004073319755600815
+trail,pivot,IS,15m slope against,2349,0.001277139208173691
+trail,pivot,IS,15m slope with&pb9,1527,0.0
+trail,pivot,IS,15m slope with&depth=none,472,0.0
+trail,pivot,IS,15m slope with&depth=ema9,800,0.0
+trail,pivot,IS,15m slope with&depth=ema21,756,0.0
+trail,pivot,IS,15m slope with&depth=beyond21,427,0.00234192037470726
+trail,pivot,IS,15m ema50 with,3852,0.0010384215991692627
+trail,pivot,IS,15m ema50 against,3194,0.0012523481527864746
+trail,pivot,IS,15m structure with,2131,0.0004692632566870014
+trail,pivot,IS,15m structure against,2114,0.0014191106906338694
+trail,pivot,IS,15m strong with,2417,0.0004137360364087712
+trail,pivot,IS,15m strong against,2307,0.0008669267446900737
+trail,pivot,IS,30m stack with,3543,0.0011289867344058708
+trail,pivot,IS,30m stack against,3503,0.0011418783899514702
+trail,pivot,IS,30m stack with&pb9,1691,0.0011827321111768185
+trail,pivot,IS,30m stack with&depth=none,919,0.0
+trail,pivot,IS,30m stack with&depth=ema9,842,0.0011876484560570072
+trail,pivot,IS,30m stack with&depth=ema21,873,0.001145475372279496
+trail,pivot,IS,30m stack with&depth=beyond21,909,0.0022002200220022
+trail,pivot,IS,30m slope with,2364,0.0012690355329949238
+trail,pivot,IS,30m slope against,2318,0.0012942191544434857
+trail,pivot,IS,30m slope with&pb9,1330,0.0015037593984962407
+trail,pivot,IS,30m slope with&depth=none,925,0.0
+trail,pivot,IS,30m slope with&depth=ema9,822,0.0012165450121654502
+trail,pivot,IS,30m slope with&depth=ema21,547,0.0018281535648994515
+trail,pivot,IS,30m slope with&depth=beyond21,70,0.014285714285714285
+trail,pivot,IS,30m ema50 with,3586,0.0008365867261572784
+trail,pivot,IS,30m ema50 against,3460,0.001445086705202312
+trail,pivot,IS,30m structure with,2119,0.0009438414346389807
+trail,pivot,IS,30m structure against,2104,0.0009505703422053232
+trail,pivot,IS,30m strong with,2324,0.0012908777969018934
+trail,pivot,IS,30m strong against,2263,0.0013256738842244808
+trail,pivot,OOS,baseline,2411,0.002073828287017835
+trail,pivot,OOS,R1 30m slope with-trend | selected,855,0.0023391812865497076
+trail,pivot,OOS,R1 30m slope with-trend | against,844,0.001184834123222749
+trail,pivot,OOS,R2 15m slope with-trend | selected,849,0.002355712603062426
+trail,pivot,OOS,R2 15m slope with-trend | against,849,0.001177856301531213
+trail,pivot,OOS,"R3 shorts, 30m slope down | selected",385,0.0025974025974025974
+trail,pivot,OOS,"R3 shorts, 30m slope down | against",459,0.002178649237472767
+trail,pivot,OOS,"R3 shorts, 30m slope down | baseline",1192,0.003355704697986577
+trail,pivot,OOS,T 15m stack with & pb9 (trader idea) | selected,565,0.0017699115044247787
+trail,pivot,OOS,T 15m stack with & pb9 (trader idea) | against,1179,0.0016963528413910093
+fixed,candle,IS,baseline,3910,0.06828644501278773
+fixed,candle,IS,15m stack with,1989,0.07792860734037205
+fixed,candle,IS,15m stack against,1921,0.05830296720458095
+fixed,candle,IS,15m stack with&pb9,952,0.07142857142857142
+fixed,candle,IS,15m stack with&depth=none,271,0.04797047970479705
+fixed,candle,IS,15m stack with&depth=ema9,451,0.07760532150776053
+fixed,candle,IS,15m stack with&depth=ema21,522,0.06896551724137931
+fixed,candle,IS,15m stack with&depth=beyond21,745,0.0953020134228188
+fixed,candle,IS,15m slope with,1319,0.06899166034874905
+fixed,candle,IS,15m slope against,1323,0.05139833711262283
+fixed,candle,IS,15m slope with&pb9,806,0.0707196029776675
+fixed,candle,IS,15m slope with&depth=none,271,0.04797047970479705
+fixed,candle,IS,15m slope with&depth=ema9,445,0.07640449438202247
+fixed,candle,IS,15m slope with&depth=ema21,381,0.06824146981627296
+fixed,candle,IS,15m slope with&depth=beyond21,222,0.08108108108108109
+fixed,candle,IS,15m ema50 with,2077,0.07125662012518055
+fixed,candle,IS,15m ema50 against,1829,0.06506287588846364
+fixed,candle,IS,15m structure with,1191,0.06633081444164568
+fixed,candle,IS,15m structure against,1156,0.05709342560553633
+fixed,candle,IS,15m strong with,1299,0.06774441878367975
+fixed,candle,IS,15m strong against,1302,0.04915514592933948
+fixed,candle,IS,30m stack with,1986,0.07452165156092648
+fixed,candle,IS,30m stack against,1920,0.06197916666666667
+fixed,candle,IS,30m stack with&pb9,936,0.08440170940170941
+fixed,candle,IS,30m stack with&depth=none,528,0.06628787878787878
+fixed,candle,IS,30m stack with&depth=ema9,463,0.09071274298056156
+fixed,candle,IS,30m stack with&depth=ema21,483,0.07660455486542443
+fixed,candle,IS,30m stack with&depth=beyond21,512,0.06640625
+fixed,candle,IS,30m slope with,1324,0.0770392749244713
+fixed,candle,IS,30m slope against,1274,0.054945054945054944
+fixed,candle,IS,30m slope with&pb9,741,0.08906882591093117
+fixed,candle,IS,30m slope with&depth=none,529,0.0661625708884688
+fixed,candle,IS,30m slope with&depth=ema9,450,0.09333333333333334
+fixed,candle,IS,30m slope with&depth=ema21,306,0.0784313725490196
+fixed,candle,IS,30m slope with&depth=beyond21,39,0.02564102564102564
+fixed,candle,IS,30m ema50 with,1999,0.07303651825912956
+fixed,candle,IS,30m ema50 against,1907,0.06345044572627163
+fixed,candle,IS,30m structure with,1183,0.073541842772612
+fixed,candle,IS,30m structure against,1191,0.05709487825356843
+fixed,candle,IS,30m strong with,1309,0.07715813598166539
+fixed,candle,IS,30m strong against,1238,0.05331179321486268
+fixed,candle,OOS,baseline,1319,0.06444275966641395
+fixed,candle,OOS,R1 30m slope with-trend | selected,453,0.08609271523178808
+fixed,candle,OOS,R1 30m slope with-trend | against,468,0.057692307692307696
+fixed,candle,OOS,R2 15m slope with-trend | selected,460,0.08260869565217391
+fixed,candle,OOS,R2 15m slope with-trend | against,476,0.04411764705882353
+fixed,candle,OOS,"R3 shorts, 30m slope down | selected",215,0.09767441860465116
+fixed,candle,OOS,"R3 shorts, 30m slope down | against",254,0.05905511811023622
+fixed,candle,OOS,"R3 shorts, 30m slope down | baseline",654,0.07339449541284404
+fixed,candle,OOS,T 15m stack with & pb9 (trader idea) | selected,301,0.07641196013289037
+fixed,candle,OOS,T 15m stack with & pb9 (trader idea) | against,655,0.05801526717557252

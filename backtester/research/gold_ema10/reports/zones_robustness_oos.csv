@@ -1,0 +1,25 @@
+segment,stop,mode,dir,n,E1,E2
+baseline,candle_b10,fixed,L,665,0.019548872180451128,0.08270676691729323
+baseline,candle_b10,fixed,S,654,-0.03677579642071272,0.013682919175617557
+baseline,candle_b10,trail,L,1219,0.022139905025178628,0.07545418882096176
+baseline,candle_b10,trail,S,1192,-0.0437067271078993,0.011662400408879222
+baseline,pivot,fixed,L,665,-0.021093166667155754,-0.08092217486547797
+baseline,pivot,fixed,S,654,0.02379061264877381,0.05131354842859032
+baseline,pivot,trail,L,1219,0.000927097412396201,-0.019835660255485818
+baseline,pivot,trail,S,1192,0.0408158140372635,0.03135256357522269
+fresh pivot_30 (first touch of a 30m swing candle),candle_b10,fixed,L,142,0.07042253521126761,0.2676056338028169
+fresh pivot_30 (first touch of a 30m swing candle),candle_b10,fixed,S,128,-0.09375,-0.0390625
+fresh pivot_30 (first touch of a 30m swing candle),candle_b10,trail,L,255,0.08235294117647059,0.18821689287821453
+fresh pivot_30 (first touch of a 30m swing candle),candle_b10,trail,S,227,-0.09271827248224603,-0.07509712710779669
+fresh pivot_30 (first touch of a 30m swing candle),pivot,fixed,L,142,0.05626532057641258,0.06481257091525575
+fresh pivot_30 (first touch of a 30m swing candle),pivot,fixed,S,128,-0.09375,-0.0859375
+fresh pivot_30 (first touch of a 30m swing candle),pivot,trail,L,255,0.0509399040072572,0.03684858730902859
+fresh pivot_30 (first touch of a 30m swing candle),pivot,trail,S,227,-0.013215859030837005,-0.048458149779735685
+open air (no opposing ob_30 zone within 10R),candle_b10,fixed,L,179,0.07262569832402235,0.18994413407821228
+open air (no opposing ob_30 zone within 10R),candle_b10,fixed,S,142,0.014084507042253521,0.11971830985915492
+open air (no opposing ob_30 zone within 10R),candle_b10,trail,L,342,0.02920626966576827,0.09642881921857421
+open air (no opposing ob_30 zone within 10R),candle_b10,trail,S,293,-0.010399480728566037,0.10564147490283328
+open air (no opposing ob_30 zone within 10R),pivot,fixed,L,179,0.12849162011173185,0.09618463637775548
+open air (no opposing ob_30 zone within 10R),pivot,fixed,S,142,0.11969838346498952,0.08448711585935573
+open air (no opposing ob_30 zone within 10R),pivot,trail,L,342,0.0935672514619883,0.029193627599038575
+open air (no opposing ob_30 zone within 10R),pivot,trail,S,293,0.08671546339632707,-0.039564400084901585

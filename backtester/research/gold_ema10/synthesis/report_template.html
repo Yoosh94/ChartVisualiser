@@ -1,0 +1,839 @@
+<title>Gold 10 EMA Pullback</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --page: #f4f4f0;
+  --surface: #fcfcfb;
+  --surface-2: #efeee9;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --hair: #e1e0d9;
+  --axis: #c3c2b7;
+  --ring: rgba(11, 11, 11, 0.10);
+  --accent: #8a6100;
+  --accent-wash: rgba(138, 97, 0, 0.09);
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --s3: #1baf7a;
+  --pos: #2a78d6;
+  --neg: #e34948;
+  --rw: #898781;
+  --good: #0ca30c;
+  --good-ink: #006300;
+  --warn: #fab219;
+  --serious: #ec835a;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0e0e0d;
+    --surface: #1a1a19;
+    --surface-2: #232321;
+    --ink: #f4f4f1;
+    --ink-2: #c3c2b7;
+    --muted: #8f8d86;
+    --hair: #2c2c2a;
+    --axis: #383835;
+    --ring: rgba(255, 255, 255, 0.10);
+    --accent: #e2b545;
+    --accent-wash: rgba(226, 181, 69, 0.11);
+    --s1: #3987e5;
+    --s2: #d95926;
+    --s3: #199e70;
+    --pos: #3987e5;
+    --neg: #e66767;
+    --rw: #8f8d86;
+    --good-ink: #0ca30c;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0e0e0d;
+  --surface: #1a1a19;
+  --surface-2: #232321;
+  --ink: #f4f4f1;
+  --ink-2: #c3c2b7;
+  --muted: #8f8d86;
+  --hair: #2c2c2a;
+  --axis: #383835;
+  --ring: rgba(255, 255, 255, 0.10);
+  --accent: #e2b545;
+  --accent-wash: rgba(226, 181, 69, 0.11);
+  --s1: #3987e5;
+  --s2: #d95926;
+  --s3: #199e70;
+  --pos: #3987e5;
+  --neg: #e66767;
+  --rw: #8f8d86;
+  --good-ink: #0ca30c;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--page);
+  color: var(--ink);
+  font: 400 15px/1.55 var(--font);
+  padding-inline: 16px;
+  padding-block: 0 64px;
+}
+.page { max-width: 1120px; margin: 0 auto; display: grid; gap: 56px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+h1 { font: 600 clamp(34px, 5vw, 52px)/1.05 var(--display); letter-spacing: -0.01em; }
+h2 { font: 600 26px/1.15 var(--display); }
+h3 { font: 600 15px/1.3 var(--font); }
+p { margin: 0; }
+a { color: var(--accent); }
+code, .path { font: 400 13px/1.5 var(--mono); }
+.eyebrow {
+  font: 500 12px/1.4 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.num { font-variant-numeric: tabular-nums; }
+
+/* masthead */
+.masthead { display: grid; gap: 16px; padding-top: 48px; max-width: 760px; }
+.masthead .lede { font-size: 19px; line-height: 1.5; color: var(--ink); max-width: 65ch; }
+.masthead .lede strong { font-weight: 600; }
+.stamp { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--ink-2); font-size: 13px; }
+.stamp span::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 8px; vertical-align: 2px; }
+
+/* findings */
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 10px; overflow: hidden; }
+.finding { background: var(--surface); padding: 20px 22px; display: grid; gap: 8px; align-content: start; }
+.finding .k { font: 600 13px/1.3 var(--font); color: var(--ink-2); letter-spacing: 0.02em; }
+.finding .v { font-size: 15px; }
+.finding .big { font: 600 30px/1.1 var(--font); letter-spacing: -0.01em; }
+.finding .big small { font-size: 15px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; }
+
+/* sections */
+section { display: grid; gap: 20px; }
+.section-head { display: grid; gap: 8px; max-width: 72ch; }
+.section-head p { color: var(--ink-2); }
+
+/* filters */
+.filters { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: end; padding: 16px 18px; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; }
+.filters fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; min-width: 0; }
+.filters legend, .filters label.lbl { font: 500 12px/1.3 var(--font); color: var(--ink-2); padding: 0; letter-spacing: 0.02em; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span { display: block; padding: 5px 10px; border-radius: 6px; font: 500 13px/1.3 var(--font); color: var(--ink-2); white-space: nowrap; }
+.seg input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--ring), 0 1px 2px rgba(0,0,0,0.06); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sel { display: grid; gap: 6px; }
+select {
+  font: 500 13px/1.3 var(--font);
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 28px 7px 10px;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  max-width: 100%;
+}
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.filters .group-break { flex-basis: 100%; height: 0; }
+.scope { color: var(--ink-2); font-size: 13px; }
+.scope b { color: var(--ink); font-weight: 600; }
+
+/* tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.tile .label { font: 500 12px/1.3 var(--font); color: var(--ink-2); }
+.tile .value { font: 600 26px/1.15 var(--font); letter-spacing: -0.01em; }
+.tile .sub { font-size: 12px; color: var(--ink-2); }
+
+/* chart cards */
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; padding: 16px 16px 12px; display: grid; gap: 10px; min-width: 0; }
+.card-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
+.card-head .t { display: grid; gap: 2px; }
+.card-head p { color: var(--ink-2); font-size: 13px; }
+.view-btn { font: 500 12px/1 var(--font); color: var(--ink-2); background: transparent; border: 1px solid var(--hair); border-radius: 6px; padding: 6px 9px; cursor: pointer; white-space: nowrap; }
+.view-btn:hover { background: var(--surface-2); }
+.view-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.plot { position: relative; min-height: 240px; }
+.plot svg { display: block; width: 100%; overflow: visible; }
+.plot svg text { font-family: var(--font); fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.plot svg text.lbl-strong { fill: var(--ink); font-weight: 600; }
+.plot svg text.lbl-2 { fill: var(--ink-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 14px; height: 2px; border-radius: 2px; vertical-align: 3px; margin-right: 6px; }
+.legend i.box { height: 10px; width: 10px; border-radius: 2px; vertical-align: -1px; }
+.tip {
+  position: absolute; pointer-events: none; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--hair); box-shadow: 0 4px 16px rgba(0,0,0,0.12); border-radius: 8px;
+  padding: 8px 10px; font-size: 12px; line-height: 1.45; min-width: 140px; z-index: 5; display: grid; gap: 2px;
+}
+.tip .h { color: var(--ink-2); font-size: 11px; }
+.tip .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .row span { color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.tip .key { width: 12px; height: 2px; border-radius: 2px; display: inline-block; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+th { font-weight: 500; color: var(--ink-2); font-size: 12px; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.note { font-size: 12px; color: var(--ink-2); }
+
+/* tested table */
+.tested td:first-child { font-weight: 500; min-width: 180px; }
+.tested td:nth-child(2) { min-width: 300px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/1 var(--font); padding: 5px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); }
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.chip.lead { background: var(--accent-wash); border-color: transparent; }
+.chip.lead::before { background: var(--accent); }
+.chip.rec::before { background: var(--good); }
+.chip.no::before { background: var(--muted); }
+.chip.nc::before { background: var(--serious); }
+
+/* prose blocks */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.block { background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; padding: 20px 22px; display: grid; gap: 12px; align-content: start; }
+.block ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.block li { max-width: 68ch; }
+.block li::marker { color: var(--accent); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 14px; }
+.kv dt { color: var(--ink-2); }
+.kv dd { margin: 0; }
+@media (max-width: 520px) {
+  .kv { grid-template-columns: 1fr; }
+  .masthead { padding-top: 28px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plot svg .mark { transition: opacity 120ms ease; }
+}
+</style>
+
+<main class="page">
+  <header class="masthead">
+    <p class="eyebrow">XAU/USD · 3-minute chart · 10 EMA · London time</p>
+    <h1>Gold 10 EMA pullback</h1>
+    <p class="lede">On its own the setup behaves like a coin flip. None of the context filters held up on the 2025–26 data kept back for testing. <strong>The one consistent effect is small.</strong> Score minutes that hit both entry and stop with a realistic price path, and every entry variant earns +0.03R to +0.05R per trade, gross. Trailing the order to each new pullback candle is the steadiest. That is a few cents per trade on gold.</p>
+    <div class="stamp">
+      <span>2 Jan 2020 – 21 Sep 2026</span>
+      <span>Dukascopy bid, 1-minute bars</span>
+      <span>Gross R, no spread</span>
+      <span>Tuned on 2020–24, tested on 2025–26</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="h-findings">
+    <h2 id="h-findings" class="eyebrow" style="font-size:12px">Findings</h2>
+    <div class="findings">
+      <div class="finding">
+        <div class="k">Unfiltered, it's a random walk</div>
+        <div class="big">50% <small>reach 1R before the stop</small></div>
+        <p class="v">34% reach 2R and 25% reach 3R. A random walk gives 50%, 33% and 25%, and expectancy is about 0R at every target.</p>
+      </div>
+      <div class="finding">
+        <div class="k">Your context ideas didn't hold up</div>
+        <p class="v">HTF levels, 15m/30m supply &amp; demand, the 15m trend with a pullback to the 9 EMA, the 06:00–10:00 window and volatility all failed on 2025–26 data. The ones that looked good on 2020–24 faded or flipped. See the full list below.</p>
+      </div>
+      <div class="finding">
+        <div class="k">One lead to watch: open air</div>
+        <div class="big">7 of 7 <small>years better than the rest</small></div>
+        <p class="v">"Open air" means no untested 30m order block against the trade within 10R. It lifted expectancy in every year with both stops. On 2025–26 the lift was +0.07R to +0.16R at a 1R target, but most 95% intervals still include zero.</p>
+      </div>
+      <div class="finding">
+        <div class="k">Stop</div>
+        <p class="v">Put it at the signal candle's high or low, plus 0.1 × ATR(14). That's a median of $0.85 in 2020–24 and $2.50 in 2025–26. Pivot, swing, ATR, zone and level stops were no better. The pivot stop's longs were significantly worse on 2025–26.</p>
+      </div>
+      <div class="finding">
+        <div class="k">Exits</div>
+        <div class="big">4 min <small>median time to 1R</small></div>
+        <p class="v">Expectancy is flat from 1R to 5R, so pick the target you can hold. Median times are 11 min to 2R and 20 min to 3R. A 60-minute time exit costs nothing, and breakeven at +1R changes nothing.</p>
+      </div>
+      <div class="finding">
+        <div class="k">Entry handling</div>
+        <div class="big">+0.05R <small>trail, candle stop, per trade</small></div>
+        <p class="v">This is gross, all day, at a 2R target. Under the price-path fill rule all three entry variants clear zero in both periods. Trail is the steadiest: +0.050R on 2020–24 and +0.053R on 2025–26. Fixed makes +0.03R. Under the worst-case rule none clears zero.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="explorer" aria-labelledby="h-explore">
+    <div class="section-head">
+      <h2 id="h-explore">Explore the trades</h2>
+      <p>These are the 20,140 fills between 06:00 and 10:00 London. Every chart re-computes from them as you change the filters. The first three rows pick the setup and the slice; context filters narrow it further. The orange line is the same slice with every context filter left at "Any".</p>
+    </div>
+
+    <form class="filters" id="filters" aria-label="Filters">
+      <fieldset>
+        <legend>Entry order</legend>
+        <div class="seg">
+          <label><input type="radio" name="mode" value="0"><span>Fixed</span></label>
+          <label><input type="radio" name="mode" value="1" checked><span>Trail</span></label>
+          <label><input type="radio" name="mode" value="2"><span>Next candle</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Stop</legend>
+        <div class="seg">
+          <label><input type="radio" name="stop" value="b10" checked><span>Candle ± 0.1 ATR</span></label>
+          <label><input type="radio" name="stop" value="piv"><span>3m pivot</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>When a minute hits entry and stop</legend>
+        <div class="seg">
+          <label><input type="radio" name="rule" value="p" checked><span>Price path</span></label>
+          <label><input type="radio" name="rule" value="e"><span>Worst case</span></label>
+        </div>
+      </fieldset>
+      <div class="group-break" aria-hidden="true"></div>
+      <fieldset>
+        <legend>Direction</legend>
+        <div class="seg">
+          <label><input type="radio" name="dir" value="both" checked><span>Both</span></label>
+          <label><input type="radio" name="dir" value="long"><span>Long</span></label>
+          <label><input type="radio" name="dir" value="short"><span>Short</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Period</legend>
+        <div class="seg">
+          <label><input type="radio" name="period" value="all" checked><span>All</span></label>
+          <label><input type="radio" name="period" value="is"><span>2020–24</span></label>
+          <label><input type="radio" name="period" value="oos"><span>2025–26 held out</span></label>
+        </div>
+      </fieldset>
+      <div class="sel">
+        <label class="lbl" for="f-slot">Fill time (London)</label>
+        <select id="f-slot" name="slot"></select>
+      </div>
+      <div class="group-break" aria-hidden="true"></div>
+      <div class="sel">
+        <label class="lbl" for="f-openair">Open air (30m OB room ≥ 10R)</label>
+        <select id="f-openair" name="openAir"><option value="any">Any</option><option value="1">Yes</option><option value="0">No</option></select>
+      </div>
+      <div class="sel">
+        <label class="lbl" for="f-dayopen">Touched the day's open</label>
+        <select id="f-dayopen" name="dayOpen"><option value="any">Any</option><option value="1">Yes</option><option value="0">No</option></select>
+      </div>
+      <div class="sel">
+        <label class="lbl" for="f-trend">30m trend (EMA21 slope)</label>
+        <select id="f-trend" name="trend"><option value="any">Any</option><option value="2">With the trade</option><option value="0">Against</option><option value="1">Flat</option></select>
+      </div>
+      <div class="sel">
+        <label class="lbl" for="f-level">HTF level touched</label>
+        <select id="f-level" name="level">
+          <option value="any">Any</option>
+          <option value="f0">Previous day H/L/O/C</option>
+          <option value="f1">Previous week H/L/O/C</option>
+          <option value="f2">Asia high/low</option>
+          <option value="f3">Day/week/month open</option>
+          <option value="f4">Previous month H/L/C</option>
+          <option value="none">No level touched</option>
+        </select>
+      </div>
+      <div class="sel">
+        <label class="lbl" for="f-how">How it met the level</label>
+        <select id="f-how" name="how"><option value="any">Any</option><option value="1">Bounce</option><option value="2">Sweep</option><option value="3">Reclaim</option></select>
+      </div>
+      <div class="sel">
+        <label class="lbl" for="f-zone">15m/30m S&amp;D zone</label>
+        <select id="f-zone" name="zone"><option value="any">Any</option><option value="1">Touched a zone</option><option value="0">No zone</option></select>
+      </div>
+      <div class="group-break" aria-hidden="true"></div>
+      <div class="sel">
+        <label class="lbl" for="f-tp">Take profit</label>
+        <select id="f-tp" name="tp"></select>
+      </div>
+      <div class="sel">
+        <label class="lbl" for="f-hor">Otherwise exit at</label>
+        <select id="f-hor" name="hor"><option value="60">60 minutes</option><option value="240">4 hours</option><option value="eod" selected>Session end (22:00)</option></select>
+      </div>
+      <p class="scope" id="scope" aria-live="polite"></p>
+    </form>
+
+    <div class="tiles" id="tiles"></div>
+
+    <div class="charts">
+      <article class="card" data-chart="hit">
+        <div class="card-head"><div class="t"><h3>How often price reaches each R multiple</h3><p>Share of trades that reach +x R before the stop</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+        <div class="legend" data-legend></div>
+        <div class="plot"></div>
+        <div class="table-wrap" hidden></div>
+      </article>
+      <article class="card" data-chart="exp">
+        <div class="card-head"><div class="t"><h3>Average R per trade by take profit</h3><p>Exit at the target, the stop, or the time limit</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+        <div class="plot"></div>
+        <div class="table-wrap" hidden></div>
+      </article>
+      <article class="card" data-chart="hist">
+        <div class="card-head"><div class="t"><h3>Where trades peaked</h3><p>Max R before the stop, share of trades (capped at 20R)</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+        <div class="plot"></div>
+        <div class="table-wrap" hidden></div>
+      </article>
+      <article class="card" data-chart="time">
+        <div class="card-head"><div class="t"><h3>How fast winners get there</h3><p>Of the trades that reached the target, share there by minute</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+        <div class="legend" data-legend></div>
+        <div class="plot"></div>
+        <div class="table-wrap" hidden></div>
+      </article>
+      <article class="card" data-chart="slot">
+        <div class="card-head"><div class="t"><h3>By fill time</h3><p>Average R per trade at your take profit, 30-minute slots</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+        <div class="plot"></div>
+        <div class="table-wrap" hidden></div>
+      </article>
+      <article class="card" data-chart="year">
+        <div class="card-head"><div class="t"><h3>By year</h3><p>Average R per trade at your take profit; 2025–26 was held out</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+        <div class="plot"></div>
+        <div class="table-wrap" hidden></div>
+      </article>
+    </div>
+    <p class="note">All figures are gross R-multiples: no spread or commission. A trade's max R stops counting at the stop or the end of the gold session, 22:00 London (21:00 in the weeks when US and UK clocks change on different dates). Intervals are 95%, from resampling whole trading days.</p>
+  </section>
+
+  <section aria-labelledby="h-tested">
+    <div class="section-head">
+      <h2 id="h-tested">What was tested</h2>
+      <p>Each idea was tuned on 2020–24. Only the version chosen there was run on 2025–26. Figures are 06:00–10:00 London, fixed entry, candle stop, gross, unless stated.</p>
+    </div>
+    <div class="table-wrap">
+      <table class="tested">
+        <thead><tr><th>Idea</th><th>What happened</th><th>Verdict</th></tr></thead>
+        <tbody>
+          <tr><td>HTF levels</td><td>The levels were previous day and week high/low/open/close, the day/week/month open, Asia high/low and monthly. Days were cut both at the NY close and at London midnight, and each touch was classed as a bounce, sweep or reclaim. A touch of the day's open was the only good one on 2020–24: +0.09R at 1R, 702 trades. On 2025–26 it fell to +0.02R on 163 trades, and it was negative in 2026. The day boundary made no difference.</td><td><span class="chip nc">Not confirmed</span></td></tr>
+          <tr><td>15m / 30m supply &amp; demand</td><td>Three definitions were tested (base + impulse, order block, swing pivot), each fresh vs retested. 79% of setups touch some zone, and those setups match the unfiltered result (−0.01R at 1R). The best subset on 2020–24, fresh 30m pivot zones, failed on 2025–26 (−0.01R). A stop beyond the zone is 5–8× wider with no gain.</td><td><span class="chip no">No edge</span></td></tr>
+          <tr><td>Room to the next level or zone</td><td>Room to the next HTF level had no effect. Room to the next opposing 30m order block of 10R or more ("open air") gave +0.13R on 2020–24. On 2025–26 it gave +0.05R at 1R and +0.16R at 2R; with the pivot stop the lift over other trades was +0.16R, with an interval of +0.03 to +0.28.</td><td><span class="chip lead">Weak lead</span></td></tr>
+          <tr><td>15m / 30m trend, pullback to the 15m 9 EMA</td><td>Only the 30m EMA21 slope separated anything: +0.06R at 2R when trading with it on 2020–24. That was all from shorts, and it reversed from 13:00–17:00. On 2025–26 no interval excludes zero; it was positive in 2025 and negative in 2026. The 9 EMA pullback added nothing (+0.017R).</td><td><span class="chip no">No edge</span></td></tr>
+          <tr><td>06:00–10:00 London and 30-minute slots</td><td>On 2020–24, 06:00–10:00 made +0.004R at 1R vs −0.015R for the rest of the day. On 2025–26 it made −0.008R. Slot-to-slot differences are the size noise produces, and slot rankings don't carry over from one period to the next.</td><td><span class="chip no">Not special</span></td></tr>
+          <tr><td>Volatility</td><td>Setups where ATR had contracted over the past hour looked better on 2020–24 (+0.05R). The effect was gone on 2025–26 (+0.00R). Expanding volatility didn't help either.</td><td><span class="chip no">No edge</span></td></tr>
+          <tr><td>Chart timeframe and EMA length</td><td>The 5m chart matches the 3m, and a 9 EMA matches a 10 EMA. The 1m chart can't be judged from 1-minute data: 20% of its fills have entry and stop inside the same minute.</td><td><span class="chip no">No difference</span></td></tr>
+          <tr><td>Entry handling</td><td>Under the worst-case rule, fixed, trail and next candle all sit within 0.02R of zero. Under the price-path rule all three clear zero in both periods, all day at 2R (2020–24 / 2025–26): fixed +0.034R / +0.033R, next candle +0.045R / +0.057R, trail +0.050R / +0.053R. Trail has the narrowest intervals.</td><td><span class="chip rec">Trail</span></td></tr>
+          <tr><td>Stops (57 rules)</td><td>The rules covered candle ± buffers, pivots (k = 1–3), swing legs, ATR multiples 0.5–2, EMA-based stops, risk floors, and zone and level stops. Every hit curve sits on the random walk. Candle + 0.1 ATR is the most consistent; + 0.05 ATR is the runner-up.</td><td><span class="chip rec">Candle + 0.1 ATR</span></td></tr>
+          <tr><td>Exits</td><td>Targets of 0.5–5R were tested against time limits from 15 minutes to session end, plus moving the stop to breakeven at +1R. Results are flat across all of them, and 97% of trades that reach 1R do so within 30 minutes.</td><td><span class="chip no">Your choice</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-trade">
+    <div class="section-head"><h2 id="h-trade">If you trade it</h2></div>
+    <div class="cols">
+      <div class="block">
+        <h3>The rules the numbers describe</h3>
+        <ul>
+          <li><b>Long:</b> after a 3m candle closes below the 10 EMA, wait for the first bearish candle that closes above it. Place a buy stop at its high. If the next candle is also bearish and still closes above the EMA without triggering, move the order down to that candle's high. Cancel on a close below the EMA.</li>
+          <li><b>Short:</b> the mirror image.</li>
+          <li><b>Stop:</b> 0.1 × ATR(14) beyond the low (long) or high (short) of the candle the order was placed on.</li>
+          <li><b>Exit:</b> any target from 1R to 5R performed the same. The target decides how often you win, not how much you make.</li>
+          <li><b>Filter to watch, not yet a rule:</b> skip the trade when an untested 30m order block against it sits within 10R.</li>
+        </ul>
+      </div>
+      <div class="block">
+        <h3>What would change the picture</h3>
+        <ul>
+          <li><b>Costs.</b> +0.05R on a median stop of $0.85–$2.50 is about $0.04–$0.13 per trade before spread. You asked to leave spread out for now; it will matter.</li>
+          <li><b>Bid-only data.</b> Long entries and short stops trigger on the ask in real trading, so some breakouts would fill a little earlier and some stops would hit a little sooner.</li>
+          <li><b>Same-minute fills.</b> 3–10% of candle-stop trades have entry and stop inside the same minute. The "price path" toggle is the best estimate (right on 88–91% of test bars); "worst case" is the floor.</li>
+          <li><b>Discretion.</b> The mechanical rules can't see what you see on the chart. The trades are in your app under the "10ema" playbook for exactly that review.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-method">
+    <div class="section-head"><h2 id="h-method">Method</h2></div>
+    <div class="cols">
+      <div class="block">
+        <dl class="kv">
+          <dt>Data</dt><dd>Dukascopy XAU/USD bid, 1-minute, 2 Jan 2020 – 21 Sep 2026 (the unfinished last session is dropped)</dd>
+          <dt>Time</dt><dd>Europe/London, GMT/BST aware. A trading day is the gold session ending 17:00 New York</dd>
+          <dt>Fills</dt><dd>Resolved on 1-minute bars. A gap through the order level fills at the open</dd>
+          <dt>Max R</dt><dd>Measured to the stop or session end, capped at 20R, like the app's potential max RR</dd>
+          <dt>Testing</dt><dd>Choices made on 2020–24 only, then checked once on 2025–26. Intervals come from resampling whole days</dd>
+        </dl>
+      </div>
+      <div class="block">
+        <h3>How it was checked</h3>
+        <ul>
+          <li>A separate agent rebuilt the engine from the written spec alone. All 115,259 fills and every outcome matched. It found one deviation, in next-candle mode, which was fixed and rebuilt.</li>
+          <li>The three filters that survived (open air, day-open touch, 30m slope) were rebuilt from raw prices and checked for any use of future information. All three passed on every trade.</li>
+          <li>Each agent's own checks re-derived its features with plain loops, with zero mismatches.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-files">
+    <div class="section-head"><h2 id="h-files">Files</h2><p>Everything is in <code>backtester/research/gold_ema10/</code>, and each piece regenerates from its scripts.</p></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>File</th><th>What's in it</th></tr></thead>
+        <tbody>
+          <tr><td class="path">SPEC.md</td><td>The strategy rules, conventions and testing protocol every agent followed</td></tr>
+          <tr><td class="path">engine.py</td><td>The shared backtest engine (setups, fills, stops, max R)</td></tr>
+          <tr><td class="path">output/gold_ema10_trades.csv</td><td>Every 06:00–10:00 trade with London times, prices, outcomes and context flags</td></tr>
+          <tr><td class="path">output/gold_ema10_results.xlsx</td><td>Headline tables, contexts, stops, exits, slots and years, plus the trade list</td></tr>
+          <tr><td class="path">reports/*.md</td><td>Each agent's report: levels, zones, trend, timing, verify_engine, verify_features</td></tr>
+          <tr><td class="path">reports/*.csv</td><td>The evidence tables behind every figure on this page</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script type="application/json" id="trade-data">__TRADE_DATA__</script>
+<script>
+(() => {
+  const RAW = JSON.parse(document.getElementById('trade-data').textContent);
+  const C = RAW.cols, META = RAW.meta, N = META.n;
+  const TPS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
+  const XS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+  const BUCKETS = [[0, 0.5, '< 0.5'], [0.5, 1, '0.5–1'], [1, 1.5, '1–1.5'], [1.5, 2, '1.5–2'], [2, 3, '2–3'],
+                   [3, 4, '3–4'], [4, 5, '4–5'], [5, 10, '5–10'], [10, 20, '10–20'], [20, 1e9, '20+']];
+  const TIME_PTS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 75, 90, 120, 150, 180, 240, 300, 360, 420, 480];
+  const HOR_MIN = { '60': 60, '240': 240, 'eod': 480 };
+  const YEARS = META.years;
+  const MONTHS = { all: 80.6, is: 60.0, oos: 20.6 };
+
+  // ---------- controls ----------
+  const form = document.getElementById('filters');
+  const slotSel = document.getElementById('f-slot');
+  slotSel.append(new Option('06:00–10:00 (all)', 'all'));
+  META.slots.forEach((s, i) => {
+    const [h, m] = s.split(':').map(Number);
+    const end = (h * 60 + m + 30);
+    slotSel.append(new Option(s + '–' + String(Math.floor(end / 60)).padStart(2, '0') + ':' + String(end % 60).padStart(2, '0'), String(i)));
+  });
+  const tpSel = document.getElementById('f-tp');
+  TPS.forEach(t => tpSel.append(new Option(t + 'R', String(t), t === 2, t === 2)));
+
+  function readState() {
+    const f = new FormData(form);
+    return {
+      mode: +f.get('mode'), stop: f.get('stop'), rule: f.get('rule'), dir: f.get('dir'), period: f.get('period'),
+      slot: f.get('slot'), openAir: f.get('openAir'), dayOpen: f.get('dayOpen'), trend: f.get('trend'),
+      level: f.get('level'), how: f.get('how'), zone: f.get('zone'), tp: +f.get('tp'), hor: f.get('hor'),
+    };
+  }
+
+  function select(st) {
+    const key = st.stop + st.rule;                // b10p, b10e, pivp, pive
+    const mfe = C[key + '_mfe' + st.hor], rc = C[key + '_rc' + st.hor];
+    const sel = [], base = [];
+    for (let i = 0; i < N; i++) {
+      if (C.mode[i] !== st.mode) continue;
+      if (st.dir === 'long' && !C.long[i]) continue;
+      if (st.dir === 'short' && C.long[i]) continue;
+      const y = YEARS[C.year[i]];
+      if (st.period === 'is' && y >= META.oosFromYear) continue;
+      if (st.period === 'oos' && y < META.oosFromYear) continue;
+      if (st.slot !== 'all' && C.slot[i] !== +st.slot) continue;
+      if (mfe[i] === null) continue;              // order cancelled under the path rule
+      base.push(i);
+      if (st.openAir !== 'any' && C.openAir[i] !== +st.openAir) continue;
+      if (st.dayOpen !== 'any' && C.dayOpen[i] !== +st.dayOpen) continue;
+      if (st.trend !== 'any' && C.trend30[i] !== +st.trend) continue;
+      if (st.level === 'none' && C.levelFam[i] !== 0) continue;
+      if (st.level[0] === 'f' && !(C.levelFam[i] & (1 << +st.level[1]))) continue;
+      if (st.how !== 'any' && C.levelHow[i] !== +st.how) continue;
+      if (st.zone !== 'any' && C.zone[i] !== +st.zone) continue;
+      sel.push(i);
+    }
+    return { key, mfe, rc, sel, base };
+  }
+
+  const r = (arr, i) => arr[i] / 100;
+  function tradeR(S, i, tp) { const m = r(S.mfe, i); return m >= tp ? tp : r(S.rc, i); }
+  function meanR(S, idx, tp) { if (!idx.length) return NaN; let s = 0; for (const i of idx) s += tradeR(S, i, tp); return s / idx.length; }
+  function ciR(S, idx, tp) {
+    // cluster-robust (by trading day) standard error of the mean
+    if (idx.length < 20) return [NaN, NaN];
+    const m = meanR(S, idx, tp), by = new Map();
+    for (const i of idx) { const k = C.sess[i]; const v = by.get(k) || [0, 0]; v[0] += tradeR(S, i, tp); v[1] += 1; by.set(k, v); }
+    const G = by.size; let ss = 0;
+    for (const [s, n] of by.values()) ss += (s - n * m) ** 2;
+    const se = Math.sqrt(ss * G / (G - 1)) / idx.length;
+    return [m - 1.96 * se, m + 1.96 * se];
+  }
+  function hitRate(S, idx, x) { if (!idx.length) return NaN; let k = 0; for (const i of idx) if (r(S.mfe, i) >= x) k++; return k / idx.length; }
+  function median(a) { if (!a.length) return NaN; const s = [...a].sort((p, q) => p - q); const h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; }
+
+  // ---------- formatting ----------
+  const fmtR = v => (isNaN(v) ? '–' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2) + 'R');
+  const fmtPct = v => (isNaN(v) ? '–' : (v * 100).toFixed(1) + '%');
+  const fmtInt = v => v.toLocaleString('en-GB');
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // ---------- svg helpers ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.append(e); return e; }
+  function txt(parent, x, y, s, attrs = {}) { const t = el('text', { x, y, ...attrs }, parent); t.textContent = s; return t; }
+  function niceTicks(lo, hi, count = 5) {
+    const span = hi - lo || 1, step0 = span / count, mag = 10 ** Math.floor(Math.log10(step0));
+    const step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => span / s <= count) || 10 * mag;
+    const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10)); return { ticks: out, step };
+  }
+  function roundedBar(x, y0, y1, w, rad) {
+    // 4px rounded data-end, square at the baseline; works for bars above or below the baseline
+    const up = y1 < y0, h = Math.abs(y1 - y0), rr = Math.min(rad, h, w / 2);
+    if (h < 0.5) return '';
+    if (up) return `M${x},${y0} V${y1 + rr} Q${x},${y1} ${x + rr},${y1} H${x + w - rr} Q${x + w},${y1} ${x + w},${y1 + rr} V${y0} Z`;
+    return `M${x},${y0} V${y1 - rr} Q${x},${y1} ${x + rr},${y1} H${x + w - rr} Q${x + w},${y1} ${x + w},${y1 - rr} V${y0} Z`;
+  }
+  function tip(card) { let t = card.querySelector('.tip'); if (!t) { t = document.createElement('div'); t.className = 'tip'; t.hidden = true; card.querySelector('.plot').append(t); } return t; }
+  function showTip(t, plot, x, y, head, rows) {
+    t.replaceChildren();
+    const h = document.createElement('div'); h.className = 'h'; h.textContent = head; t.append(h);
+    for (const [label, value, color] of rows) {
+      const row = document.createElement('div'); row.className = 'row';
+      const sp = document.createElement('span');
+      if (color) { const k = document.createElement('i'); k.className = 'key'; k.style.background = color; sp.append(k); }
+      sp.append(document.createTextNode(label));
+      const b = document.createElement('b'); b.textContent = value;
+      row.append(sp, b); t.append(row);
+    }
+    t.hidden = false;
+    const pw = plot.clientWidth, tw = t.offsetWidth;
+    t.style.left = Math.max(0, Math.min(pw - tw, x + 14)) + 'px';
+    t.style.top = Math.max(0, y - 10) + 'px';
+  }
+
+  // ---------- chart: lines ----------
+  function lineChart(card, cfg) {
+    const plot = card.querySelector('.plot'); plot.querySelectorAll('svg').forEach(s => s.remove());
+    const W = plot.clientWidth || 480, H = 260, m = { l: 44, r: cfg.rightPad || 16, t: 12, b: 34 };
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': cfg.aria });
+    plot.prepend(svg);
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const xs = cfg.x, xScale = cfg.xScale || (v => m.l + (v - xs[0]) / (xs[xs.length - 1] - xs[0]) * iw);
+    const yMax = cfg.yMax, y = v => m.t + ih - v / yMax * ih;
+    const { ticks } = niceTicks(0, yMax, 4);
+    for (const tv of ticks) {
+      el('line', { x1: m.l, x2: W - m.r, y1: y(tv), y2: y(tv), stroke: css('--hair'), 'stroke-width': 1 }, svg);
+      txt(svg, m.l - 8, y(tv) + 4, cfg.yFmt(tv), { 'text-anchor': 'end' });
+    }
+    el('line', { x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: css('--axis'), 'stroke-width': 1 }, svg);
+    for (const tv of cfg.xTicks) txt(svg, xScale(tv), H - m.b + 18, cfg.xFmt(tv), { 'text-anchor': 'middle' });
+    if (cfg.xLabel) txt(svg, m.l + iw, H - 2, cfg.xLabel, { 'text-anchor': 'end', class: 'lbl-2' });
+    // end labels only when every labelled line ends well clear of the others (legend carries identity)
+    const ends = cfg.series.map(s => y(s.values[s.values.length - 1])).filter(v => !isNaN(v)).sort((a, b) => a - b);
+    const clear = ends.every((v, i) => i === 0 || v - ends[i - 1] >= 14);
+    for (const s of cfg.series) {
+      const pts = xs.map((xv, i) => [xScale(xv), y(s.values[i])]).filter(p => !isNaN(p[1]));
+      if (!pts.length) continue;
+      el('path', { d: 'M' + pts.map(p => p.join(',')).join(' L'), fill: 'none', stroke: s.color, 'stroke-width': s.width || 2,
+                   'stroke-linejoin': 'round', 'stroke-linecap': 'round', class: 'mark' }, svg);
+      if (s.endLabel && clear) {
+        const last = pts[pts.length - 1];
+        el('circle', { cx: last[0], cy: last[1], r: 4, fill: s.color, stroke: css('--surface'), 'stroke-width': 2 }, svg);
+        txt(svg, last[0] + 8, last[1] + 4, s.endLabel, { class: 'lbl-2' });
+      }
+    }
+    // crosshair + tooltip
+    const cross = el('line', { y1: m.t, y2: m.t + ih, stroke: css('--axis'), 'stroke-width': 1, visibility: 'hidden' }, svg);
+    const dots = cfg.series.map(s => el('circle', { r: 4, fill: s.color, stroke: css('--surface'), 'stroke-width': 2, visibility: 'hidden' }, svg));
+    const hit = el('rect', { x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', tabindex: 0 }, svg);
+    const t = tip(card);
+    function at(i) {
+      const px = xScale(xs[i]); cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('visibility', 'visible');
+      cfg.series.forEach((s, k) => { const v = s.values[i]; if (isNaN(v)) { dots[k].setAttribute('visibility', 'hidden'); return; }
+        dots[k].setAttribute('cx', px); dots[k].setAttribute('cy', y(v)); dots[k].setAttribute('visibility', 'visible'); });
+      showTip(t, plot, px, m.t + 8, cfg.tipHead(xs[i]), cfg.series.map(s => [s.name, cfg.tipFmt(s.values[i]), s.color]));
+    }
+    function nearest(evt) {
+      const rect = svg.getBoundingClientRect(), px = (evt.clientX - rect.left) * (W / rect.width);
+      let best = 0, bd = Infinity; xs.forEach((xv, i) => { const d = Math.abs(xScale(xv) - px); if (d < bd) { bd = d; best = i; } }); return best;
+    }
+    let cur = cfg.focusIndex ?? 0;
+    hit.addEventListener('pointermove', e => { cur = nearest(e); at(cur); });
+    hit.addEventListener('pointerleave', () => { t.hidden = true; cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); });
+    hit.addEventListener('focus', () => at(cur));
+    hit.addEventListener('blur', () => { t.hidden = true; cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); });
+    hit.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { cur = Math.min(xs.length - 1, cur + 1); at(cur); e.preventDefault(); } if (e.key === 'ArrowLeft') { cur = Math.max(0, cur - 1); at(cur); e.preventDefault(); } });
+  }
+
+  // ---------- chart: columns ----------
+  function barChart(card, cfg) {
+    const plot = card.querySelector('.plot'); plot.querySelectorAll('svg').forEach(s => s.remove());
+    const W = plot.clientWidth || 480, H = 260, m = { l: 48, r: 12, t: 16, b: 34 };
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': cfg.aria });
+    plot.prepend(svg);
+    const iw = W - m.l - m.r, ih = H - m.t - m.b, n = cfg.cats.length;
+    const vals = cfg.values.map(v => (isNaN(v) ? 0 : v));
+    let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+    if (cfg.symmetric) { const a = Math.max(Math.abs(lo), Math.abs(hi), cfg.minSpan || 0.1); lo = Math.min(lo, -a * 0.4); hi = Math.max(hi, a * 0.4); }
+    const pad = (hi - lo) * 0.12 || 0.1; if (hi > 0) hi += pad; if (lo < 0) lo -= pad;
+    const y = v => m.t + (hi - v) / (hi - lo) * ih;
+    const { ticks } = niceTicks(lo, hi, 4);
+    for (const tv of ticks) {
+      el('line', { x1: m.l, x2: W - m.r, y1: y(tv), y2: y(tv), stroke: css('--hair'), 'stroke-width': 1 }, svg);
+      txt(svg, m.l - 8, y(tv) + 4, cfg.yFmt(tv), { 'text-anchor': 'end' });
+    }
+    if (cfg.band) {       // shaded band behind a range of categories (e.g. held-out years)
+      const band = iw / n, [a, b] = cfg.band.range;
+      el('rect', { x: m.l + a * band, y: m.t, width: (b - a + 1) * band, height: ih, fill: css('--surface-2') }, svg);
+      txt(svg, m.l + (b + 1) * band - 6, m.t + 12, cfg.band.label, { 'text-anchor': 'end', class: 'lbl-2' });
+      for (const tv of ticks) el('line', { x1: m.l + a * band, x2: m.l + (b + 1) * band, y1: y(tv), y2: y(tv), stroke: css('--hair'), 'stroke-width': 1 }, svg);
+    }
+    const band = iw / n, bw = Math.min(24, band * 0.62), t = tip(card);
+    cfg.cats.forEach((c, i) => {
+      const v = cfg.values[i], x = m.l + band * i + (band - bw) / 2;
+      const color = cfg.color(v, i);
+      if (!isNaN(v)) el('path', { d: roundedBar(x, y(0), y(v), bw, 4), fill: color, class: 'mark', opacity: cfg.dim && cfg.dim(i) ? 0.45 : 1 }, svg);
+      txt(svg, m.l + band * i + band / 2, H - m.b + 18, c, { 'text-anchor': 'middle' });
+      if (cfg.label && cfg.label(i) && !isNaN(v)) {
+        const above = v >= 0; txt(svg, m.l + band * i + band / 2, above ? y(v) - 6 : y(v) + 14, cfg.yFmtLabel(v), { 'text-anchor': 'middle', class: 'lbl-strong' });
+      }
+      const hr = el('rect', { x: m.l + band * i, y: m.t, width: band, height: ih, fill: 'transparent', tabindex: 0 }, svg);
+      const on = () => showTip(t, plot, m.l + band * i + band / 2, m.t + 8, cfg.tipHead(i), cfg.tipRows(i));
+      hr.addEventListener('pointermove', on); hr.addEventListener('focus', on);
+      hr.addEventListener('pointerleave', () => { t.hidden = true; }); hr.addEventListener('blur', () => { t.hidden = true; });
+    });
+    el('line', { x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: css('--axis'), 'stroke-width': 1 }, svg);
+  }
+
+  function table(card, head, rows) {
+    const wrap = card.querySelector('.table-wrap'); wrap.replaceChildren();
+    const tb = document.createElement('table'), th = document.createElement('thead'), tr = document.createElement('tr');
+    head.forEach((h, i) => { const c = document.createElement('th'); c.textContent = h; if (i) c.className = 'n'; tr.append(c); });
+    th.append(tr); tb.append(th);
+    const body = document.createElement('tbody');
+    rows.forEach(rw => { const r0 = document.createElement('tr'); rw.forEach((v, i) => { const c = document.createElement('td'); c.textContent = v; if (i) c.className = 'n'; r0.append(c); }); body.append(r0); });
+    tb.append(body); wrap.append(tb);
+  }
+  function legend(card, items) {
+    const lg = card.querySelector('[data-legend]'); if (!lg) return; lg.replaceChildren();
+    for (const [name, color, box] of items) { const s = document.createElement('span'); const i = document.createElement('i'); if (box) i.className = 'box'; i.style.background = color; s.append(i, document.createTextNode(name)); lg.append(s); }
+  }
+
+  // ---------- render ----------
+  const cards = Object.fromEntries([...document.querySelectorAll('.card')].map(c => [c.dataset.chart, c]));
+  function render() {
+    const st = readState(), S = select(st), idx = S.sel, base = S.base, tp = st.tp;
+    const horLabel = { '60': '60 min', '240': '4 h', 'eod': 'session end' }[st.hor];
+
+    // scope line
+    const scope = document.getElementById('scope');
+    scope.replaceChildren();
+    const b = document.createElement('b'); b.textContent = fmtInt(idx.length) + ' trades';
+    scope.append(b, document.createTextNode(` of ${fmtInt(base.length)} in this setup and slice · ${(idx.length / MONTHS[st.period]).toFixed(1)} per month`));
+
+    // tiles
+    const tiles = document.getElementById('tiles'); tiles.replaceChildren();
+    const ev = meanR(S, idx, tp), ci = ciR(S, idx, tp), evBase = meanR(S, base, tp);
+    const maxRs = idx.map(i => r(S.mfe, i)), tKey = S.key + '_t1';
+    const t1 = idx.map(i => C[tKey][i]).filter(v => v >= 0 && v <= HOR_MIN[st.hor]);
+    const risk = idx.map(i => C[(st.stop === 'b10' ? 'b10e' : 'pive') + '_risk'][i] / 100);
+    const tileData = [
+      ['Trades', fmtInt(idx.length), `${(idx.length / MONTHS[st.period]).toFixed(1)} per month`],
+      [`Reach ${tp}R before the stop`, fmtPct(hitRate(S, idx, tp)), `random walk ${fmtPct(1 / (1 + tp))}`],
+      [`Average R per trade at ${tp}R`, fmtR(ev), isNaN(ci[0]) ? 'too few trades for an interval' : `95% interval ${fmtR(ci[0])} to ${fmtR(ci[1])}`],
+      ['Median max R', isNaN(median(maxRs)) ? '–' : median(maxRs).toFixed(2) + 'R', `before the stop, to ${horLabel}`],
+      ['Median time to +1R', t1.length ? median(t1).toFixed(0) + ' min' : '–', `median stop $${isNaN(median(risk)) ? '–' : median(risk).toFixed(2)}`],
+    ];
+    for (const [l, v, s] of tileData) {
+      const d = document.createElement('div'); d.className = 'tile';
+      const a = document.createElement('div'); a.className = 'label'; a.textContent = l;
+      const bb = document.createElement('div'); bb.className = 'value'; bb.textContent = v;
+      const c = document.createElement('div'); c.className = 'sub'; c.textContent = s;
+      d.append(a, bb, c); tiles.append(d);
+    }
+
+    // hit-rate curve
+    const s1 = css('--s1'), s2 = css('--s2'), s3 = css('--s3'), rw = css('--rw');
+    const hitSel = XS.map(x => hitRate(S, idx, x)), hitBase = XS.map(x => hitRate(S, base, x)), hitRw = XS.map(x => 1 / (1 + x));
+    const same = idx.length === base.length;
+    const series = [{ name: 'This selection', color: s1, values: hitSel, endLabel: 'Selection' },
+                    ...(same ? [] : [{ name: 'Same setup, no context filter', color: s2, values: hitBase, endLabel: 'No filter' }]),
+                    { name: 'Random walk 1/(1+x)', color: rw, values: hitRw, width: 1.5, endLabel: 'Random walk' }];
+    legend(cards.hit, series.map(s => [s.name, s.color]));
+    lineChart(cards.hit, { x: XS, series, yMax: 0.7, yFmt: v => Math.round(v * 100) + '%', xTicks: [0.5, 1, 2, 3, 4, 5], xFmt: v => v + 'R',
+      xLabel: 'R multiple reached', tipHead: x => `+${x}R before the stop`, tipFmt: fmtPct, rightPad: 84,
+      aria: `Share of trades reaching each R multiple: ${fmtPct(hitSel[1])} at 1R, ${fmtPct(hitSel[3])} at 2R, ${fmtPct(hitSel[5])} at 3R.` });
+    table(cards.hit, ['R multiple', 'Selection', 'No context filter', 'Random walk'], XS.map((x, i) => [x + 'R', fmtPct(hitSel[i]), fmtPct(hitBase[i]), fmtPct(hitRw[i])]));
+
+    // expectancy by TP
+    const expSel = TPS.map(t => meanR(S, idx, t)), cis = TPS.map(t => ciR(S, idx, t)), expBase = TPS.map(t => meanR(S, base, t));
+    barChart(cards.exp, { cats: TPS.map(t => t + 'R'), values: expSel, symmetric: true, minSpan: 0.15,
+      color: v => (v >= 0 ? css('--pos') : css('--neg')), dim: i => TPS[i] !== tp, label: i => TPS[i] === tp,
+      yFmt: v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2), yFmtLabel: fmtR,
+      tipHead: i => `Take profit ${TPS[i]}R`, tipRows: i => [['Average R', fmtR(expSel[i])], ['95% interval', isNaN(cis[i][0]) ? '–' : fmtR(cis[i][0]) + ' to ' + fmtR(cis[i][1])],
+        ['Win rate', fmtPct(hitRate(S, idx, TPS[i]))], ['No context filter', fmtR(expBase[i])]],
+      aria: `Average R per trade by take profit; at ${tp}R it is ${fmtR(ev)}.` });
+    table(cards.exp, ['Take profit', 'Average R', '95% interval', 'Win rate', 'No context filter'], TPS.map((t, i) => [t + 'R', fmtR(expSel[i]),
+      isNaN(cis[i][0]) ? '–' : fmtR(cis[i][0]) + ' to ' + fmtR(cis[i][1]), fmtPct(hitRate(S, idx, t)), fmtR(expBase[i])]));
+
+    // max-R histogram
+    const counts = BUCKETS.map(([a, bnd]) => idx.reduce((k, i) => { const v = r(S.mfe, i); return k + (v >= a && v < bnd ? 1 : 0); }, 0));
+    const shares = counts.map(c => (idx.length ? c / idx.length : NaN));
+    barChart(cards.hist, { cats: BUCKETS.map(b0 => b0[2]), values: shares, color: () => s1, yFmt: v => Math.round(v * 100) + '%',
+      yFmtLabel: fmtPct, label: i => i === 0 || i === BUCKETS.length - 1, tipHead: i => `Max R ${BUCKETS[i][2]}`,
+      tipRows: i => [['Share of trades', fmtPct(shares[i])], ['Trades', fmtInt(counts[i])]],
+      aria: `Distribution of max R before the stop; ${fmtPct(shares[0])} of trades peaked below 0.5R.` });
+    table(cards.hist, ['Max R', 'Trades', 'Share'], BUCKETS.map((b0, i) => [b0[2], fmtInt(counts[i]), fmtPct(shares[i])]));
+
+    // time to target
+    const lim = HOR_MIN[st.hor], pts = TIME_PTS.filter(p => p <= lim);
+    const tseries = [['+1R', '1', s1], ['+2R', '2', s2], ['+3R', '3', s3]].map(([name, k, color]) => {
+      const tt = idx.map(i => C[S.key + '_t' + k][i]).filter(v => v >= 0 && v <= lim);
+      const vals = pts.map(p => (tt.length ? tt.filter(v => v <= p).length / tt.length : NaN));
+      return { name: `Reached ${name} (${fmtInt(tt.length)})`, short: name, color, values: vals, med: median(tt) };
+    });
+    legend(cards.time, tseries.map(s => [s.name, s.color]));
+    const sq = v => Math.sqrt(v), W0 = cards.time.querySelector('.plot').clientWidth || 480;
+    const xScaleT = v => 44 + (sq(v) - sq(pts[0])) / (sq(pts[pts.length - 1]) - sq(pts[0])) * (W0 - 44 - 20);
+    lineChart(cards.time, { x: pts, series: tseries, yMax: 1, yFmt: v => Math.round(v * 100) + '%', xScale: xScaleT, rightPad: 20,
+      xTicks: [5, 15, 30, 60, 120, 240, 480].filter(p => p <= lim), xFmt: v => (v >= 60 ? v / 60 + 'h' : v + 'm'),
+      xLabel: 'minutes after entry (square-root scale)', tipHead: p => `Within ${p} min of entry`, tipFmt: fmtPct,
+      aria: `Median minutes to reach +1R, +2R and +3R: ${tseries.map(s => isNaN(s.med) ? '–' : s.med.toFixed(0)).join(', ')}.` });
+    table(cards.time, ['Within', ...tseries.map(s => s.short)], pts.map((p, i) => [p + ' min', ...tseries.map(s => fmtPct(s.values[i]))]));
+
+    // by slot
+    const slotIdx = META.slots.map((_, k) => idx.filter(i => C.slot[i] === k));
+    const slotExp = slotIdx.map(a => (a.length >= 30 ? meanR(S, a, tp) : NaN));
+    barChart(cards.slot, { cats: META.slots, values: slotExp, symmetric: true, minSpan: 0.15, color: v => (v >= 0 ? css('--pos') : css('--neg')),
+      yFmt: v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2), yFmtLabel: fmtR, label: () => false,
+      tipHead: k => `${META.slots[k]} London`, tipRows: k => [['Average R', fmtR(slotExp[k])], ['Trades', fmtInt(slotIdx[k].length)], [`Reach ${tp}R`, fmtPct(hitRate(S, slotIdx[k], tp))]],
+      aria: 'Average R per trade by 30-minute fill slot.' });
+    table(cards.slot, ['Slot (London)', 'Trades', 'Average R', `Reach ${tp}R`], META.slots.map((s, k) => [s, fmtInt(slotIdx[k].length), fmtR(slotExp[k]), fmtPct(hitRate(S, slotIdx[k], tp))]));
+
+    // by year
+    const yIdx = YEARS.map((_, k) => idx.filter(i => C.year[i] === k));
+    const yExp = yIdx.map(a => (a.length >= 30 ? meanR(S, a, tp) : NaN));
+    const oosFirst = YEARS.indexOf(META.oosFromYear);
+    barChart(cards.year, { cats: YEARS.map(String), values: yExp, symmetric: true, minSpan: 0.15, color: v => (v >= 0 ? css('--pos') : css('--neg')),
+      band: { range: [oosFirst, YEARS.length - 1], label: 'Held out' },
+      yFmt: v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2), yFmtLabel: fmtR, label: () => false,
+      tipHead: k => String(YEARS[k]) + (YEARS[k] >= META.oosFromYear ? ' (held out)' : ''), tipRows: k => [['Average R', fmtR(yExp[k])], ['Trades', fmtInt(yIdx[k].length)]],
+      aria: 'Average R per trade by year.' });
+    table(cards.year, ['Year', 'Trades', 'Average R'], YEARS.map((yv, k) => [String(yv) + (yv >= META.oosFromYear ? ' (held out)' : ''), fmtInt(yIdx[k].length), fmtR(yExp[k])]));
+  }
+
+  // table/chart toggles
+  document.querySelectorAll('.card').forEach(card => {
+    const btn = card.querySelector('.view-btn');
+    btn.addEventListener('click', () => {
+      const showTable = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', String(showTable)); btn.textContent = showTable ? 'Chart' : 'Table';
+      card.querySelector('.plot').hidden = showTable; card.querySelector('.table-wrap').hidden = !showTable;
+      const lg = card.querySelector('[data-legend]'); if (lg) lg.hidden = showTable;
+    });
+  });
+  form.addEventListener('change', render);
+  form.addEventListener('submit', e => e.preventDefault());
+  let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(render, 80); }).observe(document.querySelector('.charts'));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  render();
+})();
+</script>

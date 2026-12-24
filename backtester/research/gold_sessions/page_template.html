@@ -1,0 +1,651 @@
+<title>Gold Session Handoffs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --page: #f4f4f0;
+  --surface: #fcfcfb;
+  --surface-2: #efeee9;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --hair: #e1e0d9;
+  --axis: #c3c2b7;
+  --ring: rgba(11, 11, 11, 0.10);
+  --accent: #8a6100;
+  --accent-wash: rgba(138, 97, 0, 0.09);
+  --pos: #2a78d6;
+  --neg: #e34948;
+  --mid: #f0efec;
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --s3: #1baf7a;
+  --s4: #eda100;
+  --s5: #b9b8b1;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0e0e0d; --surface: #1a1a19; --surface-2: #232321; --ink: #f4f4f1; --ink-2: #c3c2b7;
+    --muted: #8f8d86; --hair: #2c2c2a; --axis: #383835; --ring: rgba(255, 255, 255, 0.10);
+    --accent: #e2b545; --accent-wash: rgba(226, 181, 69, 0.11); --pos: #3987e5; --neg: #e66767; --mid: #383835;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #5b5a55;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0e0e0d; --surface: #1a1a19; --surface-2: #232321; --ink: #f4f4f1; --ink-2: #c3c2b7;
+  --muted: #8f8d86; --hair: #2c2c2a; --axis: #383835; --ring: rgba(255, 255, 255, 0.10);
+  --accent: #e2b545; --accent-wash: rgba(226, 181, 69, 0.11); --pos: #3987e5; --neg: #e66767; --mid: #383835;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #5b5a55;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--page); color: var(--ink); font: 400 15px/1.55 var(--font); padding-inline: 16px; padding-block: 0 64px; }
+.page { max-width: 1120px; margin: 0 auto; display: grid; gap: 56px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+h1 { font: 600 clamp(34px, 5vw, 52px)/1.05 var(--display); letter-spacing: -0.01em; }
+h2 { font: 600 26px/1.15 var(--display); }
+h3 { font: 600 15px/1.3 var(--font); }
+p { margin: 0; }
+code, .path { font: 400 13px/1.5 var(--mono); }
+.eyebrow { font: 500 12px/1.4 var(--font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.masthead { display: grid; gap: 16px; padding-top: 48px; max-width: 760px; }
+.masthead .lede { font-size: 19px; line-height: 1.5; max-width: 65ch; }
+.stamp { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--ink-2); font-size: 13px; }
+.stamp span::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 8px; vertical-align: 2px; }
+section { display: grid; gap: 20px; }
+.section-head { display: grid; gap: 8px; max-width: 74ch; }
+.section-head p { color: var(--ink-2); }
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: 10px; overflow: hidden; }
+.finding { background: var(--surface); padding: 20px 22px; display: grid; gap: 8px; align-content: start; }
+.finding .k { font: 600 13px/1.3 var(--font); color: var(--ink-2); letter-spacing: 0.02em; }
+.finding .big { font: 600 30px/1.1 var(--font); letter-spacing: -0.01em; }
+.finding .big small { font-size: 15px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; }
+.controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: end; padding: 16px 18px; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; }
+.controls fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; min-width: 0; }
+.controls legend { font: 500 12px/1.3 var(--font); color: var(--ink-2); padding: 0; letter-spacing: 0.02em; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span { display: block; padding: 5px 10px; border-radius: 6px; font: 500 13px/1.3 var(--font); color: var(--ink-2); white-space: nowrap; }
+.seg input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--ring), 0 1px 2px rgba(0,0,0,0.06); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.card { background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; padding: 18px; display: grid; gap: 14px; min-width: 0; }
+.card-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; flex-wrap: wrap; }
+.card-head .t { display: grid; gap: 3px; max-width: 70ch; flex: 1 1 260px; min-width: 0; }
+.card-head p { color: var(--ink-2); font-size: 13px; }
+.view-btn { font: 500 12px/1 var(--font); color: var(--ink-2); background: transparent; border: 1px solid var(--hair); border-radius: 6px; padding: 6px 9px; cursor: pointer; white-space: nowrap; }
+.view-btn:hover { background: var(--surface-2); }
+.view-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* transition grid */
+.grid-wrap { overflow-x: auto; position: relative; }
+.tgrid { display: grid; grid-template-columns: minmax(150px, 1.25fr) repeat(5, minmax(84px, 1fr)); gap: 3px; min-width: 620px; }
+.tgrid .ch { font: 500 12px/1.3 var(--font); color: var(--ink-2); padding: 4px 6px 6px; align-self: end; }
+.tgrid .rh { font: 500 13px/1.3 var(--font); padding: 8px 8px; display: grid; gap: 1px; align-content: center; }
+.tgrid .rh small { color: var(--ink-2); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.tgrid .rh.base { color: var(--ink-2); }
+.cell { position: relative; border-radius: 6px; padding: 8px 8px 7px; display: grid; gap: 1px; cursor: default; min-height: 54px; align-content: center; outline: none; }
+.cell:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.cell .v { font: 600 17px/1.15 var(--font); font-variant-numeric: tabular-nums; }
+.cell .l { font-size: 11px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.cell.basecell { background: var(--surface-2); color: var(--ink); }
+.cell .dot { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.cell.thin .v, .cell.thin .l { opacity: 0.55; }
+.scale { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.ramp { display: inline-flex; align-items: center; gap: 8px; }
+.ramp i { display: inline-block; width: 160px; height: 10px; border-radius: 3px; }
+.keydot { display: inline-flex; align-items: center; gap: 6px; }
+.keydot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-2); }
+.verdict { font-size: 13px; color: var(--ink-2); }
+.verdict b { color: var(--ink); font-weight: 600; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--hair); box-shadow: 0 4px 16px rgba(0,0,0,0.12); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.45; min-width: 200px; max-width: 280px; z-index: 5; display: grid; gap: 2px; }
+.tip .h { color: var(--ink-2); font-size: 11px; }
+.tip .row { display: flex; gap: 10px; justify-content: space-between; }
+.tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .row span { color: var(--ink-2); }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; }
+.plot svg { display: block; width: 100%; overflow: visible; }
+.plot svg text { font-family: var(--font); fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.plot svg text.lbl { fill: var(--ink); font-size: 12px; }
+.plot svg text.lbl-2 { fill: var(--ink-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 6px; }
+.legend i.line { width: 14px; height: 2px; vertical-align: 3px; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+th { font-weight: 500; color: var(--ink-2); font-size: 12px; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.n small { display: block; color: var(--ink-2); font-size: 11px; }
+td.n.up { color: var(--pos); font-weight: 600; }
+td.n.down { color: var(--neg); font-weight: 600; }
+.note { font-size: 12px; color: var(--ink-2); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.block { background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; padding: 20px 22px; display: grid; gap: 12px; align-content: start; }
+.block ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.block li::marker { color: var(--accent); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 14px; }
+.kv dt { color: var(--ink-2); }
+.kv dd { margin: 0; }
+@media (max-width: 520px) { .kv { grid-template-columns: 1fr; } .masthead { padding-top: 28px; } }
+</style>
+
+<main class="page">
+  <header class="masthead">
+    <p class="eyebrow">XAU/USD · Asia, London, New York · London time</p>
+    <h1>Gold session handoffs</h1>
+    <p class="lede">What one session did says little about what the next will do. A trend doesn't make the next session more likely to trend, and direction carries over about half the time, like a coin. <b>What does carry over is size.</b> Quiet sessions tend to follow quiet ones, and wide ones follow wide ones.</p>
+    <div class="stamp">
+      <span id="stamp-span"></span>
+      <span>Asia 23:00–07:00 · London 07:00–13:00 · New York 13:00–22:00</span>
+      <span>Checked in 2020–22, 2023–26 and core hours</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="h-findings">
+    <h2 id="h-findings" class="eyebrow" style="font-size:12px">Findings</h2>
+    <div class="findings">
+      <div class="finding">
+        <div class="k">Trend after trend: no</div>
+        <div class="big">26% <small>vs 28% on an average day</small></div>
+        <p>This is how often New York trends after London trended. The London → New York table is indistinguishable from no relationship (p = 0.51). Asia → London is 24% vs 24%, and New York → next Asia is 27% vs 26%.</p>
+      </div>
+      <div class="finding">
+        <div class="k">Quiet follows quiet</div>
+        <div class="big">24% <small>vs 17%, next Asia consolidates</small></div>
+        <p>That's after a consolidating New York session. It is the strongest state-to-state link in the study, and it held in 2020–22, 2023–26 and core hours. After a quiet New York, London also consolidates 24% vs 19%, and after a quiet Asia, London does 25% vs 19%.</p>
+      </div>
+      <div class="finding">
+        <div class="k">Size carries over</div>
+        <div class="big">66% <small>vs 36%, London's range above normal</small></div>
+        <p>That's after a wide Asia (top third) vs a narrow one (bottom third). Range correlates between consecutive sessions at 0.39 for Asia → London, 0.25 for London → New York and 0.37 for New York → next Asia, and it's the same in both halves.</p>
+      </div>
+      <div class="finding">
+        <div class="k">Direction is a coin flip</div>
+        <div class="big">51–55% <small>same way when both trend</small></div>
+        <p>There are two weak leans. The next Asia tends to fade New York: after a New York down-trend, Asia trends up 22% vs 17%, but that's only 47 days. Same-day Asia and New York agree 62% vs 51%.</p>
+      </div>
+      <div class="finding">
+        <div class="k">Level breaks are distance</div>
+        <div class="big">80% <small>London takes an up-trending Asia's high</small></div>
+        <p>Where London opens already predicts 76% of that. London then closes above Asia's close only 52% of the time, the same as any day.</p>
+      </div>
+      <div class="finding">
+        <div class="k">How much to trust it</div>
+        <div class="big">18 of 180 <small>cells pass every check</small></div>
+        <p>With the sessions made unrelated in time, the same checks pass 5.3 on average. So the set is real, but about 30% of it could be luck. Trust the size and quiet-follows-quiet links; treat the direction leans as weak.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="explore" aria-labelledby="h-explore">
+    <div class="section-head">
+      <h2 id="h-explore">Explore the handoffs</h2>
+      <p>Each row is what the first session did. Each cell is how often the next session did something, compared with an average day ("Any day" row). Colour shows the change: blue is more likely than usual, red less likely. A dot marks a cell that moved at least 1.2× on 100+ days, the same way in both halves and with core-hours windows.</p>
+    </div>
+    <form class="controls" id="controls" aria-label="Choose sessions">
+      <fieldset>
+        <legend>Sessions</legend>
+        <div class="seg" id="pair-seg"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Period</legend>
+        <div class="seg">
+          <label><input type="radio" name="period" value="all" checked><span>2020–26</span></label>
+          <label><input type="radio" name="period" value="half1"><span>2020–22</span></label>
+          <label><input type="radio" name="period" value="half2"><span>2023–26</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Session windows</legend>
+        <div class="seg">
+          <label><input type="radio" name="variant" value="default" checked><span>Full sessions</span></label>
+          <label><input type="radio" name="variant" value="core"><span>Core hours</span></label>
+        </div>
+      </fieldset>
+    </form>
+    <article class="card" id="grid-card">
+      <div class="card-head">
+        <div class="t"><h3 id="grid-title"></h3><p id="grid-sub"></p></div>
+        <button type="button" class="view-btn" id="grid-view" aria-pressed="false">Table</button>
+      </div>
+      <div class="grid-wrap" id="grid-wrap"><div class="tgrid" id="tgrid" role="table"></div></div>
+      <div class="table-wrap" id="grid-table" hidden></div>
+      <div class="scale">
+        <span class="ramp"><span>less likely</span><i id="ramp"></i><span>more likely</span></span>
+        <span class="keydot">passes every check</span>
+        <span>Faded cells rest on fewer than 30 days</span>
+      </div>
+      <p class="verdict" id="verdict"></p>
+    </article>
+  </section>
+
+  <section aria-labelledby="h-more">
+    <div class="section-head"><h2 id="h-more">Direction, levels and size</h2></div>
+    <div class="two">
+      <article class="card" id="dir-card">
+        <div class="card-head"><div class="t"><h3>Does direction carry over?</h3><p>When both sessions trend, how often the second goes the same way. Tick = what you'd expect from how often each direction occurs</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+        <div class="plot"></div>
+        <div class="table-wrap" hidden></div>
+      </article>
+      <article class="card" id="range-card">
+        <div class="card-head"><div class="t"><h3>Does size carry over?</h3><p>Chance the next session's range is above its 20-day median, by how wide the first session was</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+        <div class="legend" id="range-legend"></div>
+        <div class="plot"></div>
+        <div class="table-wrap" hidden></div>
+      </article>
+    </div>
+    <article class="card" id="lvl-card">
+      <div class="card-head">
+        <div class="t"><h3>Does the next session take the high or low?</h3><p>Under each figure is the rate expected from where the later session opens alone. When they match, the earlier session's state adds nothing.</p></div>
+        <div class="seg" id="lvl-seg">
+          <label><input type="radio" name="lvl" value="asia_to_london" checked><span>London vs Asia</span></label>
+          <label><input type="radio" name="lvl" value="london_to_ny"><span>New York vs London</span></label>
+          <label><input type="radio" name="lvl" value="asia_to_ny"><span>New York vs Asia</span></label>
+        </div>
+      </div>
+      <div class="table-wrap" id="lvl-table"></div>
+    </article>
+    <article class="card" id="freq-card">
+      <div class="card-head"><div class="t"><h3>How often each state happens</h3><p>Share of sessions, 2020–26, full session windows</p></div><button type="button" class="view-btn" aria-pressed="false">Table</button></div>
+      <div class="legend" id="freq-legend"></div>
+      <div class="plot"></div>
+      <div class="table-wrap" hidden></div>
+    </article>
+  </section>
+
+  <section aria-labelledby="h-method">
+    <div class="section-head"><h2 id="h-method">Method</h2></div>
+    <div class="cols">
+      <div class="block">
+        <dl class="kv">
+          <dt>Data</dt><dd id="data-dd"></dd>
+          <dt>Trading day</dt><dd>The gold session that closes 17:00 New York (22:00 London, 21:00 in the weeks when US and UK clocks change on different dates)</dd>
+          <dt>Sessions</dt><dd>Asia from the day's open to 07:00, London 07:00–13:00, New York 13:00 to the close. Core hours: Asia 00:00–06:00, London 08:00–12:00, New York 13:30–17:30</dd>
+          <dt>Measures</dt><dd>ER = |close − open| ÷ range, how directional the session was. RR = range ÷ that session's median range over the previous 20 days, how big it was</dd>
+          <dt>Excluded</dt><dd>56 US-holiday early-close New York sessions, which would read as quiet only because they were short</dd>
+        </dl>
+      </div>
+      <div class="block">
+        <h3>States</h3>
+        <ul>
+          <li><b>Trend up / down:</b> ER ≥ 0.6 and RR ≥ 0.8. It moved one way, and by a normal amount or more.</li>
+          <li><b>Consolidation:</b> RR &lt; 0.8 and ER &lt; 0.4. It was tight and went nowhere.</li>
+          <li><b>Two-way:</b> RR ≥ 1.0 and ER &lt; 0.3. It was wide but closed near its open, a reversal or chop.</li>
+          <li><b>Mixed:</b> everything else.</li>
+        </ul>
+        <p class="note">Intervals are 95% (Wilson). The chance check shifts one session series against the other in time, which breaks any real link. The same "passes every check" rule then flags 5.3 of 180 cells on average (95th percentile 10), against 18 in the real data.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-files">
+    <div class="section-head"><h2 id="h-files">Files</h2><p>Everything is in <code>backtester/research/gold_sessions/</code>. <code>python gold_sessions/build.py</code> rebuilds it in about 25 seconds.</p></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>File</th><th>What's in it</th></tr></thead>
+        <tbody>
+          <tr><td class="path">report.md</td><td>The written report, with every table and the reasoning behind each answer</td></tr>
+          <tr><td class="path">results.json</td><td>Every conditional table, direction, level and range result, and the definitions</td></tr>
+          <tr><td class="path">sessions.csv</td><td>One row per trading day with each session's open, high, low, close, ER, RR and state</td></tr>
+          <tr><td class="path">csv/</td><td>One CSV per table</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script type="application/json" id="page-data">__PAGE_DATA__</script>
+<script>
+(() => {
+  const D = JSON.parse(document.getElementById('page-data').textContent);
+  const STATES = ['trend_up', 'trend_down', 'consolidation', 'two_way', 'mixed'];
+  const ROWS = ['trend_up', 'trend_down', 'trend_any', 'consolidation', 'two_way', 'mixed'];
+  const LABEL = { trend_up: 'Trend up', trend_down: 'Trend down', trend_any: 'Trend (either way)', consolidation: 'Consolidation', two_way: 'Two-way', mixed: 'Mixed' };
+  const SESSION = { asia: 'Asia', london: 'London', ny: 'New York' };
+  const PAIRS = [
+    { key: 'asia_to_london', seg: 'Asia → London', title: 'After Asia, what London does', a: 'Asia', b: 'London', note: 'Same day; Asia finishes before London opens.' },
+    { key: 'london_to_ny', seg: 'London → New York', title: 'After London, what New York does', a: 'London', b: 'New York', note: 'Same day.' },
+    { key: 'asia_to_ny', seg: 'Asia → New York', title: 'After Asia, what New York does', a: 'Asia', b: 'New York', note: 'Same day, skipping London.' },
+    { key: 'ny_to_next_asia', seg: 'New York → next Asia', title: 'After New York, what the next Asia does', a: 'New York', b: 'next Asia', note: 'Next trading day.' },
+    { key: 'ny_to_next_london', seg: 'New York → next London', title: 'After New York, what the next London does', a: 'New York', b: 'next London', note: 'Next trading day.' },
+    { key: 'asia_given_ny', seg: 'Looking back: Asia', title: 'What Asia had done, on days New York…', a: 'New York', b: 'Asia (earlier that day)', note: 'Descriptive: Asia had already happened, so this can’t be used to predict.' },
+    { key: 'london_given_ny', seg: 'Looking back: London', title: 'What London had done, on days New York…', a: 'New York', b: 'London (earlier that day)', note: 'Descriptive: London had already happened, so this can’t be used to predict.' },
+  ];
+  const $ = s => document.querySelector(s);
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const pct = v => (v == null || isNaN(v) ? '–' : (v * 100).toFixed(1) + '%');
+  const pct0 = v => (v == null || isNaN(v) ? '–' : Math.round(v * 100) + '%');
+  const times = v => (v == null || isNaN(v) ? '–' : v.toFixed(2) + '×');
+  const fmtInt = v => (v == null ? '–' : v.toLocaleString('en-GB'));
+
+  $('#stamp-span').textContent = `${D.meta.first} – ${D.meta.last} · ${fmtInt(D.meta.days)} trading days`;
+  $('#data-dd').textContent = `Dukascopy XAU/USD bid, 1-minute bars, ${D.meta.first} to ${D.meta.last}: ${fmtInt(D.meta.days)} trading days (the unfinished last day is dropped)`;
+
+  // pair picker
+  const seg = $('#pair-seg');
+  PAIRS.forEach((p, i) => {
+    const l = document.createElement('label');
+    const inp = document.createElement('input'); inp.type = 'radio'; inp.name = 'pair'; inp.value = p.key; if (i === 0) inp.checked = true;
+    const s = document.createElement('span'); s.textContent = p.seg;
+    l.append(inp, s); seg.append(l);
+  });
+
+  // ---------- colour ----------
+  function hex(c) {
+    c = c.replace('#', ''); if (c.length === 3) c = c.split('').map(x => x + x).join('');
+    return [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16));
+  }
+  function mix(a, b, t) { const A = hex(a), B = hex(b); return 'rgb(' + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',') + ')'; }
+  function lum(rgb) {
+    const [r, g, b] = rgb.match(/\d+/g).map(Number).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function liftFill(lift) {
+    if (lift == null || isNaN(lift)) return css('--mid');
+    const t = Math.min(1, Math.abs(Math.log2(lift)) / Math.log2(1.6));
+    return mix(css('--mid'), lift >= 1 ? css('--pos') : css('--neg'), t);
+  }
+  function inkOn(fill) { return lum(fill) > 0.35 ? '#0b0b0b' : '#ffffff'; }
+  $('#ramp').style.background = `linear-gradient(90deg, ${css('--neg')}, ${css('--mid')}, ${css('--pos')})`;
+
+  // ---------- tooltip ----------
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true;
+  document.body.append(tip);
+  function showTip(target, head, rows) {
+    tip.replaceChildren();
+    const h = document.createElement('div'); h.className = 'h'; h.textContent = head; tip.append(h);
+    for (const [k, v] of rows) {
+      const r = document.createElement('div'); r.className = 'row';
+      const a = document.createElement('span'); a.textContent = k;
+      const b = document.createElement('b'); b.textContent = v;
+      r.append(a, b); tip.append(r);
+    }
+    tip.hidden = false;
+    const rc = target.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+    let x = rc.left + window.scrollX + rc.width / 2 - tw / 2, y = rc.top + window.scrollY - th - 8;
+    x = Math.max(8, Math.min(document.documentElement.clientWidth - tw - 8, x));
+    if (y < window.scrollY + 8) y = rc.bottom + window.scrollY + 8;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  const hideTip = () => { tip.hidden = true; };
+
+  // ---------- transition grid ----------
+  const readState = () => {
+    const f = new FormData($('#controls'));
+    return { pair: f.get('pair'), period: f.get('period'), variant: f.get('variant') };
+  };
+  function cellFor(st, a, b) {
+    return D.cond.find(c => c.v === st.variant && c.pair === st.pair && c.a === a && c.b === b);
+  }
+  function pick(c, period) {
+    if (!c) return null;
+    if (period === 'all') return { p: c.p, base: c.base, lift: c.lift, nc: c.nc, lo: c.lo, hi: c.hi };
+    const h = c[period]; return h ? { p: h.p, base: h.base, lift: h.lift, nc: h.nc } : null;
+  }
+  function renderGrid() {
+    const st = readState(), P = PAIRS.find(p => p.key === st.pair);
+    $('#grid-title').textContent = P.title;
+    $('#grid-sub').textContent = `${P.note} Rows: what ${P.a} did. Columns: what ${P.b} did.`;
+    const g = $('#tgrid'); g.replaceChildren();
+    const head = document.createElement('div'); head.className = 'ch'; head.textContent = `${P.a} was…`; g.append(head);
+    for (const b of STATES) { const d = document.createElement('div'); d.className = 'ch'; d.textContent = LABEL[b]; g.append(d); }
+    // base-rate row
+    const anyRow = document.createElement('div'); anyRow.className = 'rh base'; anyRow.textContent = 'Any day'; g.append(anyRow);
+    for (const b of STATES) {
+      const c = pick(cellFor(st, 'trend_up', b), st.period);
+      const d = document.createElement('div'); d.className = 'cell basecell'; d.tabIndex = 0;
+      const v = document.createElement('div'); v.className = 'v'; v.textContent = pct(c?.base);
+      const l = document.createElement('div'); l.className = 'l'; l.textContent = 'base rate';
+      d.append(v, l); g.append(d);
+      const on = () => showTip(d, `${P.b}: ${LABEL[b]} on an average day`, [['Base rate', pct(c?.base)]]);
+      d.addEventListener('pointerenter', on); d.addEventListener('focus', on);
+      d.addEventListener('pointerleave', hideTip); d.addEventListener('blur', hideTip);
+    }
+    const rowsForTable = [];
+    for (const a of ROWS) {
+      const any = pick(cellFor(st, a, STATES[0]), st.period);
+      const rh = document.createElement('div'); rh.className = 'rh';
+      const nm = document.createElement('span'); nm.textContent = LABEL[a];
+      const sm = document.createElement('small'); sm.textContent = any?.nc != null ? `${fmtInt(any.nc)} days` : '';
+      rh.append(nm, sm); g.append(rh);
+      const tr = [LABEL[a], any?.nc != null ? fmtInt(any.nc) : '–'];
+      for (const b of STATES) {
+        const raw = cellFor(st, a, b), c = pick(raw, st.period);
+        const d = document.createElement('div'); d.className = 'cell'; d.tabIndex = 0;
+        const fill = liftFill(c?.lift); d.style.background = fill; d.style.color = inkOn(fill);
+        if (c && c.nc != null && c.nc < 30) d.classList.add('thin');
+        const v = document.createElement('div'); v.className = 'v'; v.textContent = pct(c?.p);
+        const l = document.createElement('div'); l.className = 'l'; l.textContent = times(c?.lift);
+        d.append(v, l);
+        if (raw?.ok && st.period === 'all' && st.variant === 'default') { const dot = document.createElement('i'); dot.className = 'dot'; dot.setAttribute('aria-label', 'passes every check'); d.append(dot); }
+        d.setAttribute('aria-label', `${P.a} ${LABEL[a]}, ${P.b} ${LABEL[b]}: ${pct(c?.p)} vs ${pct(c?.base)} on an average day`);
+        g.append(d);
+        tr.push(`${pct(c?.p)} (${times(c?.lift)})`);
+        const on = () => {
+          const rows = [['This', pct(c?.p)], ['Average day', pct(c?.base)], ['Change', times(c?.lift)], ['Days', fmtInt(c?.nc)]];
+          if (c?.lo != null) rows.splice(1, 0, ['95% interval', `${pct(c.lo)} – ${pct(c.hi)}`]);
+          if (raw && st.variant === 'default' && st.period === 'all') {
+            rows.push(['2020–22', `${pct(raw.half1?.p)} vs ${pct(raw.half1?.base)}`], ['2023–26', `${pct(raw.half2?.p)} vs ${pct(raw.half2?.base)}`],
+                      ['Core hours', `${pct(raw.core?.p)} vs ${pct(raw.core?.base)}`]);
+            if (raw.ok) rows.push(['Checks', 'passes all']);
+          }
+          showTip(d, `${P.a} ${LABEL[a].toLowerCase()} → ${P.b} ${LABEL[b].toLowerCase()}`, rows);
+        };
+        d.addEventListener('pointerenter', on); d.addEventListener('focus', on);
+        d.addEventListener('pointerleave', hideTip); d.addEventListener('blur', hideTip);
+      }
+      rowsForTable.push(tr);
+    }
+    // table view
+    const wrap = $('#grid-table'); wrap.replaceChildren();
+    const t = document.createElement('table'), th = document.createElement('thead'), hr = document.createElement('tr');
+    [`${P.a} was`, 'Days', ...STATES.map(s => LABEL[s])].forEach((h, i) => { const c = document.createElement('th'); c.textContent = h; if (i) c.className = 'n'; hr.append(c); });
+    th.append(hr); t.append(th);
+    const tb = document.createElement('tbody');
+    const baseRow = ['Any day (base rate)', '', ...STATES.map(b => pct(pick(cellFor(st, 'trend_up', b), st.period)?.base))];
+    [baseRow, ...rowsForTable].forEach(rw => { const r = document.createElement('tr'); rw.forEach((v, i) => { const c = document.createElement('td'); c.textContent = v; if (i) c.className = 'n'; r.append(c); }); tb.append(r); });
+    t.append(tb); wrap.append(t);
+    // verdict
+    const chi = D.chi.find(x => x.v === st.variant && x.pair === st.pair);
+    const vd = $('#verdict'); vd.replaceChildren();
+    if (chi) {
+      const strength = chi.p >= 0.05 ? 'no detectable link' : chi.V < 0.1 ? 'a weak link' : 'a moderate link';
+      const b = document.createElement('b'); b.textContent = `Overall: ${strength}.`;
+      vd.append(b, document.createTextNode(` A test of whether ${P.b}'s state depends on ${P.a}'s gives p = ${chi.p < 0.001 ? '< 0.001' : chi.p.toFixed(3)} and Cramér's V = ${chi.V.toFixed(2)} (0 means unrelated, 1 means fully determined), over ${fmtInt(chi.n)} days.`));
+    }
+  }
+
+  // ---------- small SVG helpers ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, at, parent) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (parent) parent.append(e); return e; };
+  const txt = (parent, x, y, s, at = {}) => { const t = el('text', { x, y, ...at }, parent); t.textContent = s; return t; };
+  function barPath(x0, x1, y, h, r) {    // horizontal bar, 4px rounded data-end, square at the baseline
+    const w = Math.max(0, x1 - x0), rr = Math.min(r, w, h / 2);
+    if (w < 0.5) return '';
+    return `M${x0},${y} H${x1 - rr} Q${x1},${y} ${x1},${y + rr} V${y + h - rr} Q${x1},${y + h} ${x1 - rr},${y + h} H${x0} Z`;
+  }
+  function tableInto(wrap, head, rows) {
+    wrap.replaceChildren();
+    const t = document.createElement('table'), th = document.createElement('thead'), hr = document.createElement('tr');
+    head.forEach((h, i) => { const c = document.createElement('th'); c.textContent = h; if (i) c.className = 'n'; hr.append(c); });
+    th.append(hr); t.append(th);
+    const tb = document.createElement('tbody');
+    rows.forEach(rw => { const r = document.createElement('tr'); rw.forEach((v, i) => { const c = document.createElement('td'); c.textContent = v; if (i) c.className = 'n'; r.append(c); }); tb.append(r); });
+    t.append(tb); wrap.append(t);
+  }
+
+  // ---------- direction ----------
+  function renderDirection() {
+    const card = $('#dir-card'), plot = card.querySelector('.plot'); plot.replaceChildren();
+    const pairs = PAIRS.slice(0, 5);
+    const rows = pairs.map(p => ({ p, d: D.direction.find(x => x.v === 'default' && x.pair === p.key && x.period === 'all' && x.dir === 'any') }));
+    const W = plot.clientWidth || 460, rowH = 34, m = { l: 150, r: 64, t: 8, b: 28 }, H = m.t + rows.length * rowH + m.b;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Share of trend pairs going the same direction, by session pair' });
+    plot.append(svg);
+    const x = v => m.l + v * (W - m.l - m.r);
+    [0, 0.25, 0.5, 0.75, 1].forEach(v => {
+      el('line', { x1: x(v), x2: x(v), y1: m.t, y2: H - m.b, stroke: css('--hair'), 'stroke-width': 1 }, svg);
+      txt(svg, x(v), H - m.b + 16, Math.round(v * 100) + '%', { 'text-anchor': 'middle' });
+    });
+    rows.forEach(({ p, d }, i) => {
+      const y = m.t + i * rowH + 8, h = 16;
+      txt(svg, m.l - 10, y + 12, p.seg, { 'text-anchor': 'end', class: 'lbl' });
+      if (!d) return;
+      el('path', { d: barPath(x(0), x(d.p), y, h, 4), fill: css('--s1') }, svg);
+      el('line', { x1: x(d.lo), x2: x(d.hi), y1: y + h / 2, y2: y + h / 2, stroke: css('--ink-2'), 'stroke-width': 1 }, svg);
+      el('line', { x1: x(d.base), x2: x(d.base), y1: y - 3, y2: y + h + 3, stroke: css('--ink'), 'stroke-width': 2 }, svg);
+      txt(svg, x(Math.max(d.p, d.hi)) + 8, y + 12, `${pct0(d.p)} · n ${d.n}`, { class: 'lbl-2' });
+      const hit = el('rect', { x: 0, y: y - 8, width: W, height: rowH, fill: 'transparent', tabindex: 0 }, svg);
+      const on = () => showTip(hit, p.seg, [['Same direction', pct(d.p)], ['95% interval', `${pct(d.lo)} – ${pct(d.hi)}`], ['Expected', pct(d.base)], ['Both trended', `${d.n} days`]]);
+      hit.addEventListener('pointerenter', on); hit.addEventListener('focus', on);
+      hit.addEventListener('pointerleave', hideTip); hit.addEventListener('blur', hideTip);
+    });
+    tableInto(card.querySelector('.table-wrap'), ['Sessions', 'Same direction', '95% interval', 'Expected', 'Days both trended'],
+      rows.map(({ p, d }) => [p.seg, pct(d?.p), d ? `${pct(d.lo)} – ${pct(d.hi)}` : '–', pct(d?.base), d ? String(d.n) : '–']));
+  }
+
+  // ---------- range carry-over ----------
+  function renderRange() {
+    const card = $('#range-card'), plot = card.querySelector('.plot'); plot.replaceChildren();
+    const pairs = [PAIRS[0], PAIRS[1], PAIRS[3]];
+    const terc = [['low', 'Narrow first session', css('--s3')], ['mid', 'Middle third', css('--s5')], ['high', 'Wide first session', css('--s1')]];
+    const lg = $('#range-legend'); lg.replaceChildren();
+    terc.forEach(([, name, color]) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = color; s.append(i, document.createTextNode(name)); lg.append(s); });
+    const W = plot.clientWidth || 460, H = 250, m = { l: 40, r: 10, t: 12, b: 46 };
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Chance of an above-normal range by the first session’s width' });
+    plot.append(svg);
+    const y = v => m.t + (1 - v / 0.8) * (H - m.t - m.b);
+    [0, 0.2, 0.4, 0.6, 0.8].forEach(v => {
+      el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: css('--hair'), 'stroke-width': 1 }, svg);
+      txt(svg, m.l - 8, y(v) + 4, Math.round(v * 100) + '%', { 'text-anchor': 'end' });
+    });
+    const band = (W - m.l - m.r) / pairs.length, bw = Math.min(24, band / 5);
+    const tableRows = [];
+    pairs.forEach((p, i) => {
+      const cx = m.l + band * i + band / 2;
+      const corr = D.rcorr.find(r => r.v === 'default' && r.pair === p.key && r.period === 'all');
+      txt(svg, cx, H - m.b + 18, p.seg, { 'text-anchor': 'middle', class: 'lbl' });
+      txt(svg, cx, H - m.b + 34, corr ? `correlation ${corr.r.toFixed(2)}` : '', { 'text-anchor': 'middle', class: 'lbl-2' });
+      terc.forEach(([t, name, color], k) => {
+        const d = D.rterc.find(r => r.v === 'default' && r.pair === p.key && r.t === t);
+        if (!d) return;
+        const x0 = cx + (k - 1) * (bw + 2) - bw / 2, y0 = y(0), y1 = y(d.p), rr = Math.min(4, (y0 - y1), bw / 2);
+        el('path', { d: `M${x0},${y0} V${y1 + rr} Q${x0},${y1} ${x0 + rr},${y1} H${x0 + bw - rr} Q${x0 + bw},${y1} ${x0 + bw},${y1 + rr} V${y0} Z`, fill: color }, svg);
+        const hit = el('rect', { x: x0 - 1, y: m.t, width: bw + 2, height: H - m.t - m.b, fill: 'transparent', tabindex: 0 }, svg);
+        const on = () => showTip(hit, `${p.seg}: ${name.toLowerCase()}`, [['Next range above normal', pct(d.p)], ['95% interval', `${pct(d.lo)} – ${pct(d.hi)}`], ['Average day', pct(d.base)], ['2020–22 / 2023–26', `${pct(d.h1)} / ${pct(d.h2)}`], ['Days', fmtInt(d.n)]]);
+        hit.addEventListener('pointerenter', on); hit.addEventListener('focus', on);
+        hit.addEventListener('pointerleave', hideTip); hit.addEventListener('blur', hideTip);
+        tableRows.push([p.seg, name, pct(d.p), pct(d.base), fmtInt(d.n)]);
+      });
+      // label the extremes only: the wide-first-session bar (the story) and the narrow one
+      for (const [t, off] of [['high', 1], ['low', -1]]) {
+        const d = D.rterc.find(r => r.v === 'default' && r.pair === p.key && r.t === t);
+        if (d) txt(svg, cx + off * (bw + 2), y(d.p) - 6, pct0(d.p), { 'text-anchor': 'middle', class: 'lbl' });
+      }
+    });
+    el('line', { x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: css('--axis'), 'stroke-width': 1 }, svg);
+    tableInto(card.querySelector('.table-wrap'), ['Sessions', 'First session', 'Next range above normal', 'Average day', 'Days'], tableRows);
+  }
+
+  // ---------- levels ----------
+  function renderLevels() {
+    const key = document.querySelector('input[name="lvl"]:checked').value;
+    const names = { asia_to_london: ['Asia', 'London'], london_to_ny: ['London', 'New York'], asia_to_ny: ['Asia', 'New York'] }[key];
+    const measures = [['above_high', `Above ${names[0]}'s high`], ['below_low', `Below ${names[0]}'s low`], ['both', 'Both'], ['neither', 'Neither'], ['close_above_close', `Closes above ${names[0]}'s close`]];
+    const wrap = $('#lvl-table'); wrap.replaceChildren();
+    const t = document.createElement('table'), th = document.createElement('thead'), hr = document.createElement('tr');
+    [`${names[0]} was`, 'Days', ...measures.map(m => m[1])].forEach((h, i) => { const c = document.createElement('th'); c.textContent = h; if (i) c.className = 'n'; hr.append(c); });
+    th.append(hr); t.append(th);
+    const tb = document.createElement('tbody');
+    for (const a of ['all', ...ROWS]) {
+      const r = document.createElement('tr');
+      const c0 = document.createElement('td'); c0.textContent = a === 'all' ? 'Any day' : LABEL[a]; r.append(c0);
+      const first = D.levels.find(x => x.v === 'default' && x.pair === key && x.a === a && x.m === 'above_high');
+      const c1 = document.createElement('td'); c1.className = 'n'; c1.textContent = first ? fmtInt(first.n) : '–'; r.append(c1);
+      for (const [m] of measures) {
+        const x = D.levels.find(z => z.v === 'default' && z.pair === key && z.a === a && z.m === m);
+        const c = document.createElement('td'); c.className = 'n';
+        if (x) {
+          c.append(document.createTextNode(pct(x.p)));
+          const s = document.createElement('small'); s.textContent = x.geo != null ? `opening alone ${pct(x.geo)}` : ''; c.append(s);
+          if (a !== 'all' && x.geo != null && x.n >= 100 && Math.abs(x.p - x.geo) >= 0.05) c.classList.add(x.p > x.geo ? 'up' : 'down');
+        } else c.textContent = '–';
+        r.append(c);
+      }
+      tb.append(r);
+    }
+    t.append(tb); wrap.append(t);
+    const note = document.createElement('p'); note.className = 'note';
+    note.textContent = 'Coloured figures differ from the opening-distance expectation by 5 points or more on 100+ days: blue above it, red below.';
+    wrap.append(note);
+  }
+
+  // ---------- state frequencies ----------
+  function renderFreq() {
+    const card = $('#freq-card'), plot = card.querySelector('.plot'); plot.replaceChildren();
+    const colors = { trend_up: css('--s1'), trend_down: css('--s2'), consolidation: css('--s3'), two_way: css('--s4'), mixed: css('--s5') };
+    const lg = $('#freq-legend'); lg.replaceChildren();
+    STATES.forEach(s => { const sp = document.createElement('span'); const i = document.createElement('i'); i.style.background = colors[s]; sp.append(i, document.createTextNode(LABEL[s])); lg.append(sp); });
+    const sessions = ['asia', 'london', 'ny'];
+    const W = plot.clientWidth || 900, rowH = 38, m = { l: 90, r: 10, t: 6, b: 6 }, H = m.t + sessions.length * rowH + m.b;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Share of sessions in each state' });
+    plot.append(svg);
+    const iw = W - m.l - m.r, rows = [];
+    sessions.forEach((s, i) => {
+      const y = m.t + i * rowH + 6, h = 22;
+      txt(svg, m.l - 10, y + 15, SESSION[s], { 'text-anchor': 'end', class: 'lbl' });
+      let x0 = m.l;
+      const row = [SESSION[s]];
+      STATES.forEach(st => {
+        const f = D.freq.find(z => z.v === 'default' && z.s === s && z.state === st);
+        const w = (f?.p ?? 0) * iw;
+        const seg = el('rect', { x: x0, y, width: Math.max(0, w - 2), height: h, fill: colors[st], rx: 3 }, svg);
+        // label inside the segment only when it fits; ink or white by the fill's luminance
+        if (w > 44) txt(svg, x0 + (w - 2) / 2, y + 15, pct0(f.p), { 'text-anchor': 'middle', style: `fill:${inkOn(mix(colors[st], colors[st], 0))}` });
+        const on = () => showTip(seg, `${SESSION[s]}: ${LABEL[st]}`, [['Share of sessions', pct(f?.p)], ['Sessions', fmtInt(f?.n)]]);
+        seg.setAttribute('tabindex', 0);
+        seg.addEventListener('pointerenter', on); seg.addEventListener('focus', on);
+        seg.addEventListener('pointerleave', hideTip); seg.addEventListener('blur', hideTip);
+        row.push(pct(f?.p));
+        x0 += w;
+      });
+      rows.push(row);
+    });
+    tableInto(card.querySelector('.table-wrap'), ['Session', ...STATES.map(s => LABEL[s])], rows);
+  }
+
+  // table/chart toggles
+  function wireToggle(card, plotSel, tableSel, legendSel) {
+    const btn = card.querySelector('.view-btn'); if (!btn) return;
+    btn.addEventListener('click', () => {
+      const show = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', String(show)); btn.textContent = show ? 'Chart' : 'Table';
+      card.querySelector(plotSel).hidden = show; card.querySelector(tableSel).hidden = !show;
+      if (legendSel && card.querySelector(legendSel)) card.querySelector(legendSel).hidden = show;
+    });
+  }
+  wireToggle($('#grid-card'), '#grid-wrap', '#grid-table');
+  wireToggle($('#dir-card'), '.plot', '.table-wrap');
+  wireToggle($('#range-card'), '.plot', '.table-wrap', '.legend');
+  wireToggle($('#freq-card'), '.plot', '.table-wrap', '.legend');
+
+  function renderAll() { renderGrid(); renderDirection(); renderRange(); renderLevels(); renderFreq(); }
+  $('#controls').addEventListener('change', renderGrid);
+  $('#controls').addEventListener('submit', e => e.preventDefault());
+  $('#lvl-seg').addEventListener('change', renderLevels);
+  let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { renderDirection(); renderRange(); renderFreq(); }, 80); }).observe(document.querySelector('.page'));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderAll);
+  new MutationObserver(renderAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  window.addEventListener('scroll', hideTip, { passive: true });
+  renderAll();
+})();
+</script>

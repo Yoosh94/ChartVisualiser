@@ -1,0 +1,281 @@
+==============================================================================================================
+3m10-trail-S-1597831140  mode=trail dir=-1  fill 2020-08-19 10:59 London  (engine fill_ts 1597831140 = Wed 2020-08-19 10:59 BST)
+  engine: arm=74889 first_sig=74894 sig=74894 fill_bar=74895 fill_k=224619 entry=1987.305 fill_px=1987.305 ema_sig=1990.6402
+  engine candle stop=1988.855 risk=1.5500 amb=0 mfe_60=0.5484 mfe_eod=0.5484 stopped_eod=1 t_stop=4.0 t_1R=nan rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [74887] Wed 2020-08-19 10:33 BST  O=1993.165 H=1994.308 L=1993.155 C=1994.145 EMA=1993.629 above bull
+    [74888] Wed 2020-08-19 10:36 BST  O=1994.175 H=1994.728 L=1993.765 C=1994.248 EMA=1993.742 above bull
+    [74889] Wed 2020-08-19 10:39 BST  O=1994.258 H=1994.258 L=1992.758 C=1993.988 EMA=1993.786 above bear <arm
+    [74890] Wed 2020-08-19 10:42 BST  O=1994.048 H=1994.078 L=1990.228 C=1991.205 EMA=1993.317 below bear
+    [74891] Wed 2020-08-19 10:45 BST  O=1991.228 H=1991.755 L=1990.175 C=1990.175 EMA=1992.746 below bear
+    [74892] Wed 2020-08-19 10:48 BST  O=1990.165 H=1990.165 L=1986.778 C=1988.075 EMA=1991.897 below bear
+    [74893] Wed 2020-08-19 10:51 BST  O=1988.045 H=1988.055 L=1985.285 C=1987.315 EMA=1991.064 below bear
+    [74894] Wed 2020-08-19 10:54 BST  O=1987.305 H=1988.855 L=1987.305 C=1988.735 EMA=1990.640 below bull <first_sig <sig
+    [74895] Wed 2020-08-19 10:57 BST  O=1988.755 H=1989.128 L=1986.735 C=1986.795 EMA=1989.941 below bear <fill bar
+    [74896] Wed 2020-08-19 11:00 BST  O=1986.785 H=1988.638 L=1986.455 C=1988.345 EMA=1989.651 below bull
+  1m rows from the (last) signal close to the fill (order level 1987.305; long fills on high > level, short on low < level):
+    2020-08-19 09:57 UTC = Wed 2020-08-19 10:57 BST  O=1988.755 H=1989.128 L=1987.385 C=1987.945  
+    2020-08-19 09:58 UTC = Wed 2020-08-19 10:58 BST  O=1987.855 H=1988.795 L=1987.448 C=1987.735  
+    2020-08-19 09:59 UTC = Wed 2020-08-19 10:59 BST  O=1987.765 H=1987.815 L=1986.735 C=1986.795  FILL
+  outcome path, candle stop 1988.855 (rows that set a new favourable extreme, the stop row, last row):
+    new max +0m 2020-08-19 09:59 UTC = Wed 2020-08-19 10:59 BST  fav=1986.735  R=0.3677
+    new max +1m 2020-08-19 10:00 UTC = Wed 2020-08-19 11:00 BST  fav=1986.455  R=0.5484
+    STOP  +4m 2020-08-19 10:03 UTC = Wed 2020-08-19 11:03 BST  O=1988.345 H=1989.125 L=1988.315
+    session last row 2020-08-19 20:59 UTC = Wed 2020-08-19 21:59 BST (NY 16:59 EDT)  close=1928.488; next raw row after it: 2020-08-19 22:00 UTC
+  hand: max R before stop = 0.5484 (engine mfe_eod 0.5484); stopped=yes (engine 1)
+==============================================================================================================
+3m10-fixed-S-1662017760  mode=fixed dir=-1  fill 2022-09-01 08:36 London  (engine fill_ts 1662017760 = Thu 2022-09-01 08:36 BST)
+  engine: arm=315677 first_sig=315680 sig=315680 fill_bar=315681 fill_k=946903 entry=1705.538 fill_px=1705.538 ema_sig=1706.1829
+  engine candle stop=1706.188 risk=0.6500 amb=0 mfe_60=7.5692 mfe_eod=7.8154 stopped_eod=1 t_stop=101.0 t_1R=13.0 rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [315675] Thu 2022-09-01 08:18 BST  O=1705.798 H=1706.808 L=1705.598 C=1706.798 EMA=1706.064 above bull
+    [315676] Thu 2022-09-01 08:21 BST  O=1706.798 H=1707.114 L=1706.628 C=1706.905 EMA=1706.217 above bull
+    [315677] Thu 2022-09-01 08:24 BST  O=1706.905 H=1706.934 L=1706.118 C=1706.798 EMA=1706.322 above bear <arm
+    [315678] Thu 2022-09-01 08:27 BST  O=1706.798 H=1706.828 L=1706.098 C=1706.238 EMA=1706.307 below bear
+    [315679] Thu 2022-09-01 08:30 BST  O=1706.238 H=1706.248 L=1705.538 C=1705.728 EMA=1706.202 below bear
+    [315680] Thu 2022-09-01 08:33 BST  O=1705.728 H=1706.188 L=1705.538 C=1706.098 EMA=1706.183 below bull <first_sig <sig
+    [315681] Thu 2022-09-01 08:36 BST  O=1706.098 H=1706.098 L=1705.424 C=1705.605 EMA=1706.078 below bear <fill bar
+    [315682] Thu 2022-09-01 08:39 BST  O=1705.605 H=1705.664 L=1705.148 C=1705.148 EMA=1705.909 below bear
+  1m rows from the (last) signal close to the fill (order level 1705.538; long fills on high > level, short on low < level):
+    2022-09-01 07:36 UTC = Thu 2022-09-01 08:36 BST  O=1706.098 H=1706.098 L=1705.444 C=1705.468  FILL
+  outcome path, candle stop 1706.188 (rows that set a new favourable extreme, the stop row, last row):
+    new max +0m 2022-09-01 07:36 UTC = Thu 2022-09-01 08:36 BST  fav=1705.444  R=0.1446
+    new max +1m 2022-09-01 07:37 UTC = Thu 2022-09-01 08:37 BST  fav=1705.424  R=0.1754
+    new max +3m 2022-09-01 07:39 UTC = Thu 2022-09-01 08:39 BST  fav=1705.308  R=0.3538
+    new max +5m 2022-09-01 07:41 UTC = Thu 2022-09-01 08:41 BST  fav=1705.148  R=0.6000
+    new max +6m 2022-09-01 07:42 UTC = Thu 2022-09-01 08:42 BST  fav=1704.898  R=0.9846
+    new max +13m 2022-09-01 07:49 UTC = Thu 2022-09-01 08:49 BST  fav=1704.854  R=1.0523
+    new max +14m 2022-09-01 07:50 UTC = Thu 2022-09-01 08:50 BST  fav=1704.664  R=1.3446
+    new max +18m 2022-09-01 07:54 UTC = Thu 2022-09-01 08:54 BST  fav=1704.604  R=1.4369
+    new max +20m 2022-09-01 07:56 UTC = Thu 2022-09-01 08:56 BST  fav=1704.568  R=1.4923
+    new max +25m 2022-09-01 08:01 UTC = Thu 2022-09-01 09:01 BST  fav=1704.228  R=2.0154
+    new max +26m 2022-09-01 08:02 UTC = Thu 2022-09-01 09:02 BST  fav=1703.818  R=2.6462
+    new max +27m 2022-09-01 08:03 UTC = Thu 2022-09-01 09:03 BST  fav=1703.478  R=3.1692
+    new max +29m 2022-09-01 08:05 UTC = Thu 2022-09-01 09:05 BST  fav=1703.458  R=3.2000
+    new max +34m 2022-09-01 08:10 UTC = Thu 2022-09-01 09:10 BST  fav=1703.024  R=3.8677
+    new max +35m 2022-09-01 08:11 UTC = Thu 2022-09-01 09:11 BST  fav=1702.768  R=4.2615
+    new max +36m 2022-09-01 08:12 UTC = Thu 2022-09-01 09:12 BST  fav=1702.598  R=4.5231
+    new max +39m 2022-09-01 08:15 UTC = Thu 2022-09-01 09:15 BST  fav=1702.318  R=4.9538
+    new max +42m 2022-09-01 08:18 UTC = Thu 2022-09-01 09:18 BST  fav=1701.988  R=5.4615
+    new max +43m 2022-09-01 08:19 UTC = Thu 2022-09-01 09:19 BST  fav=1701.024  R=6.9446
+    new max +55m 2022-09-01 08:31 UTC = Thu 2022-09-01 09:31 BST  fav=1700.944  R=7.0677
+    new max +58m 2022-09-01 08:34 UTC = Thu 2022-09-01 09:34 BST  fav=1700.618  R=7.5692
+    new max +62m 2022-09-01 08:38 UTC = Thu 2022-09-01 09:38 BST  fav=1700.458  R=7.8154
+    STOP  +101m 2022-09-01 09:17 UTC = Thu 2022-09-01 10:17 BST  O=1705.608 H=1706.398 L=1705.558
+    session last row 2022-09-01 20:59 UTC = Thu 2022-09-01 21:59 BST (NY 16:59 EDT)  close=1697.298; next raw row after it: 2022-09-01 22:00 UTC
+  hand: max R before stop = 7.8154 (engine mfe_eod 7.8154); stopped=yes (engine 1)
+==============================================================================================================
+3m10-fixed-L-1777021980  mode=fixed dir=+1  fill 2026-04-24 10:13 London  (engine fill_ts 1777021980 = Fri 2026-04-24 10:13 BST)
+  engine: arm=745857 first_sig=745861 sig=745861 fill_bar=745863 fill_k=2237003 entry=4694.005 fill_px=4694.005 ema_sig=4690.4019
+  engine candle stop=4690.285 risk=3.7200 amb=0 mfe_60=0.6801 mfe_eod=0.6801 stopped_eod=1 t_stop=9.0 t_1R=nan rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [745855] Fri 2026-04-24 09:48 BST  O=4690.575 H=4692.775 L=4689.955 C=4690.805 EMA=4689.396 above bull
+    [745856] Fri 2026-04-24 09:51 BST  O=4690.855 H=4691.695 L=4689.415 C=4690.245 EMA=4689.550 above bear
+    [745857] Fri 2026-04-24 09:54 BST  O=4690.245 H=4690.735 L=4689.025 C=4689.515 EMA=4689.544 below bear <arm
+    [745858] Fri 2026-04-24 09:57 BST  O=4689.545 H=4691.025 L=4688.625 C=4690.615 EMA=4689.739 above bull
+    [745859] Fri 2026-04-24 10:00 BST  O=4690.635 H=4692.905 L=4689.455 C=4690.675 EMA=4689.909 above bull
+    [745860] Fri 2026-04-24 10:03 BST  O=4690.715 H=4692.715 L=4689.425 C=4692.385 EMA=4690.359 above bull
+    [745861] Fri 2026-04-24 10:06 BST  O=4692.405 H=4694.005 L=4690.285 C=4690.595 EMA=4690.402 above bear <first_sig <sig
+    [745862] Fri 2026-04-24 10:09 BST  O=4690.625 H=4692.695 L=4690.625 C=4692.205 EMA=4690.730 above bull
+    [745863] Fri 2026-04-24 10:12 BST  O=4692.175 H=4695.235 L=4691.575 C=4695.135 EMA=4691.531 above bull <fill bar
+    [745864] Fri 2026-04-24 10:15 BST  O=4695.065 H=4696.535 L=4694.535 C=4695.155 EMA=4692.190 above bull
+  1m rows from the (last) signal close to the fill (order level 4694.005; long fills on high > level, short on low < level):
+    2026-04-24 09:09 UTC = Fri 2026-04-24 10:09 BST  O=4690.625 H=4691.498 L=4690.625 C=4691.085  
+    2026-04-24 09:10 UTC = Fri 2026-04-24 10:10 BST  O=4691.085 H=4691.965 L=4690.765 C=4691.605  
+    2026-04-24 09:11 UTC = Fri 2026-04-24 10:11 BST  O=4691.765 H=4692.695 L=4691.555 C=4692.205  
+    2026-04-24 09:12 UTC = Fri 2026-04-24 10:12 BST  O=4692.175 H=4693.685 L=4691.575 C=4693.405  
+    2026-04-24 09:13 UTC = Fri 2026-04-24 10:13 BST  O=4693.405 H=4695.235 L=4692.745 C=4694.695  FILL
+  outcome path, candle stop 4690.285 (rows that set a new favourable extreme, the stop row, last row):
+    new max +0m 2026-04-24 09:13 UTC = Fri 2026-04-24 10:13 BST  fav=4695.235  R=0.3306
+    new max +2m 2026-04-24 09:15 UTC = Fri 2026-04-24 10:15 BST  fav=4696.535  R=0.6801
+    STOP  +9m 2026-04-24 09:22 UTC = Fri 2026-04-24 10:22 BST  O=4691.415 H=4691.435 L=4688.115
+    session last row 2026-04-24 20:59 UTC = Fri 2026-04-24 21:59 BST (NY 16:59 EDT)  close=4707.865; next raw row after it: 2026-04-26 22:00 UTC
+  hand: max R before stop = 0.6801 (engine mfe_eod 0.6801); stopped=yes (engine 1)
+==============================================================================================================
+3m10-trail-L-1692687780  mode=trail dir=+1  fill 2023-08-22 08:03 London  (engine fill_ts 1692687780 = Tue 2023-08-22 08:03 BST)
+  engine: arm=430220 first_sig=430223 sig=430223 fill_bar=430224 fill_k=1290379 entry=1898.815 fill_px=1898.815 ema_sig=1898.5927
+  engine candle stop=1898.005 risk=0.8100 amb=0 mfe_60=3.9753 mfe_eod=6.9012 stopped_eod=1 t_stop=339.0 t_1R=16.0 rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [430218] Tue 2023-08-22 07:45 BST  O=1898.715 H=1898.775 L=1898.115 C=1898.145 EMA=1898.652 below bear
+    [430219] Tue 2023-08-22 07:48 BST  O=1898.175 H=1898.175 L=1897.575 C=1897.755 EMA=1898.489 below bear
+    [430220] Tue 2023-08-22 07:51 BST  O=1897.755 H=1898.295 L=1897.755 C=1898.295 EMA=1898.453 below bull <arm
+    [430221] Tue 2023-08-22 07:54 BST  O=1898.305 H=1898.855 L=1898.165 C=1898.755 EMA=1898.508 above bull
+    [430222] Tue 2023-08-22 07:57 BST  O=1898.785 H=1898.985 L=1898.695 C=1898.835 EMA=1898.568 above bull
+    [430223] Tue 2023-08-22 08:00 BST  O=1898.815 H=1898.815 L=1898.005 C=1898.705 EMA=1898.593 above bear <first_sig <sig
+    [430224] Tue 2023-08-22 08:03 BST  O=1898.685 H=1898.905 L=1898.415 C=1898.865 EMA=1898.642 above bull <fill bar
+    [430225] Tue 2023-08-22 08:06 BST  O=1898.905 H=1899.145 L=1898.655 C=1898.975 EMA=1898.703 above bull
+  1m rows from the (last) signal close to the fill (order level 1898.815; long fills on high > level, short on low < level):
+    2023-08-22 07:03 UTC = Tue 2023-08-22 08:03 BST  O=1898.685 H=1898.905 L=1898.555 C=1898.655  FILL
+  outcome path, candle stop 1898.005 (rows that set a new favourable extreme, the stop row, last row):
+    new max +0m 2023-08-22 07:03 UTC = Tue 2023-08-22 08:03 BST  fav=1898.905  R=0.1111
+    new max +4m 2023-08-22 07:07 UTC = Tue 2023-08-22 08:07 BST  fav=1899.145  R=0.4074
+    new max +6m 2023-08-22 07:09 UTC = Tue 2023-08-22 08:09 BST  fav=1899.305  R=0.6049
+    new max +7m 2023-08-22 07:10 UTC = Tue 2023-08-22 08:10 BST  fav=1899.545  R=0.9012
+    new max +15m 2023-08-22 07:18 UTC = Tue 2023-08-22 08:18 BST  fav=1899.605  R=0.9753
+    new max +16m 2023-08-22 07:19 UTC = Tue 2023-08-22 08:19 BST  fav=1899.915  R=1.3580
+    new max +17m 2023-08-22 07:20 UTC = Tue 2023-08-22 08:20 BST  fav=1900.135  R=1.6296
+    new max +23m 2023-08-22 07:26 UTC = Tue 2023-08-22 08:26 BST  fav=1900.445  R=2.0123
+    new max +24m 2023-08-22 07:27 UTC = Tue 2023-08-22 08:27 BST  fav=1900.735  R=2.3704
+    new max +39m 2023-08-22 07:42 UTC = Tue 2023-08-22 08:42 BST  fav=1900.835  R=2.4938
+    new max +40m 2023-08-22 07:43 UTC = Tue 2023-08-22 08:43 BST  fav=1901.025  R=2.7284
+    new max +41m 2023-08-22 07:44 UTC = Tue 2023-08-22 08:44 BST  fav=1901.155  R=2.8889
+    new max +43m 2023-08-22 07:46 UTC = Tue 2023-08-22 08:46 BST  fav=1901.185  R=2.9259
+    new max +44m 2023-08-22 07:47 UTC = Tue 2023-08-22 08:47 BST  fav=1901.465  R=3.2716
+    new max +45m 2023-08-22 07:48 UTC = Tue 2023-08-22 08:48 BST  fav=1901.765  R=3.6420
+    new max +46m 2023-08-22 07:49 UTC = Tue 2023-08-22 08:49 BST  fav=1901.805  R=3.6914
+    new max +57m 2023-08-22 08:00 UTC = Tue 2023-08-22 09:00 BST  fav=1901.845  R=3.7407
+    new max +58m 2023-08-22 08:01 UTC = Tue 2023-08-22 09:01 BST  fav=1901.925  R=3.8395
+    new max +59m 2023-08-22 08:02 UTC = Tue 2023-08-22 09:02 BST  fav=1902.035  R=3.9753
+    new max +62m 2023-08-22 08:05 UTC = Tue 2023-08-22 09:05 BST  fav=1902.165  R=4.1358
+    new max +158m 2023-08-22 09:41 UTC = Tue 2023-08-22 10:41 BST  fav=1902.525  R=4.5802
+    new max +161m 2023-08-22 09:44 UTC = Tue 2023-08-22 10:44 BST  fav=1902.545  R=4.6049
+    new max +162m 2023-08-22 09:45 UTC = Tue 2023-08-22 10:45 BST  fav=1902.815  R=4.9383
+    new max +165m 2023-08-22 09:48 UTC = Tue 2023-08-22 10:48 BST  fav=1902.835  R=4.9630
+    new max +166m 2023-08-22 09:49 UTC = Tue 2023-08-22 10:49 BST  fav=1902.895  R=5.0370
+    new max +167m 2023-08-22 09:50 UTC = Tue 2023-08-22 10:50 BST  fav=1902.995  R=5.1605
+    new max +168m 2023-08-22 09:51 UTC = Tue 2023-08-22 10:51 BST  fav=1903.065  R=5.2469
+    new max +172m 2023-08-22 09:55 UTC = Tue 2023-08-22 10:55 BST  fav=1903.675  R=6.0000
+    new max +185m 2023-08-22 10:08 UTC = Tue 2023-08-22 11:08 BST  fav=1903.765  R=6.1111
+    new max +187m 2023-08-22 10:10 UTC = Tue 2023-08-22 11:10 BST  fav=1903.965  R=6.3580
+    new max +188m 2023-08-22 10:11 UTC = Tue 2023-08-22 11:11 BST  fav=1904.015  R=6.4198
+    new max +196m 2023-08-22 10:19 UTC = Tue 2023-08-22 11:19 BST  fav=1904.055  R=6.4691
+    new max +198m 2023-08-22 10:21 UTC = Tue 2023-08-22 11:21 BST  fav=1904.405  R=6.9012
+    STOP  +339m 2023-08-22 12:42 UTC = Tue 2023-08-22 13:42 BST  O=1898.355 H=1898.455 L=1897.455
+    session last row 2023-08-22 20:59 UTC = Tue 2023-08-22 21:59 BST (NY 16:59 EDT)  close=1896.978; next raw row after it: 2023-08-22 22:00 UTC
+  hand: max R before stop = 6.9012 (engine mfe_eod 6.9012); stopped=yes (engine 1)
+==============================================================================================================
+3m10-next-L-1663287120  mode=next dir=+1  fill 2022-09-16 01:12 London  (engine fill_ts 1663287120 = Fri 2022-09-16 01:12 BST)
+  engine: arm=320537 first_sig=320542 sig=320542 fill_bar=320543 fill_k=961488 entry=1663.855 fill_px=1663.855 ema_sig=1662.8660
+  engine candle stop=1663.414 risk=0.4410 amb=1 mfe_60=0.0000 mfe_eod=0.0000 stopped_eod=1 t_stop=0.0 t_1R=nan rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [320535] Fri 2022-09-16 00:48 BST  O=1662.558 H=1663.098 L=1662.358 C=1663.088 EMA=1662.377 above bull
+    [320536] Fri 2022-09-16 00:51 BST  O=1663.048 H=1663.178 L=1662.374 C=1662.374 EMA=1662.377 below bear
+    [320537] Fri 2022-09-16 00:54 BST  O=1662.388 H=1662.598 L=1662.054 C=1662.208 EMA=1662.346 below bear <arm
+    [320538] Fri 2022-09-16 00:57 BST  O=1662.208 H=1662.655 L=1662.114 C=1662.355 EMA=1662.348 above bull
+    [320539] Fri 2022-09-16 01:00 BST  O=1662.355 H=1663.155 L=1662.168 C=1662.518 EMA=1662.379 above bull
+    [320540] Fri 2022-09-16 01:03 BST  O=1662.528 H=1663.255 L=1662.528 C=1663.104 EMA=1662.511 above bull
+    [320541] Fri 2022-09-16 01:06 BST  O=1663.094 H=1663.698 L=1662.955 C=1663.698 EMA=1662.726 above bull
+    [320542] Fri 2022-09-16 01:09 BST  O=1663.698 H=1663.855 L=1663.414 C=1663.494 EMA=1662.866 above bear <first_sig <sig
+    [320543] Fri 2022-09-16 01:12 BST  O=1663.488 H=1663.904 L=1663.398 C=1663.604 EMA=1663.000 above bull <fill bar
+    [320544] Fri 2022-09-16 01:15 BST  O=1663.544 H=1663.688 L=1663.098 C=1663.508 EMA=1663.093 above bear
+  1m rows from the (last) signal close to the fill (order level 1663.855; long fills on high > level, short on low < level):
+    2022-09-16 00:12 UTC = Fri 2022-09-16 01:12 BST  O=1663.488 H=1663.904 L=1663.398 C=1663.844  FILL
+  outcome path, candle stop 1663.414 (rows that set a new favourable extreme, the stop row, last row):
+    STOP  +0m 2022-09-16 00:12 UTC = Fri 2022-09-16 01:12 BST  O=1663.488 H=1663.904 L=1663.398
+    session last row 2022-09-16 20:59 UTC = Fri 2022-09-16 21:59 BST (NY 16:59 EDT)  close=1673.898; next raw row after it: 2022-09-18 22:00 UTC
+  hand: max R before stop = 0.0000 (engine mfe_eod 0.0000); stopped=yes (engine 1)
+==============================================================================================================
+3m10-fixed-S-1768827240  mode=fixed dir=-1  fill 2026-01-19 12:54 London  (engine fill_ts 1768827240 = Mon 2026-01-19 12:54 GMT)
+  engine: arm=714738 first_sig=714740 sig=714740 fill_bar=714741 fill_k=2143657 entry=4668.225 fill_px=4668.225 ema_sig=4669.9402
+  engine candle stop=4669.285 risk=1.0600 amb=1 mfe_60=0.0000 mfe_eod=0.0000 stopped_eod=1 t_stop=0.0 t_1R=nan rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [714736] Mon 2026-01-19 12:39 GMT  O=4670.795 H=4673.585 L=4670.135 C=4671.195 EMA=4670.013 above bull
+    [714737] Mon 2026-01-19 12:42 GMT  O=4671.225 H=4672.065 L=4670.865 C=4671.435 EMA=4670.272 above bull
+    [714738] Mon 2026-01-19 12:45 GMT  O=4671.465 H=4671.725 L=4670.965 C=4671.605 EMA=4670.514 above bull <arm
+    [714739] Mon 2026-01-19 12:48 GMT  O=4671.645 H=4671.805 L=4668.498 C=4668.695 EMA=4670.184 below bear
+    [714740] Mon 2026-01-19 12:51 GMT  O=4668.735 H=4669.285 L=4668.225 C=4668.845 EMA=4669.940 below bull <first_sig <sig
+    [714741] Mon 2026-01-19 12:54 GMT  O=4668.805 H=4671.815 L=4667.815 C=4671.465 EMA=4670.217 above bull <fill bar
+    [714742] Mon 2026-01-19 12:57 GMT  O=4671.615 H=4672.665 L=4670.248 C=4671.805 EMA=4670.506 above bull
+  1m rows from the (last) signal close to the fill (order level 4668.225; long fills on high > level, short on low < level):
+    2026-01-19 12:54 UTC = Mon 2026-01-19 12:54 GMT  O=4668.805 H=4670.835 L=4667.815 C=4670.625  FILL
+  outcome path, candle stop 4669.285 (rows that set a new favourable extreme, the stop row, last row):
+    STOP  +0m 2026-01-19 12:54 UTC = Mon 2026-01-19 12:54 GMT  O=4668.805 H=4670.835 L=4667.815
+    session last row 2026-01-19 19:28 UTC = Mon 2026-01-19 19:28 GMT (NY 14:28 EST)  close=4669.975; next raw row after it: 2026-01-19 23:00 UTC
+  hand: max R before stop = 0.0000 (engine mfe_eod 0.0000); stopped=yes (engine 1)
+==============================================================================================================
+3m10-fixed-L-1583232120  mode=fixed dir=+1  fill 2020-03-03 10:42 London  (engine fill_ts 1583232120 = Tue 2020-03-03 10:42 GMT)
+  engine: arm=19849 first_sig=19853 sig=19853 fill_bar=19854 fill_k=59535 entry=1599.218 fill_px=1599.218 ema_sig=1598.1668
+  engine candle stop=1598.495 risk=0.7230 amb=0 mfe_60=0.7884 mfe_eod=0.7884 stopped_eod=1 t_stop=13.0 t_1R=nan rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [19847] Tue 2020-03-03 10:21 GMT  O=1598.115 H=1598.448 L=1597.758 C=1597.835 EMA=1597.420 above bear
+    [19848] Tue 2020-03-03 10:24 GMT  O=1597.838 H=1597.858 L=1597.195 C=1597.355 EMA=1597.408 below bear
+    [19849] Tue 2020-03-03 10:27 GMT  O=1597.298 H=1597.298 L=1596.505 C=1596.905 EMA=1597.317 below bear <arm
+    [19850] Tue 2020-03-03 10:30 GMT  O=1596.885 H=1598.948 L=1596.875 C=1598.465 EMA=1597.526 above bull
+    [19851] Tue 2020-03-03 10:33 GMT  O=1598.455 H=1599.288 L=1598.155 C=1598.805 EMA=1597.758 above bull
+    [19852] Tue 2020-03-03 10:36 GMT  O=1598.788 H=1599.198 L=1598.248 C=1599.005 EMA=1597.985 above bull
+    [19853] Tue 2020-03-03 10:39 GMT  O=1599.008 H=1599.218 L=1598.495 C=1598.985 EMA=1598.167 above bear <first_sig <sig
+    [19854] Tue 2020-03-03 10:42 GMT  O=1598.975 H=1599.788 L=1598.918 C=1599.228 EMA=1598.360 above bull <fill bar
+    [19855] Tue 2020-03-03 10:45 GMT  O=1599.238 H=1599.398 L=1598.838 C=1598.878 EMA=1598.454 above bear
+  1m rows from the (last) signal close to the fill (order level 1599.218; long fills on high > level, short on low < level):
+    2020-03-03 10:42 UTC = Tue 2020-03-03 10:42 GMT  O=1598.975 H=1599.498 L=1598.918 C=1599.405  FILL
+  outcome path, candle stop 1598.495 (rows that set a new favourable extreme, the stop row, last row):
+    new max +0m 2020-03-03 10:42 UTC = Tue 2020-03-03 10:42 GMT  fav=1599.498  R=0.3873
+    new max +1m 2020-03-03 10:43 UTC = Tue 2020-03-03 10:43 GMT  fav=1599.748  R=0.7331
+    new max +2m 2020-03-03 10:44 UTC = Tue 2020-03-03 10:44 GMT  fav=1599.788  R=0.7884
+    STOP  +13m 2020-03-03 10:55 UTC = Tue 2020-03-03 10:55 GMT  O=1598.548 H=1599.188 L=1598.418
+    session last row 2020-03-03 21:59 UTC = Tue 2020-03-03 21:59 GMT (NY 16:59 EST)  close=1640.528; next raw row after it: 2020-03-03 23:00 UTC
+  hand: max R before stop = 0.7884 (engine mfe_eod 0.7884); stopped=yes (engine 1)
+==============================================================================================================
+3m10-trail-S-1629308700  mode=trail dir=-1  fill 2021-08-18 18:45 London  (engine fill_ts 1629308700 = Wed 2021-08-18 18:45 BST)
+  engine: arm=192647 first_sig=192653 sig=192654 fill_bar=192655 fill_k=577864 entry=1781.518 fill_px=1781.518 ema_sig=1782.1568
+  engine candle stop=1781.658 risk=0.1400 amb=1 mfe_60=0.0000 mfe_eod=0.0000 stopped_eod=1 t_stop=0.0 t_1R=nan rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [192645] Wed 2021-08-18 18:15 BST  O=1782.818 H=1783.108 L=1782.818 C=1783.108 EMA=1783.073 above bull
+    [192646] Wed 2021-08-18 18:18 BST  O=1783.068 H=1783.198 L=1782.618 C=1783.088 EMA=1783.076 above bull
+    [192647] Wed 2021-08-18 18:21 BST  O=1783.088 H=1783.558 L=1783.018 C=1783.518 EMA=1783.156 above bull <arm
+    [192648] Wed 2021-08-18 18:24 BST  O=1783.538 H=1783.548 L=1782.938 C=1782.988 EMA=1783.126 below bear
+    [192649] Wed 2021-08-18 18:27 BST  O=1782.978 H=1783.168 L=1782.248 C=1782.538 EMA=1783.019 below bear
+    [192650] Wed 2021-08-18 18:30 BST  O=1782.578 H=1782.578 L=1781.608 C=1781.848 EMA=1782.806 below bear
+    [192651] Wed 2021-08-18 18:33 BST  O=1781.798 H=1781.878 L=1781.548 C=1781.668 EMA=1782.599 below bear
+    [192652] Wed 2021-08-18 18:36 BST  O=1781.618 H=1781.848 L=1781.538 C=1781.588 EMA=1782.415 below bear
+    [192653] Wed 2021-08-18 18:39 BST  O=1781.548 H=1781.978 L=1781.468 C=1781.628 EMA=1782.272 below bull <first_sig
+    [192654] Wed 2021-08-18 18:42 BST  O=1781.618 H=1781.658 L=1781.518 C=1781.638 EMA=1782.157 below bull <sig
+    [192655] Wed 2021-08-18 18:45 BST  O=1781.658 H=1781.748 L=1781.308 C=1781.408 EMA=1782.021 below bear <fill bar
+    [192656] Wed 2021-08-18 18:48 BST  O=1781.398 H=1781.448 L=1781.048 C=1781.318 EMA=1781.893 below bear
+  1m rows from the (last) signal close to the fill (order level 1781.518; long fills on high > level, short on low < level):
+    2021-08-18 17:45 UTC = Wed 2021-08-18 18:45 BST  O=1781.658 H=1781.748 L=1781.468 C=1781.548  FILL
+  outcome path, candle stop 1781.658 (rows that set a new favourable extreme, the stop row, last row):
+    STOP  +0m 2021-08-18 17:45 UTC = Wed 2021-08-18 18:45 BST  O=1781.658 H=1781.748 L=1781.468
+    session last row 2021-08-18 20:59 UTC = Wed 2021-08-18 21:59 BST (NY 16:59 EDT)  close=1787.208; next raw row after it: 2021-08-18 22:00 UTC
+  hand: max R before stop = 0.0000 (engine mfe_eod 0.0000); stopped=yes (engine 1)
+==============================================================================================================
+3m10-fixed-S-1578678360  mode=fixed dir=-1  fill 2020-01-10 17:46 London  (engine fill_ts 1578678360 = Fri 2020-01-10 17:46 GMT)
+  engine: arm=3127 first_sig=3134 sig=3134 fill_bar=3135 fill_k=9403 entry=1558.408 fill_px=1558.408 ema_sig=1559.0847
+  engine candle stop=1558.725 risk=0.3170 amb=0 mfe_60=0.7350 mfe_eod=0.7350 stopped_eod=1 t_stop=2.0 t_1R=nan rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [3125] Fri 2020-01-10 17:15 GMT  O=1559.865 H=1560.365 L=1559.765 C=1559.928 EMA=1559.984 below bull
+    [3126] Fri 2020-01-10 17:18 GMT  O=1559.928 H=1560.245 L=1559.585 C=1559.735 EMA=1559.939 below bear
+    [3127] Fri 2020-01-10 17:21 GMT  O=1559.755 H=1560.008 L=1559.505 C=1559.955 EMA=1559.942 above bull <arm
+    [3128] Fri 2020-01-10 17:24 GMT  O=1559.955 H=1560.108 L=1559.645 C=1559.675 EMA=1559.893 below bear
+    [3129] Fri 2020-01-10 17:27 GMT  O=1559.675 H=1559.675 L=1558.935 C=1559.355 EMA=1559.795 below bear
+    [3130] Fri 2020-01-10 17:30 GMT  O=1559.335 H=1559.805 L=1559.155 C=1559.155 EMA=1559.679 below bear
+    [3131] Fri 2020-01-10 17:33 GMT  O=1559.188 H=1559.255 L=1558.965 C=1559.065 EMA=1559.567 below bear
+    [3132] Fri 2020-01-10 17:36 GMT  O=1559.068 H=1559.275 L=1558.448 C=1558.448 EMA=1559.364 below bear
+    [3133] Fri 2020-01-10 17:39 GMT  O=1558.448 H=1558.548 L=1557.935 C=1558.448 EMA=1559.197 below doji
+    [3134] Fri 2020-01-10 17:42 GMT  O=1558.508 H=1558.725 L=1558.408 C=1558.578 EMA=1559.085 below bull <first_sig <sig
+    [3135] Fri 2020-01-10 17:45 GMT  O=1558.578 H=1558.635 L=1558.175 C=1558.575 EMA=1558.992 below bear <fill bar
+    [3136] Fri 2020-01-10 17:48 GMT  O=1558.555 H=1558.758 L=1558.465 C=1558.655 EMA=1558.931 below bull
+  1m rows from the (last) signal close to the fill (order level 1558.408; long fills on high > level, short on low < level):
+    2020-01-10 17:45 UTC = Fri 2020-01-10 17:45 GMT  O=1558.578 H=1558.635 L=1558.508 C=1558.565  
+    2020-01-10 17:46 UTC = Fri 2020-01-10 17:46 GMT  O=1558.568 H=1558.585 L=1558.175 C=1558.365  FILL
+  outcome path, candle stop 1558.725 (rows that set a new favourable extreme, the stop row, last row):
+    new max +0m 2020-01-10 17:46 UTC = Fri 2020-01-10 17:46 GMT  fav=1558.175  R=0.7350
+    STOP  +2m 2020-01-10 17:48 UTC = Fri 2020-01-10 17:48 GMT  O=1558.555 H=1558.725 L=1558.508
+    session last row 2020-01-10 21:59 UTC = Fri 2020-01-10 21:59 GMT (NY 16:59 EST)  close=1561.785; next raw row after it: 2020-01-12 23:00 UTC
+  hand: max R before stop = 0.7350 (engine mfe_eod 0.7350); stopped=yes (engine 1)
+==============================================================================================================
+3m10-trail-L-1587570120  mode=trail dir=+1  fill 2020-04-22 16:42 London  (engine fill_ts 1587570120 = Wed 2020-04-22 16:42 BST)
+  engine: arm=36067 first_sig=36069 sig=36069 fill_bar=36071 fill_k=108156 entry=1710.518 fill_px=1710.518 ema_sig=1709.1611
+  engine candle stop=1708.608 risk=1.9100 amb=0 mfe_60=0.2319 mfe_eod=0.2319 stopped_eod=1 t_stop=13.0 t_1R=nan rclose_eod=-1.0000 r_stop=-1.0
+  3m bars (rebuilt here from raw CSV text; EMA from indep.ema_tv):
+    [36065] Wed 2020-04-22 16:24 BST  O=1710.098 H=1710.518 L=1709.598 C=1709.938 EMA=1709.444 above bear
+    [36066] Wed 2020-04-22 16:27 BST  O=1709.938 H=1710.128 L=1707.466 C=1708.228 EMA=1709.223 below bear
+    [36067] Wed 2020-04-22 16:30 BST  O=1708.228 H=1708.918 L=1707.348 C=1708.208 EMA=1709.038 below bear <arm
+    [36068] Wed 2020-04-22 16:33 BST  O=1708.208 H=1709.838 L=1708.118 C=1709.558 EMA=1709.133 above bull
+    [36069] Wed 2020-04-22 16:36 BST  O=1709.478 H=1710.518 L=1708.608 C=1709.288 EMA=1709.161 above bear <first_sig <sig
+    [36070] Wed 2020-04-22 16:39 BST  O=1709.288 H=1710.308 L=1708.828 C=1710.028 EMA=1709.319 above bull
+    [36071] Wed 2020-04-22 16:42 BST  O=1710.288 H=1710.778 L=1708.998 C=1709.848 EMA=1709.415 above bear <fill bar
+    [36072] Wed 2020-04-22 16:45 BST  O=1709.788 H=1710.878 L=1709.548 C=1710.268 EMA=1709.570 above bull
+  1m rows from the (last) signal close to the fill (order level 1710.518; long fills on high > level, short on low < level):
+    2020-04-22 15:39 UTC = Wed 2020-04-22 16:39 BST  O=1709.288 H=1710.085 L=1708.828 C=1709.188  
+    2020-04-22 15:40 UTC = Wed 2020-04-22 16:40 BST  O=1709.238 H=1710.258 L=1708.888 C=1710.028  
+    2020-04-22 15:41 UTC = Wed 2020-04-22 16:41 BST  O=1710.028 H=1710.308 L=1709.848 C=1710.028  
+    2020-04-22 15:42 UTC = Wed 2020-04-22 16:42 BST  O=1710.288 H=1710.778 L=1709.808 C=1710.068  FILL
+  outcome path, candle stop 1708.608 (rows that set a new favourable extreme, the stop row, last row):
+    new max +0m 2020-04-22 15:42 UTC = Wed 2020-04-22 16:42 BST  fav=1710.778  R=0.1361
+    new max +5m 2020-04-22 15:47 UTC = Wed 2020-04-22 16:47 BST  fav=1710.878  R=0.1885
+    new max +9m 2020-04-22 15:51 UTC = Wed 2020-04-22 16:51 BST  fav=1710.938  R=0.2199
+    new max +12m 2020-04-22 15:54 UTC = Wed 2020-04-22 16:54 BST  fav=1710.961  R=0.2319
+    STOP  +13m 2020-04-22 15:55 UTC = Wed 2020-04-22 16:55 BST  O=1709.873 H=1709.873 L=1708.225
+    session last row 2020-04-22 20:59 UTC = Wed 2020-04-22 21:59 BST (NY 16:59 EDT)  close=1713.058; next raw row after it: 2020-04-22 22:00 UTC
+  hand: max R before stop = 0.2319 (engine mfe_eod 0.2319); stopped=yes (engine 1)

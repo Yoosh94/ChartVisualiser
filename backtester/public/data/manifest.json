@@ -1,0 +1,1138 @@
+{
+  "tickers": [
+    {
+      "symbol": "JP225_DUKA",
+      "name": "Japan 225 (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/JP225_DUKA",
+      "type": "index"
+    },
+    {
+      "symbol": "SPX500_DUKA",
+      "name": "S&P 500 (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/SPX500_DUKA",
+      "type": "index"
+    },
+    {
+      "symbol": "NAS100_DUKA",
+      "name": "Nasdaq 100 (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/NAS100_DUKA",
+      "type": "index"
+    },
+    {
+      "symbol": "DOW30_DUKA",
+      "name": "Dow 30 (Dukascopy)",
+      "years": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/DOW30_DUKA",
+      "type": "index"
+    },
+    {
+      "symbol": "EURUSD_YAHOO",
+      "name": "EURUSD (Yahoo Finance)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURUSD_YAHOO",
+      "type": "forex"
+    },
+    {
+      "symbol": "GBPUSD_YAHOO",
+      "name": "GBPUSD (Yahoo Finance)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/GBPUSD_YAHOO",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDJPY_YAHOO",
+      "name": "USDJPY (Yahoo Finance)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDJPY_YAHOO",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDCHF_YAHOO",
+      "name": "USDCHF (Yahoo Finance)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDCHF_YAHOO",
+      "type": "forex"
+    },
+    {
+      "symbol": "AUDUSD_YAHOO",
+      "name": "AUDUSD (Yahoo Finance)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/AUDUSD_YAHOO",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDCAD_YAHOO",
+      "name": "USDCAD (Yahoo Finance)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDCAD_YAHOO",
+      "type": "forex"
+    },
+    {
+      "symbol": "NZDUSD_YAHOO",
+      "name": "NZDUSD (Yahoo Finance)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/NZDUSD_YAHOO",
+      "type": "forex"
+    },
+    {
+      "symbol": "GOLD_DUKA",
+      "name": "Gold XAU/USD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/GOLD_DUKA",
+      "type": "commodity"
+    },
+    {
+      "symbol": "TSLA_IB",
+      "name": "Tesla (Interactive Brokers)",
+      "years": [
+        2025,
+        2026
+      ],
+      "dataPath": "/data/TSLA_IB",
+      "type": "equity"
+    },
+    {
+      "symbol": "AUDUSD_DUKA",
+      "name": "AUD/USD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/AUDUSD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURUSD_DUKA",
+      "name": "EUR/USD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURUSD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "GBPUSD_DUKA",
+      "name": "GBP/USD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/GBPUSD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "NZDUSD_DUKA",
+      "name": "NZD/USD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/NZDUSD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDCAD_DUKA",
+      "name": "USD/CAD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDCAD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDCHF_DUKA",
+      "name": "USD/CHF (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDCHF_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDJPY_DUKA",
+      "name": "USD/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "AUDCAD_DUKA",
+      "name": "AUD/CAD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/AUDCAD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "AUDCHF_DUKA",
+      "name": "AUD/CHF (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/AUDCHF_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "AUDJPY_DUKA",
+      "name": "AUD/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/AUDJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "AUDNZD_DUKA",
+      "name": "AUD/NZD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/AUDNZD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "AUDSGD_DUKA",
+      "name": "AUD/SGD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/AUDSGD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "CADCHF_DUKA",
+      "name": "CAD/CHF (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/CADCHF_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "CADHKD_DUKA",
+      "name": "CAD/HKD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/CADHKD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "CADJPY_DUKA",
+      "name": "CAD/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/CADJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "CHFJPY_DUKA",
+      "name": "CHF/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/CHFJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "CHFPLN_DUKA",
+      "name": "CHF/PLN (Dukascopy)",
+      "years": [
+        2020,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/CHFPLN_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "CHFSGD_DUKA",
+      "name": "CHF/SGD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/CHFSGD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURAUD_DUKA",
+      "name": "EUR/AUD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURAUD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURCAD_DUKA",
+      "name": "EUR/CAD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURCAD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURCHF_DUKA",
+      "name": "EUR/CHF (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURCHF_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURCZK_DUKA",
+      "name": "EUR/CZK (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURCZK_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURDKK_DUKA",
+      "name": "EUR/DKK (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURDKK_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURGBP_DUKA",
+      "name": "EUR/GBP (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURGBP_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURHKD_DUKA",
+      "name": "EUR/HKD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURHKD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURHUF_DUKA",
+      "name": "EUR/HUF (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURHUF_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURJPY_DUKA",
+      "name": "EUR/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURMXN_DUKA",
+      "name": "EUR/MXN (Dukascopy)",
+      "years": [
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURMXN_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURNOK_DUKA",
+      "name": "EUR/NOK (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURNOK_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURNZD_DUKA",
+      "name": "EUR/NZD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURNZD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURPLN_DUKA",
+      "name": "EUR/PLN (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURPLN_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURSEK_DUKA",
+      "name": "EUR/SEK (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURSEK_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURSGD_DUKA",
+      "name": "EUR/SGD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURSGD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURTRY_DUKA",
+      "name": "EUR/TRY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURTRY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "EURZAR_DUKA",
+      "name": "EUR/ZAR (Dukascopy)",
+      "years": [
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/EURZAR_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "GBPAUD_DUKA",
+      "name": "GBP/AUD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/GBPAUD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "GBPCAD_DUKA",
+      "name": "GBP/CAD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/GBPCAD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "GBPCHF_DUKA",
+      "name": "GBP/CHF (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/GBPCHF_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "GBPJPY_DUKA",
+      "name": "GBP/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/GBPJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "GBPNZD_DUKA",
+      "name": "GBP/NZD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/GBPNZD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "HKDJPY_DUKA",
+      "name": "HKD/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/HKDJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "MXNJPY_DUKA",
+      "name": "MXN/JPY (Dukascopy)",
+      "years": [
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/MXNJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "NZDCAD_DUKA",
+      "name": "NZD/CAD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/NZDCAD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "NZDCHF_DUKA",
+      "name": "NZD/CHF (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/NZDCHF_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "NZDJPY_DUKA",
+      "name": "NZD/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/NZDJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "NZDSGD_DUKA",
+      "name": "NZD/SGD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/NZDSGD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "SGDJPY_DUKA",
+      "name": "SGD/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/SGDJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "TRYJPY_DUKA",
+      "name": "TRY/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/TRYJPY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDCNH_DUKA",
+      "name": "USD/CNH (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDCNH_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDCZK_DUKA",
+      "name": "USD/CZK (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDCZK_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDDKK_DUKA",
+      "name": "USD/DKK (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDDKK_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDHKD_DUKA",
+      "name": "USD/HKD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDHKD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDHUF_DUKA",
+      "name": "USD/HUF (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDHUF_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDILS_DUKA",
+      "name": "USD/ILS (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDILS_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDMXN_DUKA",
+      "name": "USD/MXN (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDMXN_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDNOK_DUKA",
+      "name": "USD/NOK (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDNOK_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDPLN_DUKA",
+      "name": "USD/PLN (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDPLN_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDRON_DUKA",
+      "name": "USD/RON (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDRON_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDSEK_DUKA",
+      "name": "USD/SEK (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDSEK_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDSGD_DUKA",
+      "name": "USD/SGD (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDSGD_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDTHB_DUKA",
+      "name": "USD/THB (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDTHB_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDTRY_DUKA",
+      "name": "USD/TRY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDTRY_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "USDZAR_DUKA",
+      "name": "USD/ZAR (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/USDZAR_DUKA",
+      "type": "forex"
+    },
+    {
+      "symbol": "ZARJPY_DUKA",
+      "name": "ZAR/JPY (Dukascopy)",
+      "years": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "dataPath": "/data/ZARJPY_DUKA",
+      "type": "forex"
+    }
+  ]
+}

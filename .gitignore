@@ -1,0 +1,34 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Market data (large, re-downloadable; see .claude/commands/update-data.md)
+/data/
+/N225_1min_2020-2026_complete.csv
+backtester/public/data/*
+!backtester/public/data/manifest.json
+
+# Saved trades, playbooks, drawings and screenshots: backed up separately, never committed
+backtester/server/data/
+
+# Generated research artefacts (rebuilt by the scripts in backtester/research)
+*.pkl
+*.npz
+*.npy
+*.parquet
+
+# Python / Node / build
+__pycache__/
+*.pyc
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+
+# Machine-local Claude Code state
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# Temporary BMad setup answers
+.bmad-help-setup-modules*.toml

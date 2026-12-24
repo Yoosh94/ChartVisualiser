@@ -1,0 +1,2 @@
+config,long_exit,short_exit,trades,long,short,wr,avg_r,total_r,max_dd,every_year
+"08:00-11:00 range, EMA5_3of5, profit_2.0pct+sl_3pct",profit_2.0pct+sl_3pct,sl_3pct + time_06,943,693,250,59.9%,+0.164R,+154.9R,-17.1R,Yes
