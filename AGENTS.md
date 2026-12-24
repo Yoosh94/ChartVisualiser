@@ -1,0 +1,45 @@
+<!-- Verified 2026-12-24 against 14949c2. -->
+
+# ChartVisualiser
+
+Personal trading backtester: replay 1-minute candles, place trades, review playbooks. The app is `backtester/` (React, TypeScript, Vite, Zustand, Dexie) with a local Node server in `backtester/server/`. It is being re-specified and replaced piece by piece inside the working app, not restarted. Planning docs go in `_bmad-output/`.
+
+## Policy
+
+- Work directly on `main`; feature branches are not required in this repo.
+- Keep the app working after every change; no big-bang rewrites.
+- `backtester/server/data/` is the user's live data and is not in git. Never edit, clear or test against it; use a scratch `DATA_DIR`.
+- Never commit market data (`data/`, `backtester/public/data/*`); only `manifest.json` is tracked.
+- In `backtester/research/gold_ema10/`: never edit `engine.py`, `build_universe.py` or `output/`; follow its `SPEC.md`.
+
+## Where things are
+
+- App state and actions: `backtester/src/store/useStore.ts`. Chart: `backtester/src/components/Chart/ChartContainer.tsx`. Both are 2,000+ lines; search them, and put new logic in `src/utils/` with a test.
+- Changing saved data: read `src/db/database.ts` (browser), `src/utils/serverStore.ts` and the matching `src/utils/*Sync.ts` first.
+- Changing time handling: use the helpers in `src/utils/timezone.ts`.
+- Downloading or updating prices: follow `.claude/commands/update-data.md`; instruments are registered in `tools/duka_download.py`.
+- Configuring the server or AI keys: see `backtester/.env.example`.
+- Ignore the root `*.md` guides other than this file; they describe a deleted N225 chart.
+
+## Running and verifying
+
+- Run npm commands from `backtester/`, not the repo root.
+- Before finishing, run `npm test` and `npx tsc -b`. Do not use `npm run build` as a check: it copies about 10 GB of `public/data` into `dist/`.
+- `npx tsc -b` excludes test files, and vitest does not type-check them.
+- `npm run lint` already fails on existing errors; add no new ones.
+- The full app needs `npm run dev` and `npm run server`. Without the server, saves fail silently and stay in that browser.
+- For live checks, start the server with `DATA_DIR` set to a scratch folder. Vite always proxies `/api` to port 8787, so first check that the user's own server is not already on it.
+- Store tests must stub `fetch`, as `src/store/useStore.test.ts` does.
+
+## Conventions that differ from defaults
+
+- Store every time in UTC. Convert only for display, in the selected chart timezone; never save local time strings or shifted timestamps.
+- `backtestDate` (local calendar day), the AM/PM session tags and JST text in opening-gap labels still break the UTC rule. Do not copy them.
+- Report all trading analysis in London time (`Europe/London`, DST-aware), never a fixed offset. Price CSVs are UTC; `dates.json` lists JST trading days.
+- Name instruments `<BASE>_<SOURCE>` (`EURUSD_DUKA`); `src/utils/pips.ts` derives pip size from the part before the first underscore.
+
+## Known pitfalls
+
+- The app is used from two Chrome profiles, each with its own IndexedDB. Sync new user data through the server, not IndexedDB alone.
+- Never use Dexie `id` or `playbookId` across browsers; they differ per profile. Match on `uid` (tag definitions use their slug `id`).
+- Delete trades with `serverTombstoneTrade`, never `serverDeleteTrade` or by removing the file; otherwise the other profile uploads them again. Re-created trades need a new `uid`.
