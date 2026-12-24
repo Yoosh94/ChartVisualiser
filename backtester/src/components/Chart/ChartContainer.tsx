@@ -11,7 +11,6 @@ import type {
 import { useStore } from '../../store/useStore';
 import type { Candle, PlacementStep, Timeframe, ChartBox } from '../../types';
 import { DEFAULT_FIB_LEVELS } from '../../types';
-import type { EMAConfig } from '../../types';
 import { aggregateCandles } from '../../utils/aggregation';
 import { htfProgress, formatRemaining, formatCloseClock } from '../../utils/htfCountdown';
 import { measureMove, formatPips, formatPoints, formatSpan, priceFormatFor, type Measurement } from '../../utils/pips';
@@ -1703,7 +1702,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
       } else {
         lineSeries.applyOptions({ color: ema.color, lineWidth: ema.lineWidth as 1 | 2 | 3 | 4, priceFormat });
       }
-      lineSeries.setData(data);
+      lineSeries.setData(data as LightweightCharts.LineData<Time>[]);
     }
   }, [emas, allCandles, allCandlesAlt, showExtendedHours, priceFormat]);
 

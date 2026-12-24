@@ -74,7 +74,17 @@ function resetStore() {
     showTradePanel: false,
     showPlaybook: false,
     showTradeList: false,
+    skipInterval: 1,
+    // Closing a trade renders off-screen charts, which jsdom has no canvas for.
+    autoScreenshotOnClose: false,
   });
+}
+
+/** Load both test days and replay from DAY1 (startBacktest itself opens on the latest day). */
+async function startOnDay1() {
+  useStore.getState().loadData(allCandles, 'TEST');
+  await useStore.getState().startBacktest();
+  await useStore.getState().goToDate(DAY1);
 }
 
 // ---------------------------------------------------------------------------
@@ -82,6 +92,8 @@ function resetStore() {
 // ---------------------------------------------------------------------------
 
 beforeEach(async () => {
+  // Store actions mirror to the Node server; tests must never reach a real one.
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('no server in tests')));
   resetStore();
   // Clear IndexedDB tables between tests
   await db.trades.clear();
@@ -124,28 +136,28 @@ describe('startBacktest / stopBacktest', () => {
     useStore.getState().loadData(allCandles, 'TEST');
   });
 
-  it('starts backtest on the first available date', () => {
-    useStore.getState().startBacktest();
+  it('starts backtest on the most recent available date', async () => {
+    await useStore.getState().startBacktest();
     const state = useStore.getState();
 
     expect(state.backtest.isActive).toBe(true);
-    expect(state.backtest.currentDate).toBe(DAY1);
-    expect(state.backtest.currentDateIndex).toBe(0);
+    expect(state.backtest.currentDate).toBe(DAY2);
+    expect(state.backtest.currentDateIndex).toBe(1);
     expect(state.backtest.revealedCount).toBe(0);
-    expect(state.backtest.totalCandlesForDay).toBe(day1Candles.length);
-    expect(state.dayCandles).toEqual(day1Candles);
+    expect(state.backtest.totalCandlesForDay).toBe(day2Candles.length);
+    expect(state.dayCandles).toEqual(day2Candles);
     expect(state.visibleCandles).toEqual([]);
   });
 
-  it('does nothing when no dates available', () => {
+  it('does nothing when no dates available', async () => {
     useStore.getState().loadData([], 'EMPTY');
-    useStore.getState().startBacktest();
+    await useStore.getState().startBacktest();
 
     expect(useStore.getState().backtest.isActive).toBe(false);
   });
 
-  it('stopBacktest resets state but keeps available dates', () => {
-    useStore.getState().startBacktest();
+  it('stopBacktest resets state but keeps available dates', async () => {
+    await useStore.getState().startBacktest();
     useStore.getState().stopBacktest();
 
     const state = useStore.getState();
@@ -163,13 +175,12 @@ describe('startBacktest / stopBacktest', () => {
 // ===========================================================================
 
 describe('goToDate', () => {
-  beforeEach(() => {
-    useStore.getState().loadData(allCandles, 'TEST');
-    useStore.getState().startBacktest();
+  beforeEach(async () => {
+    await startOnDay1();
   });
 
-  it('navigates to a specific date and sets dayCandles', () => {
-    useStore.getState().goToDate(DAY2);
+  it('navigates to a specific date and sets dayCandles', async () => {
+    await useStore.getState().goToDate(DAY2);
     const state = useStore.getState();
 
     expect(state.backtest.currentDate).toBe(DAY2);
@@ -179,21 +190,22 @@ describe('goToDate', () => {
     expect(state.backtest.revealedCount).toBe(0);
   });
 
-  it('does nothing for an invalid date', () => {
-    useStore.getState().goToDate('1999-01-01');
+  it('snaps a non-trading date to the nearest trading date', async () => {
+    await useStore.getState().goToDate(DAY2);
+    await useStore.getState().goToDate('1999-01-01');
     const state = useStore.getState();
 
     expect(state.backtest.currentDate).toBe(DAY1);
     expect(state.backtest.currentDateIndex).toBe(0);
   });
 
-  it('resets activeTrade and placement when navigating', () => {
+  it('resets activeTrade and placement when navigating', async () => {
     // Simulate some placement state
     useStore.setState({
       placement: { step: 'entry', direction: 'long', entryPrice: 100 },
     });
 
-    useStore.getState().goToDate(DAY2);
+    await useStore.getState().goToDate(DAY2);
     const state = useStore.getState();
 
     expect(state.activeTrade).toBeNull();
@@ -206,30 +218,29 @@ describe('goToDate', () => {
 // ===========================================================================
 
 describe('nextDay / prevDay', () => {
-  beforeEach(() => {
-    useStore.getState().loadData(allCandles, 'TEST');
-    useStore.getState().startBacktest();
+  beforeEach(async () => {
+    await startOnDay1();
   });
 
-  it('nextDay moves to the next date', () => {
-    useStore.getState().nextDay();
+  it('nextDay moves to the next date', async () => {
+    await useStore.getState().nextDay();
     expect(useStore.getState().backtest.currentDate).toBe(DAY2);
   });
 
-  it('nextDay does nothing when already on the last date', () => {
-    useStore.getState().goToDate(DAY2);
-    useStore.getState().nextDay();
+  it('nextDay does nothing when already on the last date', async () => {
+    await useStore.getState().goToDate(DAY2);
+    await useStore.getState().nextDay();
     expect(useStore.getState().backtest.currentDate).toBe(DAY2);
   });
 
-  it('prevDay does nothing when on the first date', () => {
-    useStore.getState().prevDay();
+  it('prevDay does nothing when on the first date', async () => {
+    await useStore.getState().prevDay();
     expect(useStore.getState().backtest.currentDate).toBe(DAY1);
   });
 
-  it('prevDay moves to the previous date', () => {
-    useStore.getState().goToDate(DAY2);
-    useStore.getState().prevDay();
+  it('prevDay moves to the previous date', async () => {
+    await useStore.getState().goToDate(DAY2);
+    await useStore.getState().prevDay();
     expect(useStore.getState().backtest.currentDate).toBe(DAY1);
   });
 });
@@ -239,44 +250,43 @@ describe('nextDay / prevDay', () => {
 // ===========================================================================
 
 describe('revealNext', () => {
-  beforeEach(() => {
-    useStore.getState().loadData(allCandles, 'TEST');
-    useStore.getState().startBacktest();
+  beforeEach(async () => {
+    await startOnDay1();
   });
 
-  it('reveals one candle at a time when speed=1', () => {
-    useStore.getState().revealNext();
+  it('reveals one candle at a time when speed=1', async () => {
+    await useStore.getState().revealNext();
     let state = useStore.getState();
     expect(state.backtest.revealedCount).toBe(1);
     expect(state.visibleCandles).toEqual([day1Candles[0]]);
 
-    useStore.getState().revealNext();
+    await useStore.getState().revealNext();
     state = useStore.getState();
     expect(state.backtest.revealedCount).toBe(2);
     expect(state.visibleCandles).toEqual([day1Candles[0], day1Candles[1]]);
   });
 
-  it('respects speed setting', () => {
-    useStore.getState().setSpeed(2);
-    useStore.getState().revealNext();
+  it('reveals up to the close of the chosen skip interval', async () => {
+    useStore.getState().setSkipInterval(10); // 10:00-10:10 holds two 5-minute candles
+    await useStore.getState().revealNext();
 
     const state = useStore.getState();
     expect(state.backtest.revealedCount).toBe(2);
     expect(state.visibleCandles).toHaveLength(2);
   });
 
-  it('clamps revealedCount to total candles for the day', () => {
-    useStore.getState().setSpeed(100);
-    useStore.getState().revealNext();
+  it('clamps revealedCount to total candles for the day', async () => {
+    useStore.getState().setSkipInterval(240);
+    await useStore.getState().revealNext();
 
     const state = useStore.getState();
     expect(state.backtest.revealedCount).toBe(day1Candles.length);
     expect(state.visibleCandles).toHaveLength(day1Candles.length);
   });
 
-  it('does nothing when backtest is not active', () => {
+  it('does nothing when backtest is not active', async () => {
     useStore.getState().stopBacktest();
-    useStore.getState().revealNext();
+    await useStore.getState().revealNext();
 
     expect(useStore.getState().backtest.revealedCount).toBe(0);
     expect(useStore.getState().visibleCandles).toEqual([]);
@@ -288,31 +298,30 @@ describe('revealNext', () => {
 // ===========================================================================
 
 describe('revealAll', () => {
-  beforeEach(() => {
-    useStore.getState().loadData(allCandles, 'TEST');
-    useStore.getState().startBacktest();
+  beforeEach(async () => {
+    await startOnDay1();
   });
 
-  it('reveals all candles at once', () => {
-    useStore.getState().revealAll();
+  it('reveals all candles at once', async () => {
+    await useStore.getState().revealAll();
     const state = useStore.getState();
 
     expect(state.backtest.revealedCount).toBe(day1Candles.length);
     expect(state.visibleCandles).toEqual(day1Candles);
   });
 
-  it('stops autoplay when revealing all', () => {
+  it('stops autoplay when revealing all', async () => {
     useStore.setState({
       backtest: { ...useStore.getState().backtest, isAutoPlaying: true },
     });
 
-    useStore.getState().revealAll();
+    await useStore.getState().revealAll();
     expect(useStore.getState().backtest.isAutoPlaying).toBe(false);
   });
 
-  it('does nothing when backtest is not active', () => {
+  it('does nothing when backtest is not active', async () => {
     useStore.getState().stopBacktest();
-    useStore.getState().revealAll();
+    await useStore.getState().revealAll();
 
     expect(useStore.getState().visibleCandles).toEqual([]);
   });
@@ -338,12 +347,11 @@ describe('setSpeed', () => {
 // ===========================================================================
 
 describe('Trade placement flow', () => {
-  beforeEach(() => {
-    useStore.getState().loadData(allCandles, 'TEST');
-    useStore.getState().startBacktest();
+  beforeEach(async () => {
+    await startOnDay1();
     // Reveal some candles so there's context
-    useStore.getState().revealNext();
-    useStore.getState().revealNext();
+    await useStore.getState().revealNext();
+    await useStore.getState().revealNext();
   });
 
   it('full flow: startPlacement -> entry -> SL -> TP -> confirm', async () => {
@@ -366,7 +374,7 @@ describe('Trade placement flow', () => {
     // 3. Stop loss — TP is auto-calculated using defaultRR (2)
     useStore.getState().setPlacementStopLoss(stopLoss);
     const afterSL = useStore.getState().placement;
-    expect(afterSL.step).toBe('takeProfit');
+    expect(afterSL.step).toBe('confirm'); // TP is only a suggestion, so there is no separate step
     expect(afterSL.stopLoss).toBe(stopLoss);
     // TP should be entry + risk * RR = 100 + 5 * 2 = 110
     expect(afterSL.takeProfit).toBe(110);
@@ -386,16 +394,36 @@ describe('Trade placement flow', () => {
     expect(state.activeTrade!.stopLoss).toBe(stopLoss);
     expect(state.activeTrade!.takeProfit).toBe(112);
     expect(state.activeTrade!.direction).toBe('long');
-    expect(state.activeTrade!.status).toBe('active');
+    // Price is 106, so buying at 100 is a limit order: pending, with no entry leg until filled
+    expect(state.activeTrade!.status).toBe('pending');
+    expect(state.activeTrade!.legs).toHaveLength(0);
     expect(state.activeTrade!.comment).toBe('Test trade');
     expect(state.activeTrade!.id).toBeDefined();
-    expect(state.activeTrade!.legs).toHaveLength(1);
-    expect(state.activeTrade!.legs[0].type).toBe('entry');
 
     // Verify persisted to DB
     const dbTrades = await db.trades.toArray();
     expect(dbTrades).toHaveLength(1);
     expect(dbTrades[0].entryPrice).toBe(entryPrice);
+  });
+
+  it('fills a pending limit order when a later candle trades through the entry', async () => {
+    await useStore.getState().goToDate(DAY1);
+    await useStore.getState().revealNext(); // close 103
+
+    useStore.getState().startPlacement('long');
+    useStore.getState().setPlacementEntry(102, day1Start);
+    useStore.getState().setPlacementStopLoss(95);
+    useStore.getState().setPlacementTakeProfit(120);
+    await useStore.getState().confirmPlacement('Limit');
+    expect(useStore.getState().activeTrade!.status).toBe('pending');
+
+    await useStore.getState().revealNext(); // range 101-108 includes 102
+
+    const trade = useStore.getState().activeTrade!;
+    expect(trade.status).toBe('active');
+    expect(trade.entryTime).toBe(day1Candles[1].time);
+    expect(trade.legs).toHaveLength(1);
+    expect(trade.legs[0]).toMatchObject({ type: 'entry', price: 102 });
   });
 
   it('short trade placement calculates TP correctly', async () => {
@@ -467,9 +495,8 @@ async function placeTestTrade(opts?: {
   const direction = opts?.direction ?? 'long';
   const size = opts?.size ?? 1.0;
 
-  useStore.getState().loadData(allCandles, 'TEST');
-  useStore.getState().startBacktest();
-  useStore.getState().revealNext();
+  // No candle is revealed, so there is no market price to compare with and the order fills at once.
+  await startOnDay1();
 
   useStore.getState().startPlacement(direction);
   useStore.getState().setPlacementEntry(entry, day1Start);
@@ -729,23 +756,22 @@ describe('UI state toggles', () => {
 });
 
 describe('previousDayCount', () => {
-  it('sets previousDayCount and loads previous day candles when active', () => {
+  it('sets previousDayCount and loads previous day candles when active', async () => {
     useStore.getState().loadData(allCandles, 'TEST');
-    useStore.getState().startBacktest();
-    useStore.getState().goToDate(DAY2);
+    await useStore.getState().startBacktest();
+    await useStore.getState().goToDate(DAY2);
 
-    useStore.getState().setPreviousDayCount(1);
+    await useStore.getState().setPreviousDayCount(1);
     const state = useStore.getState();
     expect(state.previousDayCount).toBe(1);
     // Should contain day1 candles since we're on day2
     expect(state.previousDaysCandles).toEqual(day1Candles);
   });
 
-  it('returns empty when on the first date', () => {
-    useStore.getState().loadData(allCandles, 'TEST');
-    useStore.getState().startBacktest();
+  it('returns empty when on the first date', async () => {
+    await startOnDay1();
 
-    useStore.getState().setPreviousDayCount(1);
+    await useStore.getState().setPreviousDayCount(1);
     expect(useStore.getState().previousDaysCandles).toEqual([]);
   });
 });
