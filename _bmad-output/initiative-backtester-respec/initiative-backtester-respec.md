@@ -89,7 +89,7 @@ The PRD sets no baselines or Passable, Good and Excellent bands.
 - Decision: 2026-12-25, E08 stays last, because it builds on the chart changes in E04 and nothing waits for it.
 - Assumption: records move to the server with these epics: playbooks and drawings in E02, trades and screenshots in E03, tags in E05. Each move updates export and import, and E05 removes the browser database.
 - Open question: OQ-1, which news source covers US high-impact releases back to 2020? Settled in E07.
-- Open question: OQ-3, which opening and closing hours define Asia, London and New York? Settled in E01.
+- Decision: 2026-12-25, OQ-3 session hours are Asia 08:00–16:00 Sydney time, London 08:00–16:30 London time and New York 09:30–16:00 New York time (user).
 - Open question: OQ-4, do drawn boxes keep their own tags beside AI tags? Settled in E05.
 - Open question: does news "that day" or "that week" follow the selected time zone or the New York trading day? Settled in E07.
 - Open question: OQ-6, what is wrong with the drawing tools today? The user answers before E08 starts.

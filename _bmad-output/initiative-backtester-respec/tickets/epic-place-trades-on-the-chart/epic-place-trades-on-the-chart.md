@@ -65,4 +65,5 @@ The user records a trade and the thinking behind it without leaving the chart.
 - Assumption: this epic moves trades and screenshots to the server only, and export and import keep including them.
 - Assumption: today's tag buttons stay reachable until E05 replaces them.
 - Assumption: this epic calculates R and profit in points. E06 adds lot sizes, US dollars and commission to the same module.
+- Decision: 2026-12-25, trade screenshots and the Potential Max RR figure must respect INV-3, which the user confirmed. Today both can use prices from after the replay time.
 - Unknown: how partial closes and additions count when calculating R.
