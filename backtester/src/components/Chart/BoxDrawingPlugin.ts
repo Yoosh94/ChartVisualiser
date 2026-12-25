@@ -27,10 +27,6 @@ export interface BoxData {
   opacity: number;
   label?: string;
   zoneTags?: string[];
-  /** Pin the label to the right edge of the chart, vertically centred on the box (for horizontal levels). */
-  labelRight?: boolean;
-  /** Render as a single horizontal line at the mid price (for OHLC reference levels) instead of a filled box. */
-  lineLevel?: boolean;
 }
 
 export interface LineData {
@@ -94,7 +90,7 @@ interface CandleTime {
 // logicalToCoordinate — sidesteps this entirely.
 // ---------------------------------------------------------------------------
 
-function timeToPixel(
+export function timeToPixel(
   chart: IChartApi,
   candles: CandleTime[],
   timestamp: number,
@@ -195,18 +191,16 @@ class DrawingsPaneRenderer implements IPrimitivePaneRenderer {
         // to the chart edge and smear across the whole view — this happens when the primitive's
         // candle list is briefly out of sync with the series (split-view / context growth). Skip it
         // rather than bleed. NB: only the START is gated — an END past the last candle is fine, it's
-        // the current day's gap still forming (correctly clamped to the reveal edge). lineLevel
-        // spans (weekly levels) intentionally extend to the live edge, so they're exempt.
-        if (!box.lineLevel && candles.length > 0) {
+        // a zone still forming (correctly clamped to the reveal edge).
+        if (candles.length > 0) {
           const first = candles[0].time;
           const last = candles[candles.length - 1].time;
           if (box.startTime < first || box.startTime > last) continue;
         }
 
         // A filled box whose start & end collapse to (nearly) the same x is off-screen /
-        // clamped — e.g. the current day's gap before its candles are revealed. Skip it so
-        // no degenerate sliver is drawn. (lineLevel boxes are wide spans — always draw.)
-        if (!box.lineLevel && Math.abs(x2Raw - x1Raw) < 1) continue;
+        // clamped. Skip it so no degenerate sliver is drawn.
+        if (Math.abs(x2Raw - x1Raw) < 1) continue;
 
         const x1 = Math.round(x1Raw * hr);
         const x2 = Math.round(x2Raw * hr);
@@ -214,53 +208,22 @@ class DrawingsPaneRenderer implements IPrimitivePaneRenderer {
         const yBottom = Math.round(Math.max(y1, y2) * vr);
 
         ctx.save();
-        if (box.lineLevel) {
-          // Horizontal reference level: a single stroke at the mid price, no fill.
-          const yMid = Math.round((y1 + y2) / 2 * vr);
-          ctx.globalAlpha = 1;
-          ctx.strokeStyle = box.borderColor;
-          ctx.lineWidth = Math.max(1, Math.round(1.5 * vr));
-          ctx.beginPath();
-          ctx.moveTo(x1, yMid);
-          ctx.lineTo(x2, yMid);
-          ctx.stroke();
-        } else {
-          ctx.globalAlpha = box.opacity;
-          ctx.fillStyle = box.fillColor;
-          ctx.fillRect(x1, yTop, x2 - x1, yBottom - yTop);
+        ctx.globalAlpha = box.opacity;
+        ctx.fillStyle = box.fillColor;
+        ctx.fillRect(x1, yTop, x2 - x1, yBottom - yTop);
 
-          ctx.globalAlpha = 1;
-          ctx.strokeStyle = box.borderColor;
-          ctx.lineWidth = 1 * hr;
-          ctx.strokeRect(x1, yTop, x2 - x1, yBottom - yTop);
-        }
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = box.borderColor;
+        ctx.lineWidth = 1 * hr;
+        ctx.strokeRect(x1, yTop, x2 - x1, yBottom - yTop);
 
         // Show label or zone tag names
         const displayLabel = box.label || (box.zoneTags && box.zoneTags.length > 0 ? box.zoneTags.join(', ') : '');
         if (displayLabel) {
           ctx.font = `${11 * vr}px sans-serif`;
-          if (box.labelRight) {
-            // Pin to the right edge of the pane, vertically centred on the (thin) box.
-            const midY = Math.round((yTop + yBottom) / 2);
-            const pad = 4 * hr;
-            const rightX = scope.bitmapSize.width - pad;
-            const tw = ctx.measureText(displayLabel).width;
-            const th = 13 * vr;
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'middle';
-            ctx.globalAlpha = 0.7;                 // dark backing for legibility
-            ctx.fillStyle = '#0d0d0d';
-            ctx.fillRect(rightX - tw - 3 * hr, midY - th / 2, tw + 5 * hr, th);
-            ctx.globalAlpha = 1;
-            ctx.fillStyle = box.borderColor;
-            ctx.fillText(displayLabel, rightX, midY);
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'alphabetic';
-          } else {
-            ctx.globalAlpha = 0.9;
-            ctx.fillStyle = box.borderColor;
-            ctx.fillText(displayLabel, x1 + 4 * hr, yTop + 14 * vr);
-          }
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = box.borderColor;
+          ctx.fillText(displayLabel, x1 + 4 * hr, yTop + 14 * vr);
         }
 
         ctx.restore();

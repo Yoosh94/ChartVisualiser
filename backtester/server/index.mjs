@@ -100,16 +100,14 @@ async function listModels() {
 }
 
 // ---- Prompt building (provider-agnostic) ---------------------------------
-const SYSTEM = `You are an expert intraday price-action analyst reviewing a Nikkei 225 chart at a
-specific moment during a backtest replay. You are given the recent candle window, auto-detected
-context (the daily 06:00-07:00 JST trading gap and the last 4 weeks' OHLC levels), any user-drawn
-zones, the active trade if one is open, and the trader's historical stats.
+const SYSTEM = `You are an expert intraday price-action analyst reviewing a chart at a
+specific moment during a backtest replay. You are given the recent candle window, any user-drawn zones, the active trade if one is open, and the trader's historical stats.
 
 Analyse the CURRENT setup at this point in time and respond in concise markdown with:
 1. **Bias** — long / short / neutral, and why (1-2 sentences).
-2. **Key levels** — the most relevant nearby levels (weekly OHLC, gap edges, swing highs/lows) with prices.
+2. **Key levels** — the most relevant nearby levels (user-drawn zones, swing highs/lows) with prices.
 3. **Strategy criteria** — concrete, checkable IF/THEN entry conditions that fit THIS context
-   (e.g. "IF price reclaims the 1W low at X after sweeping it, THEN long toward the gap fill at Y").
+   (e.g. "IF price reclaims the swing low at X after sweeping it, THEN long toward the swing high at Y").
 4. **Invalidation** — what would make the idea wrong.
 5. **Confidence** — low / medium / high.
 
@@ -119,7 +117,7 @@ function fmt(n) { return n == null ? '?' : Number(n).toFixed(1); }
 
 function buildPrompt(ctx) {
   const lines = [];
-  lines.push(`Symbol: ${ctx.symbol ?? '?'}   Backtest date: ${ctx.date ?? '?'}   Display TZ: ${ctx.tz ?? 'JST'}`);
+  lines.push(`Symbol: ${ctx.symbol ?? '?'}   Backtest date: ${ctx.date ?? '?'}   Display TZ: ${ctx.tz ?? '?'}`);
   if (ctx.now) lines.push(`Replay cursor (last revealed bar): ${ctx.now}`);
   if (ctx.lastPrice != null) lines.push(`Current price: ${fmt(ctx.lastPrice)}`);
 
@@ -131,8 +129,6 @@ function buildPrompt(ctx) {
     lines.push(tail.join('\n'));
   }
 
-  if (ctx.dailyGap) lines.push(`\nDaily 06:00-07:00 JST gap: ${ctx.dailyGap}`);
-  if (ctx.weekly?.length) lines.push(`\nWeekly OHLC levels (last 4 weeks):\n` + ctx.weekly.join('\n'));
   if (ctx.zones?.length) lines.push(`\nUser-drawn zones:\n` + ctx.zones.join('\n'));
   if (ctx.activeTrade) lines.push(`\nActive trade: ${ctx.activeTrade}`);
   if (ctx.stats) lines.push(`\nTrader stats: ${ctx.stats}`);

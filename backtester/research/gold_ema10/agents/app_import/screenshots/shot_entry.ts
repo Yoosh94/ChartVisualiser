@@ -3,7 +3,6 @@
 // side, which stores them where the app reads them (trade-screenshots/<uid>).
 import { captureTradeScreenshots } from '../../../../../src/utils/tradeScreenshot';
 import { loadYearData } from '../../../../../src/utils/dataLoader';
-import { getUtcOffsetHours } from '../../../../../src/utils/timezone';
 import type { Candle, Trade } from '../../../../../src/types';
 
 // The strategy's own EMA, in the colour the app uses for the GOLD chart's EMA.
@@ -33,8 +32,7 @@ async function main() {
   for (const t of trades) {
     try {
       // Time labels in London time (the trader's display timezone), DST-correct for that date.
-      const offsetSec = getUtcOffsetHours(t.entryTime, 'Europe/London') * 3600;
-      const s = await captureTradeScreenshots(candles, t, offsetSec, { emas: EMAS, format: 'image/webp', quality: 0.9 });
+      const s = await captureTradeScreenshots(candles, t, 'Europe/London', { emas: EMAS, format: 'image/webp', quality: 0.9 });
       await post('/result', {
         uid: t.uid, chart1m: s.chart1m ?? undefined, chart3m: s.chart3m ?? undefined,
         chart15m: s.chart15m ?? undefined, entryTime: t.entryTime, exitTime: t.exitTime,

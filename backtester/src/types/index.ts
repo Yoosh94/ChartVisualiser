@@ -22,23 +22,6 @@ export interface Dataset {
   candles?: Candle[];
 }
 
-/**
- * Secondary "reference" dataset shown alongside the primary (tradable) symbol.
- * The reference (e.g. the continuous JP225 CFD) never holds trades and never drives
- * trade processing — its visible window is a pure function of the primary's reveal
- * cursor (see src/utils/reveal.ts). Kept asymmetric on purpose: top-level store
- * fields always mean "the tradable symbol".
- */
-export interface ReferenceDataset {
-  symbol: string;
-  name: string;
-  loadedYears: Record<number, Candle[]>;
-  candles: Candle[];             // merged, sorted, TRUE-UTC
-  dayCandles: Candle[];          // reference candles for the current date window
-  visibleCandles: Candle[];      // reference candles with time <= T (binary-sliced)
-  previousDaysCandles: Candle[]; // multi-day reference context
-}
-
 /** Tag definition types */
 export type TagDefinitionType = 'zone' | 'pattern' | 'interaction';
 
@@ -73,7 +56,7 @@ export interface TradeMetadata {
   exitZoneTags: string[];
   /** Interaction tags (user-applied): how trade interacted with zones, e.g. ["1st-touch", "q2"] */
   interactionTags: string[];
-  /** Reference-context tags (auto-captured): CFD gap / swept-liquidity zones the entry fell inside */
+  /** Gap / swept-liquidity tags on older trades. Kept with the trade; no longer added. */
   referenceTags?: string[];
 }
 
@@ -166,7 +149,7 @@ export interface Trade {
   metadata?: TradeMetadata;   // Rich metadata tags (pattern, entry/exit zone, interaction)
   /** Max RR the trade could have achieved if held (post-close calculation), capped at 20 */
   potentialMaxRR?: number;
-  /** True if the trade's entry/exit fell inside a CFD reference context zone (gap / swept liquidity) */
+  /** On older trades: the entry fell inside a gap or swept-liquidity zone. No longer set. */
   usedReferenceContext?: boolean;
   /** True once 1m/15m chart screenshots have been auto-captured & stored for this closed trade. */
   hasScreenshots?: boolean;
@@ -289,8 +272,6 @@ export interface ChartBox {
   label?: string;
   zoneTags: string[];   // Zone tag IDs applied to this box
   syncAcrossCharts: boolean; // Whether to show on both charts in split view
-  labelRight?: boolean; // Pin label to the chart's right edge (for horizontal level lines)
-  lineLevel?: boolean; // Render as a single horizontal line at the mid price (not a filled box)
 }
 
 /** A line drawing on the chart (segment between two points) */

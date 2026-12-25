@@ -4,7 +4,7 @@ import type {
   BacktestState, TradePlacement, PlaybookStats,
   TagCategory, TagDefinition, TagDefinitionType, TradeMetadata,
   SplitViewConfig, ChartBox, ChartLine, ChartRay, ChartFib, ChartTool, ChartDrawings, Timeframe,
-  EMAConfig, ReferenceDataset,
+  EMAConfig,
 } from '../types';
 import {
   saveTrade, updateTrade, deleteTrade, getTradesByDate,
@@ -24,10 +24,9 @@ import {
   getDeletedTradeUids, addDeletedTradeUids,
 } from '../db/database';
 import { serverLoadScreenshots } from '../utils/tradeSync';
-import {
-  extractTradingDatesWithOffset, getCandlesForDate,
-} from '../utils/csvParser';
-import { getUtcOffsetHours, noonUtcSecondsForDateString, isTseSessionHours, isNyseRegularHours, shiftSpan } from '../utils/timezone';
+import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
+import { DEFAULT_TIMEZONE, isNyseRegularHours, convertSpan, fromZoneTime, zoneDayStart } from '../utils/timezone';
+import { dayStartHourFor } from '../utils/tradingDay';
 import {
   calculateTakeProfit, closeTrade, updateTradeExcursions,
   checkTradeHit, calculatePlaybookStats,
@@ -35,17 +34,13 @@ import {
   calculatePotentialMaxRR, detectZoneTags,
   detectTimeBasedZoneTags, TIME_BASED_TAG_IDS,
 } from '../utils/tradeCalculations';
-import {
-  loadManifest as fetchManifest, loadYearData, loadDatesIndex, findTicker,
-} from '../utils/dataLoader';
+import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../utils/dataLoader';
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
-import { sliceUpToTime, primaryRevealTime, lowerBoundByTime, nextRevealCount } from '../utils/reveal';
+import { candleContinues, lowerBoundByTime, nextRevealCount } from '../utils/reveal';
 import { TIMEFRAME_SECONDS } from '../utils/aggregation';
-import { detectReferenceTags } from '../utils/gapDetection';
-import { computeDailyGaps, computeWeeklyLevels } from '../utils/autoDrawings';
+import { minuteOfDayIn } from '../utils/entryTimeStats';
 import { serverLoad, serverSave } from '../utils/serverStore';
 import { DEFAULT_CONTEXT_DAYS, clampContextDays, mergeContextDays, splitViewTimeframes } from '../utils/contextWindow';
-import { isForexPair, pricePrecision } from '../utils/pips';
 import { captureTradeScreenshots as renderTradeScreenshots } from '../utils/tradeScreenshot';
 import {
   newTradeUid, serverSaveTrade, serverTombstoneTrade, serverListTrades,
@@ -82,21 +77,6 @@ interface AppStore {
   selectTicker: (symbol: string) => Promise<void>;
   ensureYearLoaded: (year: number) => Promise<Candle[]>;
   loadAllYears: () => Promise<void>;
-
-  // ---- Reference dataset (dual-symbol: continuous CFD shown beside the tradable future) ----
-  reference: ReferenceDataset | null;
-  referenceEnabled: boolean;
-  availableReferenceSymbols: string[];
-  activeReferenceSymbol: string | null;
-  /** Auto-detected CFD gap / swept-liquidity zones for the current day (rendered on the reference chart, not persisted). */
-  autoZones: ChartBox[];
-  setReferenceEnabled: (on: boolean) => void;
-  setActiveReference: (symbol: string) => Promise<void>;
-  loadReferenceFor: (primarySymbol: string) => Promise<void>;
-  ensureReferenceYearLoaded: (year: number) => Promise<void>;
-  syncReferenceWindows: (date: string) => void;
-  syncReferenceVisible: () => void;
-  syncAutoDrawings: (date: string) => void;
 
   // ---- Backtest State ----
   backtest: BacktestState;
@@ -216,23 +196,6 @@ interface AppStore {
   showSettings: boolean;
   setShowSettings: (show: boolean) => void;
 
-  // ---- Session Hours Filter ----
-  sessionFilterEnabled: boolean;
-  toggleSessionFilter: () => void;
-
-  // ---- Opening Gap auto-drawing ----
-  // computeDailyGaps (utils/autoDrawings.ts) hard-codes the Nikkei 225 futures daily
-  // maintenance-break window and Osaka session close — meaningful for JP225, meaningless (or
-  // just wrong) for a near-continuously-traded instrument like gold. Default ON to preserve
-  // existing behavior; toggle off per-instrument as needed.
-  showOpeningGap: boolean;
-  toggleOpeningGap: () => void;
-
-  // ---- Weekly OHLC levels auto-drawing ----
-  // The last 4 completed weeks' open/high/low/close as labelled lines. Default ON (existing behavior).
-  showWeeklyLevels: boolean;
-  toggleWeeklyLevels: () => void;
-
   // ---- Extended Hours (pre/post-market) filter ----
   // US equities (e.g. TSLA_IB) are downloaded with useRTH=False, so the data includes pre- and
   // post-market bars. Default ON (show everything, matching how the data already looks); turn
@@ -297,9 +260,8 @@ interface AppStore {
   updateEMA: (id: string, updates: Partial<EMAConfig>) => void;
 
   // ---- Timezone ----
-  displayTimezoneOffset: number; // Resolved hours offset from UTC for the date being viewed (DST-aware)
   displayTimezoneName: string;
-  displayTimezoneZone: string;   // IANA zone id (source of truth — offset is derived from this + a reference date)
+  displayTimezoneZone: string;   // IANA zone id; each time converts with its own offset (utils/timezone.ts)
   setDisplayTimezone: (name: string, ianaZone: string) => void;
 
   // ---- Time Presets ----
@@ -376,7 +338,7 @@ export const useStore = create<AppStore>((set, get) => ({
   dataLoaded: false,
 
   loadData: (candles, symbol) => {
-    const dates = extractTradingDatesWithOffset(candles, get().displayTimezoneOffset);
+    const dates = extractTradingDates(candles, get().displayTimezoneZone);
     set({
       candles,
       symbol,
@@ -398,25 +360,18 @@ export const useStore = create<AppStore>((set, get) => ({
 
   loadManifest: async () => {
     const manifest = await fetchManifest();
-    // Restore dual-symbol prefs BEFORE selecting so selectTicker can load the reference
-    const [refEnabled, activeRef, savedContextDays, autoShot] = await Promise.all([
-      dbLoadSetting<boolean>('referenceEnabled'),
-      dbLoadSetting<string>('activeReferenceSymbol'),
+    const [savedContextDays, autoShot] = await Promise.all([
       dbLoadSetting<Partial<Record<Timeframe, number>>>('contextDaysByTimeframe'),
       dbLoadSetting<boolean>('autoScreenshotOnClose'),
     ]);
     set({
       manifest,
       availableTickers: manifest.tickers,
-      referenceEnabled: refEnabled ?? false,
-      activeReferenceSymbol: activeRef ?? null,
       contextDaysByTimeframe: mergeContextDays(savedContextDays),
       autoScreenshotOnClose: autoShot ?? true,
     });
     get().syncContextWindow();   // align previousDayCount with the hydrated per-timeframe config
-    // Prefer a tradable (non-reference) ticker as the primary
-    const primaryTickers = manifest.tickers.filter(t => t.type !== 'reference');
-    const first = primaryTickers[0] ?? manifest.tickers[0];
+    const first = manifest.tickers[0];
     if (first) await get().selectTicker(first.symbol);
     // Pull anything saved from other browsers (and push local-only rows up). Fail-soft.
     // Playbooks go first: a pulled trade names its setup, and reconcilePlaybooks() can only
@@ -454,14 +409,6 @@ export const useStore = create<AppStore>((set, get) => ({
 
     // Load drawings for this symbol
     get().loadDrawings(ticker.symbol);
-
-    // Dual-symbol: expose this ticker's reference (CFD) options; load the active one if enabled
-    set({ availableReferenceSymbols: ticker.referenceSymbols ?? [] });
-    if (get().referenceEnabled && (ticker.referenceSymbols?.length ?? 0) > 0) {
-      await get().loadReferenceFor(ticker.symbol);
-    } else {
-      set({ reference: null });
-    }
   },
 
   ensureYearLoaded: async (year) => {
@@ -473,10 +420,6 @@ export const useStore = create<AppStore>((set, get) => ({
     const candles = await loadYearData(selectedTicker.dataPath, year);
     set({ isLoadingData: false });
     mergeLoadedYears(get, set, { [year]: candles });
-
-    // Keep the reference (CFD) in lock-step on year loads
-    if (get().reference) await get().ensureReferenceYearLoaded(year);
-
     return candles;
   },
 
@@ -492,124 +435,6 @@ export const useStore = create<AppStore>((set, get) => ({
     );
     set({ isLoadingData: false });
     mergeLoadedYears(get, set, Object.fromEntries(fetched));
-
-    // Keep the reference (CFD) in lock-step for the newly loaded years.
-    if (get().reference) {
-      for (const [y] of fetched) await get().ensureReferenceYearLoaded(y);
-    }
-  },
-
-  // ---- Reference dataset (dual-symbol) ----
-  reference: null,
-  referenceEnabled: false,
-  availableReferenceSymbols: [],
-  activeReferenceSymbol: null,
-  autoZones: [],
-
-  setReferenceEnabled: (on) => {
-    set({ referenceEnabled: on });
-    dbSaveSetting('referenceEnabled', on);
-    if (on && !get().reference && get().symbol) {
-      get().loadReferenceFor(get().symbol).then(() => {
-        const { backtest } = get();
-        if (backtest.isActive && backtest.currentDate) get().goToDate(backtest.currentDate);
-      });
-    }
-  },
-
-  setActiveReference: async (symbol) => {
-    set({ activeReferenceSymbol: symbol });
-    dbSaveSetting('activeReferenceSymbol', symbol);
-    await get().loadReferenceFor(get().symbol);
-    const { backtest } = get();
-    if (backtest.isActive && backtest.currentDate) await get().goToDate(backtest.currentDate);
-  },
-
-  loadReferenceFor: async (primarySymbol) => {
-    const { manifest, activeReferenceSymbol } = get();
-    const primary = findTicker(manifest, primarySymbol);
-    const refSymbols = primary?.referenceSymbols ?? [];
-    set({ availableReferenceSymbols: refSymbols });
-    if (refSymbols.length === 0) {
-      set({ reference: null, activeReferenceSymbol: null });
-      return;
-    }
-    const refSym = activeReferenceSymbol && refSymbols.includes(activeReferenceSymbol)
-      ? activeReferenceSymbol : refSymbols[0];
-    const refTicker = findTicker(manifest, refSym);
-    if (!refTicker) { set({ reference: null }); return; }
-
-    const latestYear = refTicker.years[refTicker.years.length - 1];
-    const candles = latestYear != null ? await loadYearData(refTicker.dataPath, latestYear) : [];
-    set({
-      activeReferenceSymbol: refSym,
-      reference: {
-        symbol: refSym,
-        name: refTicker.name,
-        loadedYears: latestYear != null ? { [latestYear]: candles } : {},
-        candles,
-        dayCandles: [],
-        visibleCandles: [],
-        previousDaysCandles: [],
-      },
-    });
-  },
-
-  ensureReferenceYearLoaded: async (year) => {
-    const { reference, manifest } = get();
-    if (!reference || reference.loadedYears[year]) return;
-    const refTicker = findTicker(manifest, reference.symbol);
-    if (!refTicker || !refTicker.years.includes(year)) return;
-
-    const yearCandles = await loadYearData(refTicker.dataPath, year);
-    const current = get().reference;
-    if (!current || current.symbol !== reference.symbol) return; // reference changed during await
-    const loadedYears = { ...current.loadedYears, [year]: yearCandles };
-    const merged: Candle[] = [];
-    // Per-element loop, not push(...arr) — spreading a large array overflows the arg limit.
-    for (const y of Object.keys(loadedYears).map(Number).sort((a, b) => a - b)) {
-      const arr = loadedYears[y];
-      for (let i = 0; i < arr.length; i++) merged.push(arr[i]);
-    }
-    merged.sort((a, b) => a.time - b.time);
-    set({ reference: { ...current, loadedYears, candles: merged } });
-  },
-
-  /** Recompute the reference day window + previous-days context + visible slice for a date. */
-  syncReferenceWindows: (date) => {
-    const { reference, backtest, previousDayCount, displayTimezoneOffset, dayCandles } = get();
-    if (!reference) return;
-    const dateIndex = backtest.availableDates.indexOf(date);
-    const refDay = getCandlesForDate(reference.candles, date, displayTimezoneOffset);
-    const refPrev = getPreviousDaysCandles(reference.candles, backtest.availableDates, dateIndex, previousDayCount, displayTimezoneOffset);
-    const T = primaryRevealTime(dayCandles, backtest.revealedCount);
-    set({ reference: { ...reference, dayCandles: refDay, previousDaysCandles: refPrev, visibleCandles: sliceUpToTime(refDay, T) } });
-  },
-
-  /** Recompute auto-drawings for the current day from the PRIMARY (main) data: the daily
-   *  opening gap for every day in the visible window + the last 4 weeks' OHLC levels — each
-   *  only while its toolbar toggle is on. */
-  syncAutoDrawings: (date) => {
-    const { dayCandles, previousDaysCandles, candles, displayTimezoneOffset, showOpeningGap, showWeeklyLevels, symbol } = get();
-    // Gaps for every visible day (previous-days context + current day), so the opening gap
-    // is marked on the days you can actually see — not only the not-yet-revealed current day.
-    // Skipped entirely when disabled — computeDailyGaps assumes JP225's daily maintenance-break
-    // schedule, so its output is meaningless (and its "gap-context" auto-tagging misleading) for
-    // an instrument without that session structure.
-    const gaps = showOpeningGap ? computeDailyGaps([...previousDaysCandles, ...dayCandles]) : [];
-    // Labels print whole points for indices/gold; forex needs its full quote (1.08345, not 1).
-    const weekly = showWeeklyLevels
-      ? computeWeeklyLevels(candles, date, displayTimezoneOffset, 4, isForexPair(symbol) ? pricePrecision(symbol) : 0)
-      : [];
-    set({ autoZones: [...gaps, ...weekly] });
-  },
-
-  /** Update only the reference visible slice from the current primary reveal cursor. */
-  syncReferenceVisible: () => {
-    const { reference, backtest, dayCandles } = get();
-    if (!reference) return;
-    const T = primaryRevealTime(dayCandles, backtest.revealedCount);
-    set({ reference: { ...reference, visibleCandles: sliceUpToTime(reference.dayCandles, T) } });
   },
 
   // ---- Backtest State ----
@@ -643,10 +468,8 @@ export const useStore = create<AppStore>((set, get) => ({
     // A newer call (rapid timeframe/date change) may have superseded us mid-load — let it win.
     if (get().previousDayCount !== count || get().backtest.currentDate !== date) return;
 
-    const prevCandles = getPreviousDaysCandles(get().candles, availableDates, currentDateIndex, count, get().displayTimezoneOffset);
+    const prevCandles = getPreviousDaysCandles(get().candles, availableDates, currentDateIndex, count, get().displayTimezoneZone);
     set({ previousDaysCandles: prevCandles });
-    if (get().reference) get().syncReferenceWindows(date);
-    get().syncAutoDrawings(date);   // re-mark opening gaps for the new day range
   },
 
   // Set how many days of history a given timeframe loads & shows. Persisted; re-slices if active.
@@ -685,8 +508,8 @@ export const useStore = create<AppStore>((set, get) => ({
     if (dateIndex < 0) { dateIndex = bt.availableDates.length - 1; date = bt.availableDates[dateIndex]; }
 
     const { candles, previousDayCount } = get();
-    const dayCandles = getCandlesForDate(candles, date, get().displayTimezoneOffset);
-    const prevCandles = getPreviousDaysCandles(candles, bt.availableDates, dateIndex, previousDayCount, get().displayTimezoneOffset);
+    const dayCandles = getCandlesForDate(candles, date, get().displayTimezoneZone);
+    const prevCandles = getPreviousDaysCandles(candles, bt.availableDates, dateIndex, previousDayCount, get().displayTimezoneZone);
 
     set({
       backtest: {
@@ -703,13 +526,10 @@ export const useStore = create<AppStore>((set, get) => ({
       currentDayTrades: [],
     });
 
-    if (get().reference) get().syncReferenceWindows(date);
-    get().syncAutoDrawings(date);
     get().loadTradesForDate(date);
   },
 
   stopBacktest: () => {
-    const ref = get().reference;
     set({
       backtest: { ...initialBacktest, availableDates: get().backtest.availableDates },
       dayCandles: [],
@@ -717,8 +537,6 @@ export const useStore = create<AppStore>((set, get) => ({
       previousDaysCandles: [],
       activeTrade: null,
       placement: { ...initialPlacement },
-      reference: ref ? { ...ref, dayCandles: [], visibleCandles: [], previousDaysCandles: [] } : null,
-      autoZones: [],
     });
   },
 
@@ -730,13 +548,6 @@ export const useStore = create<AppStore>((set, get) => ({
       const ni = nearestDateIndex(dates0, date);
       if (ni < 0) return;
       date = dates0[ni];
-    }
-
-    // Re-resolve the display offset for THIS date — a DST zone's offset can differ from
-    // whatever date was previously active (e.g. paging from January into July in New York).
-    const resolvedOffsetHours = getUtcOffsetHours(noonUtcSecondsForDateString(date), get().displayTimezoneZone);
-    if (resolvedOffsetHours !== get().displayTimezoneOffset) {
-      set({ displayTimezoneOffset: resolvedOffsetHours });
     }
 
     // An open position carried across the boundary (its backtestDate stays the entry day).
@@ -757,8 +568,8 @@ export const useStore = create<AppStore>((set, get) => ({
     const dateIndex = backtest.availableDates.indexOf(date);
     if (dateIndex === -1) return;
 
-    const dayCandles = getCandlesForDate(candles, date, get().displayTimezoneOffset);
-    const prevCandles = getPreviousDaysCandles(candles, backtest.availableDates, dateIndex, previousDayCount, get().displayTimezoneOffset);
+    const dayCandles = getCandlesForDate(candles, date, get().displayTimezoneZone);
+    const prevCandles = getPreviousDaysCandles(candles, backtest.availableDates, dateIndex, previousDayCount, get().displayTimezoneZone);
 
     set({
       backtest: {
@@ -777,8 +588,6 @@ export const useStore = create<AppStore>((set, get) => ({
       placement: { ...initialPlacement },
     });
 
-    if (get().reference) get().syncReferenceWindows(date);
-    get().syncAutoDrawings(date);
     // Await so the new day's trades are set before we merge the carried position back in (its
     // backtestDate is the entry day, so loadTradesForDate won't include it on its own).
     await get().loadTradesForDate(date);
@@ -808,11 +617,14 @@ export const useStore = create<AppStore>((set, get) => ({
 
     revealing = true;
     try {
-      // Loop rather than a single step: with Session or Pre/Post filtering on, a revealed candle
-      // can be one the chart doesn't even show (e.g. post-market with Pre/Post off). Keep
-      // advancing — including rolling to the next day — until landing on something visible, so
+      // Loop rather than a single step, for two cases. With Pre/Post filtering on, a revealed candle
+      // can be one the chart doesn't even show (e.g. post-market): keep advancing — including
+      // rolling to the next day — until landing on something visible, so
       // one "Next" press crosses a whole hidden gap instead of requiring a click per invisible
-      // minute. Trades still get processed for every candle stepped through, hidden or not.
+      // minute. And a step whose candle runs past midnight finishes it in the next day, so Next stops
+      // where the candle on the chart closes. Trades still get processed for every candle stepped
+      // through.
+      let shown = false;   // has this press put anything new on the chart?
       for (;;) {
         // End of day → roll over to the next trading day, then fall through to reveal its first
         // step, so pressing Next / autoplay flows straight across the boundary (no dead press).
@@ -837,9 +649,10 @@ export const useStore = create<AppStore>((set, get) => ({
 
         // Step size: reveal up to the close of the next candle of the chosen step (1m … 4h; 'auto' =
         // the single-chart timeframe). Boundaries match the aggregation, so candles close cleanly.
-        const { backtest, dayCandles, visibleCandles, skipInterval, mainTimeframe, sessionFilterEnabled, showExtendedHours } = get();
+        const { backtest, dayCandles, visibleCandles, skipInterval, mainTimeframe, showExtendedHours, symbol } = get();
         const stepSec = skipInterval === 'auto' ? TIMEFRAME_SECONDS[mainTimeframe] : skipInterval * 60;
-        const newCount = nextRevealCount(dayCandles, backtest.revealedCount, 'auto', stepSec);
+        const dayStartHour = dayStartHourFor(symbol);
+        const newCount = nextRevealCount(dayCandles, backtest.revealedCount, stepSec, dayStartHour);
 
         const newVisible = dayCandles.slice(0, newCount);
 
@@ -847,8 +660,6 @@ export const useStore = create<AppStore>((set, get) => ({
           backtest: { ...backtest, revealedCount: newCount },
           visibleCandles: newVisible,
         });
-
-        if (get().reference) get().syncReferenceVisible();
 
         // Process new candles sequentially for pending/active trade
         for (let i = visibleCandles.length; i < newVisible.length; i++) {
@@ -858,11 +669,10 @@ export const useStore = create<AppStore>((set, get) => ({
           await get().processNewCandle(newVisible[i]);
         }
 
-        const justRevealed = dayCandles[newCount - 1];
-        const hidden = (sessionFilterEnabled && !isTseSessionHours(justRevealed.time))
-          || (!showExtendedHours && !isNyseRegularHours(justRevealed.time));
-        if (!hidden) return;   // landed on something visible — stop here
-        // else loop again to keep advancing past the hidden candle
+        shown ||= newVisible.slice(visibleCandles.length).some(c => showExtendedHours || isNyseRegularHours(c.time));
+        const unfinished = newCount >= dayCandles.length
+          && candleContinues(get().candles, dayCandles[newCount - 1].time, stepSec, dayStartHour);
+        if (shown && !unfinished) return;
       }
     } finally {
       revealing = false;
@@ -880,8 +690,6 @@ export const useStore = create<AppStore>((set, get) => ({
         backtest: { ...backtest, revealedCount: dayCandles.length, isAutoPlaying: false },
         visibleCandles: [...dayCandles],
       });
-
-      if (get().reference) get().syncReferenceVisible();
 
       // Process all newly revealed candles for pending/active trade
       for (let i = visibleCandles.length; i < dayCandles.length; i++) {
@@ -902,13 +710,8 @@ export const useStore = create<AppStore>((set, get) => ({
     set({ lastRevealTime: { hours, minutes } });   // remember it for "next day @ this time"
 
     // Find the target candle index: first candle at or after HH:MM in display timezone
-    const offsetSec = get().displayTimezoneOffset * 3600;
-    const targetIdx = dayCandles.findIndex(c => {
-      const d = new Date((c.time + offsetSec) * 1000);
-      const h = d.getUTCHours();
-      const m = d.getUTCMinutes();
-      return h > hours || (h === hours && m >= minutes);
-    });
+    const zone = get().displayTimezoneZone;
+    const targetIdx = dayCandles.findIndex(c => minuteOfDayIn(c.time, zone) >= hours * 60 + minutes);
 
     if (targetIdx === -1) return; // Time not found in today's data
     const newCount = Math.max(targetIdx + 1, backtest.revealedCount); // Don't go backwards
@@ -922,8 +725,6 @@ export const useStore = create<AppStore>((set, get) => ({
         backtest: { ...backtest, revealedCount: newCount, isAutoPlaying: false },
         visibleCandles: newVisible,
       });
-
-      if (get().reference) get().syncReferenceVisible();
 
       // Process new candles for pending/active trade
       for (let i = visibleCandles.length; i < newVisible.length; i++) {
@@ -1056,18 +857,16 @@ export const useStore = create<AppStore>((set, get) => ({
     // Exception: market orders fill immediately
     const isPending = orderType !== 'market';
 
-    // Everything stored is UTC: the trade, the user's boxes and the auto zones.
+    // Everything stored is UTC: the trade and the user's boxes.
     const entryTs = placement.entryTime || (lastCandle ? lastCandle.time : Date.now() / 1000);
 
     // Auto-detect entry zone tags from boxes containing the entry point
     const entryZoneTags = detectZoneTags(placement.entryPrice, entryTs, get().boxes);
-    // Auto-detect CFD reference-context tags (gap / swept-liquidity) at the entry point
-    const entryReferenceTags = detectReferenceTags(placement.entryPrice, entryTs, get().autoZones);
 
     // Merge auto-captured fields into metadata
     const enrichedMetadata: TradeMetadata = metadata
-      ? { ...metadata, entryZoneTags: [...new Set([...metadata.entryZoneTags, ...entryZoneTags])], referenceTags: [...new Set([...(metadata.referenceTags ?? []), ...entryReferenceTags])] }
-      : { patternTags: [], entryZoneTags, exitZoneTags: [], interactionTags: [], referenceTags: entryReferenceTags };
+      ? { ...metadata, entryZoneTags: [...new Set([...metadata.entryZoneTags, ...entryZoneTags])] }
+      : { patternTags: [], entryZoneTags, exitZoneTags: [], interactionTags: [] };
 
     const trade: Trade = {
       uid: newTradeUid(),
@@ -1088,7 +887,6 @@ export const useStore = create<AppStore>((set, get) => ({
       playbookId,
       playbookName: playbook?.name,
       metadata: enrichedMetadata,
-      usedReferenceContext: entryReferenceTags.length > 0,
       backtestDate: backtest.currentDate,
       createdAt: new Date(),
       maxFavorableExcursion: 0,
@@ -1278,12 +1076,12 @@ export const useStore = create<AppStore>((set, get) => ({
   captureScreenshotsForTrade: async (trade) => {
     if (!get().autoScreenshotOnClose) return;
     if (!trade.id || trade.status !== 'closed') return;
-    const { candles, displayTimezoneOffset, emas } = get();
+    const { candles, displayTimezoneZone, emas } = get();
     if (candles.length === 0) return;
     try {
       // Overlay the EMAs the chart is showing, so the capture matches what was traded off.
       const shown = emas.filter(e => e.visible).map(e => ({ period: e.period, color: e.color }));
-      const { chart1m, chart3m, chart15m } = await renderTradeScreenshots(candles, trade, displayTimezoneOffset * 3600, { emas: shown });
+      const { chart1m, chart3m, chart15m } = await renderTradeScreenshots(candles, trade, displayTimezoneZone, { emas: shown });
       if (!chart1m && !chart3m && !chart15m) return;
       await saveTradeScreenshots({
         tradeId: trade.id,
@@ -1796,23 +1594,6 @@ export const useStore = create<AppStore>((set, get) => ({
     dbSaveSetting('autoScreenshotOnClose', on);
   },
 
-  sessionFilterEnabled: false,
-  toggleSessionFilter: () => set({ sessionFilterEnabled: !get().sessionFilterEnabled }),
-
-  showOpeningGap: true,
-  toggleOpeningGap: () => {
-    set({ showOpeningGap: !get().showOpeningGap });
-    const { backtest } = get();
-    if (backtest.isActive && backtest.currentDate) get().syncAutoDrawings(backtest.currentDate);
-  },
-
-  showWeeklyLevels: true,
-  toggleWeeklyLevels: () => {
-    set({ showWeeklyLevels: !get().showWeeklyLevels });
-    const { backtest } = get();
-    if (backtest.isActive && backtest.currentDate) get().syncAutoDrawings(backtest.currentDate);
-  },
-
   showExtendedHours: true,
   toggleExtendedHours: () => set({ showExtendedHours: !get().showExtendedHours }),
 
@@ -1857,7 +1638,7 @@ export const useStore = create<AppStore>((set, get) => ({
     const manualTags = box.zoneTags?.length ? box.zoneTags : [...get().activeZoneTags];
 
     // Auto-detect time-based (session + AM/PM) tags from the start edge (UTC, as are the sessions).
-    const timeTags = detectTimeBasedZoneTags(Math.min(box.startTime, box.endTime), get().displayTimezoneOffset);
+    const timeTags = detectTimeBasedZoneTags(Math.min(box.startTime, box.endTime), get().displayTimezoneZone);
 
     // Keep ALL tags (manual + session) for filtering, but build the label from NON-session tags
     // only — the session/AM-PM tags stay off the box so it isn't auto-labelled.
@@ -1949,8 +1730,12 @@ export const useStore = create<AppStore>((set, get) => ({
       // session. Box labels are always auto-generated, so this is safe. Manual tags preserved.
       // Records from before drawings were stored in UTC hold chart-timezone times; convert them once.
       const legacy = drawings.timeBase !== 'utc';
-      const toUtcSec = legacy ? -get().displayTimezoneOffset * 3600 : 0;
-      const toUtc = <T extends { startTime: number; endTime: number }>(items: T[] = []) => items.map(i => shiftSpan(i, toUtcSec));
+      // Their zone was not saved with them, so use the one chosen in this browser, or the old default.
+      const legacyZone = legacy
+        ? (await dbLoadSetting<{ ianaZone?: string }>('displayTimezone'))?.ianaZone ?? 'Asia/Tokyo'
+        : null;
+      const toUtc = <T extends { startTime: number; endTime: number }>(items: T[] = []) =>
+        legacyZone ? items.map(i => convertSpan(i, t => fromZoneTime(t, legacyZone))) : items;
       const tagDefs = get().tagDefinitions;
       // Only resave if migration actually changes something. This used to run unconditionally,
       // which meant EVERY load (including the one every ticker switch triggers via selectTicker)
@@ -1961,8 +1746,9 @@ export const useStore = create<AppStore>((set, get) => ({
       const count = [drawings.boxes, drawings.lines, drawings.rays, drawings.fibs].reduce((n, a) => n + (a?.length ?? 0), 0);
       let changed = legacy && count > 0;
       const boxes = toUtc(drawings.boxes).map(b => {
+        if (!legacy) return b;   // saved tags stay as they are, whichever zone is on screen now
         const manual = (b.zoneTags || []).filter(id => !TIME_BASED_TAG_IDS.includes(id));
-        const timeTags = detectTimeBasedZoneTags(Math.min(b.startTime, b.endTime), get().displayTimezoneOffset);
+        const timeTags = detectTimeBasedZoneTags(Math.min(b.startTime, b.endTime), get().displayTimezoneZone);
         const zoneTags = [...new Set([...manual, ...timeTags])];
         const labelNames = manual.map(id => tagDefs.find(d => d.id === id)?.name || id);
         const label = labelNames.length > 0 ? labelNames.join(', ') : undefined;
@@ -1984,45 +1770,25 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   // ---- Timezone ----
-  displayTimezoneOffset: 9, // Default to JST (Asia/Tokyo observes no DST, so +9 is always correct)
-  displayTimezoneName: 'JST',
-  displayTimezoneZone: 'Asia/Tokyo',
+  displayTimezoneName: DEFAULT_TIMEZONE.name,
+  displayTimezoneZone: DEFAULT_TIMEZONE.ianaZone,
 
   setDisplayTimezone: (name, ianaZone) => {
-    // Resolve the REAL UTC offset for this zone at the date currently being viewed (falls back
-    // to "now" when no backtest day is active) — DST-aware via Intl, not a hardcoded hour number.
-    const { backtest: btForRef } = get();
-    const referenceEpochSec = btForRef.isActive && btForRef.currentDate
-      ? noonUtcSecondsForDateString(btForRef.currentDate)
-      : Math.floor(Date.now() / 1000);
-    const offsetHours = getUtcOffsetHours(referenceEpochSec, ianaZone);
-
-    set({
-      displayTimezoneName: name,
-      displayTimezoneZone: ianaZone,
-      displayTimezoneOffset: offsetHours,
-    });
+    set({ displayTimezoneName: name, displayTimezoneZone: ianaZone });
 
     // Keep the full date index when present (don't shrink to loaded years); otherwise
     // rebuild trading dates from whatever candles are loaded.
     const { candles, allTradingDates } = get();
     if (allTradingDates.length > 0 || candles.length > 0) {
-      // NOTE: this rebuilds the whole multi-year date index with ONE resolved offset, so for a
-      // DST zone a handful of candles right at day-boundary near the two annual transition dates
-      // can bucket into the adjacent calendar day in the picker. The candles actually rendered
-      // for whichever day IS active are always correct (goToDate re-resolves per-date below).
-      const dates = allTradingDates.length > 0
-        ? allTradingDates
-        : extractTradingDatesWithOffset(candles, offsetHours);
+      const dates = allTradingDates.length > 0 ? allTradingDates : extractTradingDates(candles, ianaZone);
       set({ backtest: { ...get().backtest, availableDates: dates } });
-      // Day boundaries shifted — re-sync the active day's windows (primary + reference)
+      // Day boundaries shifted — re-sync the active day's window
       const { backtest } = get();
       if (backtest.isActive && dates.includes(backtest.currentDate)) {
         get().goToDate(backtest.currentDate);
       }
     }
-    // Persist preference — the zone id, not a raw hour offset, since DST means the effective
-    // offset depends on the date being viewed.
+    // Persist preference — the zone id, not an hour offset, which would depend on the date.
     dbSaveSetting('displayTimezone', { name, ianaZone });
   },
 
@@ -2080,7 +1846,7 @@ function mergeLoadedYears(
   // Prefer the full date index (whole calendar stays navigable); fall back to candle-derived
   // dates only for manually-imported symbols with no dates.json.
   const full = get().allTradingDates;
-  const dates = full.length ? full : extractTradingDatesWithOffset(all, get().displayTimezoneOffset);
+  const dates = full.length ? full : extractTradingDates(all, get().displayTimezoneZone);
   const bt = get().backtest;
   const idx = bt.currentDate ? dates.indexOf(bt.currentDate) : bt.currentDateIndex;
   set({
@@ -2111,18 +1877,13 @@ function getPreviousDaysCandles(
   availableDates: string[],
   currentDateIndex: number,
   numDays: number,
-  offsetHours: number = 0
+  ianaZone: string,
 ): Candle[] {
   if (currentDateIndex <= 0 || numDays <= 0) return [];
 
   // Context = exactly the last `numDays` trading days before the current date (binary-sliced).
-  const offsetSec = offsetHours * 3600;
   const startIdx = Math.max(0, currentDateIndex - numDays);
-  const [sy, sm, sd] = availableDates[startIdx].split('-').map(Number);
-  const [y, m, d] = availableDates[currentDateIndex].split('-').map(Number);
-  const ctxStartUTC = Date.UTC(sy, sm - 1, sd) / 1000 - offsetSec;
-  const dayStartUTC = Date.UTC(y, m - 1, d) / 1000 - offsetSec;
-  const lo = lowerBoundByTime(allCandles, ctxStartUTC);
-  const hi = lowerBoundByTime(allCandles, dayStartUTC);
+  const lo = lowerBoundByTime(allCandles, zoneDayStart(availableDates[startIdx], ianaZone));
+  const hi = lowerBoundByTime(allCandles, zoneDayStart(availableDates[currentDateIndex], ianaZone));
   return allCandles.slice(lo, hi);
 }

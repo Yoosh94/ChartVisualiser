@@ -1,7 +1,9 @@
 import * as LightweightCharts from 'lightweight-charts';
 import type { Time, SeriesMarker } from 'lightweight-charts';
 import type { Candle, Trade, Timeframe } from '../types';
-import { aggregateCandles, TIMEFRAME_SECONDS } from './aggregation';
+import { aggregateCandles, candleSpan, TIMEFRAME_SECONDS } from './aggregation';
+import { chartAxis } from './chartAxis';
+import { dayStartHourFor } from './tradingDay';
 import { lowerBoundByTime } from './reveal';
 import { calculateEMA } from './tradeCalculations';
 import { priceFormatFor } from './pips';
@@ -52,7 +54,7 @@ async function renderChart(
   timeframe: Timeframe,
   from: number,
   to: number,
-  offsetSec: number,
+  ianaZone: string,
   width: number,
   height: number,
   opts: ScreenshotOptions = {},
@@ -66,11 +68,14 @@ async function renderChart(
   const tfMinutes = Math.round(TIMEFRAME_SECONDS[timeframe] / 60);
   const maxPeriod = Math.max(0, ...(opts.emas ?? []).map(e => e.period));
   const warmLo = Math.max(0, lo - maxPeriod * 6 * tfMinutes);
-  const aggAll = aggregateCandles(allCandles.slice(warmLo, hi), timeframe);
-  const firstBucket = allCandles[lo].time - (allCandles[lo].time % TIMEFRAME_SECONDS[timeframe]);
+  const dayStartHour = dayStartHourFor(trade.symbol);
+  const candleStart = (t: number) => candleSpan(t, TIMEFRAME_SECONDS[timeframe], dayStartHour).start;
+  const aggAll = aggregateCandles(allCandles.slice(warmLo, hi), timeframe, dayStartHour);
+  const firstBucket = candleStart(allCandles[lo].time);
   const agg = aggAll.slice(lowerBoundByTime(aggAll, firstBucket));
   if (agg.length < 2) return null;
-  const shift = (t: number) => (t + offsetSec) as unknown as Time;
+  const axis = chartAxis(ianaZone, timeframe, dayStartHour);
+  const shift = (t: number) => axis.toAxis(t) as unknown as Time;
 
   // Widen the image for long spans so the whole trade fits without collapsing into an unreadable
   // smear (capped to keep the PNG manageable). A very low minBarSpacing then lets the chart pack
@@ -129,9 +134,10 @@ async function renderChart(
     line(trade.stopLoss, CHART_COLORS.sl, 'SL');
     line(trade.takeProfit, CHART_COLORS.tp, 'TP');
 
-    // Entry + exit markers.
+    // Entry + exit markers, on the candle that holds each time (the library would otherwise move a
+    // time inside a candle on to the next one).
     const markers: SeriesMarker<Time>[] = [{
-      time: shift(trade.entryTime),
+      time: shift(candleStart(trade.entryTime)),
       position: trade.direction === 'long' ? 'belowBar' : 'aboveBar',
       color: CHART_COLORS.entry,
       shape: trade.direction === 'long' ? 'arrowUp' : 'arrowDown',
@@ -140,7 +146,7 @@ async function renderChart(
     if (trade.exitTime != null) {
       const win = (trade.pnl ?? 0) >= 0;
       markers.push({
-        time: shift(trade.exitTime),
+        time: shift(candleStart(trade.exitTime)),
         position: trade.direction === 'long' ? 'aboveBar' : 'belowBar',
         color: win ? CHART_COLORS.up : CHART_COLORS.down,
         shape: win ? 'arrowDown' : 'arrowUp',
@@ -196,13 +202,13 @@ const THREE_MIN_BARS_AFTER = 80;
 export async function captureTradeScreenshots(
   allCandles: Candle[],
   trade: Trade,
-  offsetSec: number,
+  ianaZone: string,
   opts: ScreenshotOptions = {},
 ): Promise<TradeScreenshotResult> {
   const entry = trade.entryTime;
   const exit = trade.exitTime ?? (trade.duration ? entry + trade.duration : entry);
 
-  const chart15m = await renderChart(allCandles, trade, '15m', entry - 3 * DAY, exit + 1 * DAY, offsetSec, 1100, 560, opts);
+  const chart15m = await renderChart(allCandles, trade, '15m', entry - 3 * DAY, exit + 1 * DAY, ianaZone, 1100, 560, opts);
 
   // Bar-count windows: N real 1m candles before the entry bar / after the exit bar.
   const entryIdx = lowerBoundByTime(allCandles, entry);
@@ -214,10 +220,10 @@ export async function captureTradeScreenshots(
   };
 
   const [from3m, to3m] = barWindow(THREE_MIN_BARS_BEFORE * 3, THREE_MIN_BARS_AFTER * 3, 8 * HOUR, 4 * HOUR);
-  const chart3m = await renderChart(allCandles, trade, '3m', from3m, to3m, offsetSec, 1100, 560, opts);
+  const chart3m = await renderChart(allCandles, trade, '3m', from3m, to3m, ianaZone, 1100, 560, opts);
 
   const [from1m, to1m] = barWindow(ONE_MIN_BARS_BEFORE, ONE_MIN_BARS_AFTER, 4 * HOUR, 4 * HOUR);
-  const chart1m = await renderChart(allCandles, trade, '1m', from1m, to1m, offsetSec, 1100, 560, opts);
+  const chart1m = await renderChart(allCandles, trade, '1m', from1m, to1m, ianaZone, 1100, 560, opts);
 
   return { chart1m, chart3m, chart15m };
 }

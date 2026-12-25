@@ -3,6 +3,8 @@ import type { CSSProperties } from 'react';
 import { useStore } from '../../store/useStore';
 import type { Timeframe, ChartTool } from '../../types';
 import { TIMEFRAMES } from '../../utils/aggregation';
+import { formatInZone } from '../../utils/timezone';
+import { RETIRED_TAG_IDS } from '../../utils/tradeCalculations';
 
 // ============================================================
 // Theme constants
@@ -146,6 +148,7 @@ function DrawingToolbar() {
   const fibs = useStore((s) => s.fibs);
   const clearAllDrawings = useStore((s) => s.clearAllDrawings);
   const zoneTags = useStore((s) => s.zoneTags);
+  const offeredZoneTags = zoneTags.filter((t) => !RETIRED_TAG_IDS.includes(t.id));
   const activeZoneTags = useStore((s) => s.activeZoneTags);
   const toggleActiveZoneTag = useStore((s) => s.toggleActiveZoneTag);
   const addTagDefinition = useStore((s) => s.addTagDefinition);
@@ -154,17 +157,11 @@ function DrawingToolbar() {
   const removeLine = useStore((s) => s.removeLine);
   const removeRay = useStore((s) => s.removeRay);
   const removeFib = useStore((s) => s.removeFib);
-  const displayTimezoneOffset = useStore((s) => s.displayTimezoneOffset);
+  const displayTimezoneZone = useStore((s) => s.displayTimezoneZone);
   const emas = useStore((s) => s.emas);
   const addEMA = useStore((s) => s.addEMA);
   const removeEMA = useStore((s) => s.removeEMA);
   const updateEMA = useStore((s) => s.updateEMA);
-  const sessionFilterEnabled = useStore((s) => s.sessionFilterEnabled);
-  const toggleSessionFilter = useStore((s) => s.toggleSessionFilter);
-  const showOpeningGap = useStore((s) => s.showOpeningGap);
-  const toggleOpeningGap = useStore((s) => s.toggleOpeningGap);
-  const showWeeklyLevels = useStore((s) => s.showWeeklyLevels);
-  const toggleWeeklyLevels = useStore((s) => s.toggleWeeklyLevels);
   const showExtendedHours = useStore((s) => s.showExtendedHours);
   const toggleExtendedHours = useStore((s) => s.toggleExtendedHours);
 
@@ -336,7 +333,7 @@ function DrawingToolbar() {
           {/* Zone Tags Selector */}
           <span style={{ color: colors.muted }}>Zone:</span>
           <div style={{ display: 'flex', gap: 2, flexWrap: 'nowrap', overflow: 'hidden', maxWidth: 300 }}>
-            {zoneTags.slice(0, 8).map((tag) => {
+            {offeredZoneTags.slice(0, 8).map((tag) => {
               const isActive = activeZoneTags.includes(tag.id);
               return (
                 <button
@@ -643,48 +640,6 @@ function DrawingToolbar() {
       {/* ---- Separator ---- */}
       <span style={separatorStyle} />
 
-      {/* ---- Session Hours Filter ---- */}
-      <button
-        onClick={toggleSessionFilter}
-        style={{
-          ...smallBtn,
-          color: sessionFilterEnabled ? '#fbbf24' : colors.muted,
-          borderColor: sessionFilterEnabled ? '#fbbf24' : colors.border,
-          fontWeight: sessionFilterEnabled ? 600 : 400,
-        }}
-        title="Show only TSE hours (09:00-15:00 JST)"
-      >
-        {sessionFilterEnabled ? 'Session: ON' : 'Session: OFF'}
-      </button>
-
-      {/* ---- Opening Gap auto-drawing ---- */}
-      <button
-        onClick={toggleOpeningGap}
-        style={{
-          ...smallBtn,
-          color: showOpeningGap ? '#fbbf24' : colors.muted,
-          borderColor: showOpeningGap ? '#fbbf24' : colors.border,
-          fontWeight: showOpeningGap ? 600 : 400,
-        }}
-        title="Auto-mark the daily opening gap (JP225 maintenance-break assumptions — not meaningful for near-24h instruments like gold)"
-      >
-        {showOpeningGap ? 'Gap: ON' : 'Gap: OFF'}
-      </button>
-
-      {/* ---- Weekly OHLC levels auto-drawing ---- */}
-      <button
-        onClick={toggleWeeklyLevels}
-        style={{
-          ...smallBtn,
-          color: showWeeklyLevels ? '#fbbf24' : colors.muted,
-          borderColor: showWeeklyLevels ? '#fbbf24' : colors.border,
-          fontWeight: showWeeklyLevels ? 600 : 400,
-        }}
-        title="Show the last 4 completed weeks' open / high / low / close as labelled lines"
-      >
-        {showWeeklyLevels ? 'Weekly: ON' : 'Weekly: OFF'}
-      </button>
-
       {/* ---- Extended Hours (pre/post-market) filter, for US equities ---- */}
       <button
         onClick={toggleExtendedHours}
@@ -720,7 +675,7 @@ function DrawingToolbar() {
             Zone Tags (applied to new boxes)
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginBottom: 8 }}>
-            {zoneTags.map((tag) => {
+            {offeredZoneTags.map((tag) => {
               const isActive = activeZoneTags.includes(tag.id);
               return (
                 <button
@@ -783,8 +738,7 @@ function DrawingToolbar() {
 
       {/* ===== Drawings Manager Panel ===== */}
       {showBoxManager && totalDrawings > 0 && (() => {
-        const fmtDay = (t: number) => new Date((t + displayTimezoneOffset * 3600) * 1000)
-          .toISOString().slice(0, 10);
+        const fmtTime = (t: number) => formatInZone(t, displayTimezoneZone, true);
         const delBtn = { ...smallBtn, padding: '1px 6px', fontSize: 11, background: 'transparent',
           border: `1px solid ${colors.red}`, color: colors.red, cursor: 'pointer' } as const;
         const sectionHdr = { fontSize: 10, fontWeight: 700, color: colors.muted, textTransform: 'uppercase' as const,
@@ -821,7 +775,7 @@ function DrawingToolbar() {
           {fibs.map((f, i) => (
             <div key={f.id} style={row}>
               <span style={{ color: colors.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Fib {i + 1} · {fmtDay(f.startTime)} · {Math.min(f.startPrice, f.endPrice).toFixed(0)}–{Math.max(f.startPrice, f.endPrice).toFixed(0)}
+                Fib {i + 1} · {fmtTime(f.startTime)} · {Math.min(f.startPrice, f.endPrice).toFixed(0)}–{Math.max(f.startPrice, f.endPrice).toFixed(0)}
               </span>
               <button onClick={() => removeFib(f.id)} style={delBtn} title="Delete this fib">✕</button>
             </div>
@@ -832,7 +786,7 @@ function DrawingToolbar() {
           {lines.map((l, i) => (
             <div key={l.id} style={row}>
               <span style={{ color: colors.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Line {i + 1} · {fmtDay(l.startTime)} · {l.startPrice.toFixed(0)}→{l.endPrice.toFixed(0)}
+                Line {i + 1} · {fmtTime(l.startTime)} · {l.startPrice.toFixed(0)}→{l.endPrice.toFixed(0)}
               </span>
               <button onClick={() => removeLine(l.id)} style={delBtn} title="Delete this line">✕</button>
             </div>
@@ -843,7 +797,7 @@ function DrawingToolbar() {
           {rays.map((r, i) => (
             <div key={r.id} style={row}>
               <span style={{ color: colors.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Ray {i + 1} · {fmtDay(r.startTime)} · {r.startPrice.toFixed(0)}
+                Ray {i + 1} · {fmtTime(r.startTime)} · {r.startPrice.toFixed(0)}
               </span>
               <button onClick={() => removeRay(r.id)} style={delBtn} title="Delete this ray">✕</button>
             </div>
@@ -859,7 +813,7 @@ function DrawingToolbar() {
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3, gap: 6 }}>
                 <span style={{ color: colors.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {box.label || `Zone ${box.id.slice(-4)}`}
+                  {box.label || `Zone ${box.id.slice(-4)}`} · {fmtTime(box.startTime)}
                 </span>
                 <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                   <button
@@ -893,7 +847,7 @@ function DrawingToolbar() {
               </div>
               {editingBoxId === box.id && (
                 <div style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-                  {zoneTags.map((tag) => {
+                  {offeredZoneTags.map((tag) => {
                     const isOn = (box.zoneTags || []).includes(tag.id);
                     return (
                       <button

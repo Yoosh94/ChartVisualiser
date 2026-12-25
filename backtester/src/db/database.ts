@@ -398,10 +398,6 @@ const defaultTagDefinitions: TagDefinition[] = [
   { id: 'london-session', name: 'London', type: 'zone', color: '#818cf8' },
   { id: 'us-session', name: 'US', type: 'zone', color: '#fb923c' },
 
-  // Reference-context tags (auto-applied from the continuous CFD: gaps / swept liquidity)
-  { id: 'gap-context', name: 'Gap Context', type: 'zone', color: '#a78bfa' },
-  { id: 'swept-liquidity', name: 'Swept Liquidity', type: 'zone', color: '#f472b6' },
-
   // Pattern tags
   { id: '3-sisters', name: '3 Sisters', type: 'pattern', color: '#4a9eff' },
   { id: 'bos', name: 'Break of Structure', type: 'pattern', color: '#4a9eff' },

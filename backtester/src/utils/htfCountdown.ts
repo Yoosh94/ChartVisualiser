@@ -5,7 +5,8 @@
 // much of that bar is left — you have to do the arithmetic off the axis. This computes it.
 
 import type { Timeframe } from '../types';
-import { TIMEFRAME_SECONDS, bucketStart } from './aggregation';
+import { TIMEFRAME_SECONDS, candleSpan } from './aggregation';
+import { toZoneTime } from './timezone';
 
 export interface HtfProgress {
   /** 1-minute bars revealed into the current higher-timeframe bar, including the newest one. */
@@ -30,14 +31,18 @@ export interface HtfProgress {
  * Returns null when there is nothing to count: no candle revealed yet, or a timeframe that is
  * already 1m (or unknown), where the bar closes on every reveal.
  */
-export function htfProgress(lastCandleTime: number | null | undefined, timeframe: Timeframe): HtfProgress | null {
+export function htfProgress(
+  lastCandleTime: number | null | undefined,
+  timeframe: Timeframe,
+  dayStartHour: number,
+): HtfProgress | null {
   if (typeof lastCandleTime !== 'number' || !isFinite(lastCandleTime)) return null;
 
   const interval = TIMEFRAME_SECONDS[timeframe];
   if (!interval || interval <= 60) return null;
 
-  const openTime = bucketStart(lastCandleTime, interval);
-  const total = Math.round(interval / 60);
+  const { start: openTime, end: closeTime } = candleSpan(lastCandleTime, interval, dayStartHour);
+  const total = Math.round((closeTime - openTime) / 60);
   // +1 because the newest bar counts as revealed, not as still to come.
   const elapsed = Math.floor((lastCandleTime - openTime) / 60) + 1;
 
@@ -46,7 +51,7 @@ export function htfProgress(lastCandleTime: number | null | undefined, timeframe
     total,
     remaining: Math.max(total - elapsed, 0),
     openTime,
-    closeTime: openTime + interval,
+    closeTime,
   };
 }
 
@@ -66,10 +71,10 @@ export function formatRemaining(progress: HtfProgress): string {
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-/** Wall-clock "HH:MM" of the close, in the display timezone (offset in seconds). A bar longer than
+/** Wall-clock "HH:MM" of the close, in the display timezone. A bar longer than
  *  a day closes on another day, so it gets the weekday too ("Sun 21:00"). */
-export function formatCloseClock(progress: HtfProgress, offsetSec: number): string {
-  const local = new Date((progress.closeTime + offsetSec) * 1000);
+export function formatCloseClock(progress: HtfProgress, ianaZone: string): string {
+  const local = new Date(toZoneTime(progress.closeTime, ianaZone) * 1000);
   const hh = String(local.getUTCHours()).padStart(2, '0');
   const mm = String(local.getUTCMinutes()).padStart(2, '0');
   const clock = `${hh}:${mm}`;

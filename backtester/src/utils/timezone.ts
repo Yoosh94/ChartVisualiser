@@ -1,14 +1,12 @@
 /**
- * Display-timezone presets and DST-aware offset resolution.
+ * The only place that converts between UTC and a time zone.
  *
- * Candle data is always stored/loaded as true UTC (see dataLoader.ts / csvParser.ts). The chart
- * shifts a derived copy of the candles by `displayTimezoneOffset` hours for rendering. That
- * offset used to be a hardcoded number per zone (e.g. EST always -5), which is wrong for half
- * the year in any zone that observes daylight saving. Real IANA zones don't have a single fixed
- * offset — it depends on the date — so it's resolved per-instant via Intl instead.
+ * Everything is stored as true UTC seconds. A zone's offset depends on the date (daylight saving),
+ * so each instant converts with the offset in force at that instant — never one offset for a whole
+ * chart or day.
  */
 
-/** Display-timezone presets. `ianaZone` drives DST-correct offset resolution via getUtcOffsetHours. */
+/** Selectable chart time zones. */
 export const TIMEZONE_OPTIONS = [
   { name: 'JST', label: 'Tokyo (JST)', ianaZone: 'Asia/Tokyo' },
   { name: 'AEST', label: 'Sydney (AEST/AEDT)', ianaZone: 'Australia/Sydney' },
@@ -25,48 +23,87 @@ export const TIMEZONE_OPTIONS = [
 
 export type TimezoneOption = (typeof TIMEZONE_OPTIONS)[number];
 
-/** Tokyo Stock Exchange session hours are always quoted in JST. Asia/Tokyo has observed no DST
- *  since 1951, so this is safe to treat as a fixed offset (unlike the user-selectable zones). */
-export const TSE_JST_OFFSET_HOURS = 9;
+/** Used until the user picks a zone. */
+export const DEFAULT_TIMEZONE: TimezoneOption = TIMEZONE_OPTIONS[1];
 
-const offsetCache = new Map<string, number>();
+const HOUR = 3600;
+const DAY = 86400;
 
-/**
- * The real UTC offset (hours, e.g. -4 for EDT in July) an IANA zone observes at a given instant.
- * DST-aware: the same zone can return different values for a winter vs. summer timestamp.
- * Cached per UTC calendar day since a zone's offset only ever changes on transition days.
- */
-export function getUtcOffsetHours(epochSec: number, ianaZone: string): number {
-  if (ianaZone === 'UTC') return 0;
+const formatters = new Map<string, Intl.DateTimeFormat>();
 
-  const dayBucket = Math.floor(epochSec / 86400);
-  const cacheKey = `${ianaZone}|${dayBucket}`;
-  const cached = offsetCache.get(cacheKey);
-  if (cached !== undefined) return cached;
-
-  const instant = new Date(epochSec * 1000);
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: ianaZone,
-    hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).formatToParts(instant);
-
+function readOffsetSec(epochSec: number, ianaZone: string): number {
+  let formatter = formatters.get(ianaZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: ianaZone,
+      hourCycle: 'h23',   // midnight must print as 00, never 24
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    formatters.set(ianaZone, formatter);
+  }
+  const parts = formatter.formatToParts(new Date(epochSec * 1000));
   const field = (type: string) => Number(parts.find(p => p.type === type)?.value ?? 0);
-  // Re-interpret the zone's local wall-clock digits as if they were UTC; the gap between that
-  // and the true UTC instant is exactly the zone's current offset.
-  const asIfUTC = Date.UTC(field('year'), field('month') - 1, field('day'), field('hour'), field('minute'), field('second'));
-  const offsetHours = Math.round(((asIfUTC - instant.getTime()) / 3600000) * 100) / 100;
-
-  offsetCache.set(cacheKey, offsetHours);
-  return offsetHours;
+  // The zone's wall-clock digits read as if they were UTC, minus the true instant, is the offset.
+  const asIfUtc = Date.UTC(field('year'), field('month') - 1, field('day'), field('hour'), field('minute'), field('second'));
+  return Math.round(asIfUtc / 1000 - Math.floor(epochSec));
 }
 
-/** Noon UTC for a 'YYYY-MM-DD' calendar date — a stable reference instant for DST resolution
- *  (transitions happen in the early-morning local hours, so noon is never itself ambiguous). */
-export function noonUtcSecondsForDateString(dateStr: string): number {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  return Date.UTC(y, m - 1, d, 12, 0, 0) / 1000;
+/** Per zone: UTC day → its offset, or the 24 hourly offsets on a day the clocks change. */
+const offsetCache = new Map<string, Map<number, number | number[]>>();
+
+function offsetSecAt(epochSec: number, ianaZone: string): number {
+  if (ianaZone === 'UTC') return 0;
+  let days = offsetCache.get(ianaZone);
+  if (!days) offsetCache.set(ianaZone, days = new Map());
+
+  const day = Math.floor(epochSec / DAY);
+  let entry = days.get(day);
+  if (entry === undefined) {
+    const first = readOffsetSec(day * DAY, ianaZone);
+    entry = first === readOffsetSec((day + 1) * DAY - 1, ianaZone)
+      ? first
+      // Every zone offered changes its clocks on a whole UTC hour.
+      : Array.from({ length: 24 }, (_, h) => readOffsetSec(day * DAY + h * HOUR, ianaZone));
+    days.set(day, entry);
+  }
+  return typeof entry === 'number' ? entry : entry[Math.floor((epochSec - day * DAY) / HOUR)];
+}
+
+/** The UTC offset in hours a zone observes at an instant (-4 for New York in July). */
+export function getUtcOffsetHours(epochSec: number, ianaZone: string): number {
+  return offsetSecAt(epochSec, ianaZone) / HOUR;
+}
+
+/** An instant as the zone's wall clock, held as if that clock were UTC. For display only: the chart
+ *  library draws every time as UTC, so this is what goes on its axis. */
+export function toZoneTime(epochSec: number, ianaZone: string): number {
+  return epochSec + offsetSecAt(epochSec, ianaZone);
+}
+
+/** The instant a zone's wall clock shows `zoneTime` — the inverse of toZoneTime. */
+export function fromZoneTime(zoneTime: number, ianaZone: string): number {
+  const guess = zoneTime - offsetSecAt(zoneTime, ianaZone);
+  return zoneTime - offsetSecAt(guess, ianaZone);
+}
+
+/** The UTC instant a 'YYYY-MM-DD' day starts in a zone. */
+export function zoneDayStart(date: string, ianaZone: string): number {
+  const [y, m, d] = date.split('-').map(Number);
+  return fromZoneTime(Date.UTC(y, m - 1, d) / 1000, ianaZone);
+}
+
+/** The 'YYYY-MM-DD' day after a date. */
+export function nextDate(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + DAY * 1000).toISOString().slice(0, 10);
+}
+
+/** "UTC+11", "UTC-4", "UTC+5:30" — the zone's offset at an instant. */
+export function formatUtcOffset(epochSec: number, ianaZone: string): string {
+  const minutes = offsetSecAt(epochSec, ianaZone) / 60;
+  const abs = Math.abs(minutes);
+  const mm = abs % 60;
+  return `UTC${minutes < 0 ? '-' : '+'}${Math.floor(abs / 60)}${mm ? `:${String(mm).padStart(2, '0')}` : ''}`;
 }
 
 const NYSE_OPEN_MIN = 9 * 60 + 30;  // 09:30 America/New_York
@@ -76,18 +113,9 @@ const NYSE_CLOSE_MIN = 16 * 60;     // 16:00 America/New_York
  *  DST-aware. Shared by the chart's extended-hours filter and the reveal-cursor skip-ahead, so
  *  the two can never disagree about what's "visible". */
 export function isNyseRegularHours(epochSec: number): boolean {
-  const etOffsetSec = getUtcOffsetHours(epochSec, 'America/New_York') * 3600;
-  const d = new Date((epochSec + etOffsetSec) * 1000);
+  const d = new Date(toZoneTime(epochSec, 'America/New_York') * 1000);
   const minutesOfDay = d.getUTCHours() * 60 + d.getUTCMinutes();
   return minutesOfDay >= NYSE_OPEN_MIN && minutesOfDay < NYSE_CLOSE_MIN;
-}
-
-/** Is this raw-UTC instant within the TSE session (09:00-15:00 JST)? Shared by the chart's
- *  session filter and the reveal-cursor skip-ahead. */
-export function isTseSessionHours(epochSec: number): boolean {
-  const jstSec = epochSec + TSE_JST_OFFSET_HOURS * 3600;
-  const h = new Date(jstSec * 1000).getUTCHours();
-  return h >= 9 && h < 15;
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -95,18 +123,17 @@ const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** A stored UTC instant as wall-clock text in a zone: "18:51 (Tue)", or "2026-05-26 18:51 (Tue)"
  *  with the date. Times are only ever stored as UTC; this is the display step. */
 export function formatInZone(epochSec: number, ianaZone: string, withDate = false): string {
-  const d = new Date((epochSec + getUtcOffsetHours(epochSec, ianaZone) * 3600) * 1000);
+  const d = new Date(toZoneTime(epochSec, ianaZone) * 1000);
   const iso = d.toISOString();
   return `${withDate ? `${iso.slice(0, 10)} ` : ''}${iso.slice(11, 16)} (${DAY_NAMES[d.getUTCDay()]})`;
 }
 
-/** Move a drawing (or a partial update to one) between stored UTC and the chart's shifted time
- *  axis: +offsetSec to draw it, -offsetSec to store it. */
-export function shiftSpan<T extends { startTime?: number; endTime?: number }>(item: T, deltaSec: number): T {
-  if (deltaSec === 0) return item;
+/** Convert the start and end of a drawing, or of a partial update to one. Each end converts on its
+ *  own, so a drawing can span a clock change. */
+export function convertSpan<T extends { startTime?: number; endTime?: number }>(item: T, convert: (time: number) => number): T {
   return {
     ...item,
-    ...(item.startTime !== undefined && { startTime: item.startTime + deltaSec }),
-    ...(item.endTime !== undefined && { endTime: item.endTime + deltaSec }),
+    ...(item.startTime !== undefined && { startTime: convert(item.startTime) }),
+    ...(item.endTime !== undefined && { endTime: convert(item.endTime) }),
   };
 }

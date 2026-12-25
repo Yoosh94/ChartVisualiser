@@ -9,7 +9,7 @@
 // animal from an 08:15 one) and a whole-hour bucket blends the two together.
 
 import type { Trade } from '../types';
-import { getUtcOffsetHours } from './timezone';
+import { toZoneTime } from './timezone';
 import { summarizeTrades, type TradeBucket } from './tradeBuckets';
 
 /** Default slot width in minutes. */
@@ -24,7 +24,7 @@ export interface SlotBucket extends TradeBucket {
 
 /** Minutes past local midnight an instant falls on in a zone (0-1439). */
 export function minuteOfDayIn(epochSec: number, ianaZone: string): number {
-  const shifted = epochSec + getUtcOffsetHours(epochSec, ianaZone) * 3600;
+  const shifted = toZoneTime(epochSec, ianaZone);
   // Math.floor keeps this correct for negative offsets, where a naive % can go negative.
   return ((Math.floor(shifted / 60) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
 }

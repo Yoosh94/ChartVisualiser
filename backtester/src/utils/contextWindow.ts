@@ -1,5 +1,7 @@
-import type { SplitViewConfig, Timeframe } from '../types';
-import { TIMEFRAME_SECONDS } from './aggregation';
+import type { Candle, SplitViewConfig, Timeframe } from '../types';
+import { candleSpan, TIMEFRAME_SECONDS } from './aggregation';
+import { lowerBoundByTime } from './reveal';
+import { toZoneTime } from './timezone';
 
 // ~1-min bars in a CFD trading day (~22h including the daily break). Used to convert a number of
 // trading days into a bar count for a given timeframe.
@@ -27,21 +29,34 @@ export const DEFAULT_CONTEXT_DAYS: Record<Timeframe, number> = {
 };
 
 /**
- * The last `days` trading days of sorted `candles`, a day being a calendar day at the display
- * offset — the same boundaries the store slices the context window on. Returns `candles` itself
+ * The last `days` trading days of sorted `candles`, a day being a calendar day in the display
+ * zone — the same boundaries the store slices the context window on. Returns `candles` itself
  * when it holds no more than that.
  */
-export function lastTradingDays<T extends { time: number }>(candles: T[], days: number, offsetSec: number): T[] {
+export function lastTradingDays<T extends { time: number }>(candles: T[], days: number, ianaZone: string): T[] {
   let seen = 0;
   let day = NaN;
   for (let i = candles.length - 1; i >= 0; i--) {
-    const d = Math.floor((candles[i].time + offsetSec) / 86400);
+    const d = Math.floor(toZoneTime(candles[i].time, ianaZone) / 86400);
     if (d !== day) {
       if (++seen > days) return candles.slice(i + 1);
       day = d;
     }
   }
   return candles;
+}
+
+/**
+ * History starts at midnight in the display zone, which can be partway through a 4h or daily candle.
+ * Adds the earlier minutes of that first candle from `allCandles`, so it is not drawn from part of
+ * its prices.
+ */
+export function completeFirstCandle(context: Candle[], allCandles: Candle[], tf: Timeframe, dayStartHour: number): Candle[] {
+  if (context.length === 0) return context;
+  const first = context[0].time;
+  const from = lowerBoundByTime(allCandles, candleSpan(first, TIMEFRAME_SECONDS[tf], dayStartHour).start);
+  const to = lowerBoundByTime(allCandles, first);
+  return from < to ? [...allCandles.slice(from, to), ...context] : context;
 }
 
 /** Timeframes on screen in split view: left and right, plus the stacked chart in 3-pane mode. */

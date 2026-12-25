@@ -11,15 +11,17 @@ import type {
 import { useStore } from '../../store/useStore';
 import type { Candle, PlacementStep, Timeframe, ChartBox, ChartLine, ChartRay, ChartFib } from '../../types';
 import { DEFAULT_FIB_LEVELS } from '../../types';
-import { aggregateCandles } from '../../utils/aggregation';
+import { aggregateCandles, candleSpan, TIMEFRAME_SECONDS } from '../../utils/aggregation';
+import { chartAxis } from '../../utils/chartAxis';
 import { htfProgress, formatRemaining, formatCloseClock } from '../../utils/htfCountdown';
 import { measureMove, formatPips, formatPoints, formatSpan, priceFormatFor, type Measurement } from '../../utils/pips';
 import { calculateEMA } from '../../utils/tradeCalculations';
-import { barsForDays, DEFAULT_CONTEXT_DAYS, lastTradingDays } from '../../utils/contextWindow';
-import { isTseSessionHours, isNyseRegularHours, shiftSpan } from '../../utils/timezone';
-import { BoxDrawingPrimitive } from './BoxDrawingPlugin';
+import { barsForDays, completeFirstCandle, DEFAULT_CONTEXT_DAYS, lastTradingDays } from '../../utils/contextWindow';
+import { isNyseRegularHours, convertSpan } from '../../utils/timezone';
+import { dayStartHourFor } from '../../utils/tradingDay';
+import { BoxDrawingPrimitive, timeToPixel } from './BoxDrawingPlugin';
 import type { BoxData, LineData, RayData, FibData, SessionBandData } from './BoxDrawingPlugin';
-import { computeExtendedHoursBands } from '../../utils/autoDrawings';
+import { computeExtendedHoursBands } from '../../utils/extendedHours';
 
 // Subtle background shading for pre/post-market bars — a faint cool-gray wash, low enough
 // opacity to read as "background", not compete with candles/indicators drawn on top of it.
@@ -33,12 +35,6 @@ interface ChartContainerProps {
   timeframe?: Timeframe;        // Default '1m'
   chartId?: string;             // 'left' | 'right' | 'main' — used to determine which boxes to show
   showTradeOverlay?: boolean;   // Whether to show trade lines/markers (only on the primary chart)
-  /** Which dataset this chart renders: the tradable primary, or the continuous reference (CFD). */
-  dataSource?: 'primary' | 'reference';
-  /** Emits this chart's visible time range when the user pans/zooms (for dual-symbol sync). */
-  onVisibleTimeRangeChange?: (r: { from: number; to: number } | null) => void;
-  /** Applies an external visible time range (the other chart's), keeping the pair in sync. */
-  externalTimeRange?: { from: number; to: number } | null;
 }
 
 // Stable empty array — returning a fresh [] from a Zustand selector makes
@@ -652,15 +648,13 @@ function TradeLevelHandle({ y, color, label, chartRef, seriesRef, containerRef, 
 // Component
 // ---------------------------------------------------------------------------
 
-function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, dataSource = 'primary', onVisibleTimeRangeChange, externalTimeRange }: ChartContainerProps) {
+function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: ChartContainerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const markersPluginRef = useRef<LightweightCharts.ISeriesMarkersPluginApi<Time> | null>(null);
   const boxPrimitiveRef = useRef<BoxDrawingPrimitive | null>(null);
-  // True while we programmatically apply the partner chart's range (prevents echo loops).
-  const applyingExternalRangeRef = useRef(false);
 
   // Price line refs – we keep handles so we can remove/recreate them.
   const priceLinesRef = useRef<IPriceLine[]>([]);
@@ -684,6 +678,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   // Bump this counter to force overlay re-render when chart viewport changes
   const [, setOverlayTick] = useState(0);
   // Two-click drawing state for lines/rays (start point captured, waiting for end point)
+  // Both hold UTC times: the timeframe, and with it the axis, can change between the two clicks.
   const [lineDrawStart, setLineDrawStart] = useState<{ time: number; price: number } | null>(null);
   /** Result of the last completed measurement, shown until the next one or Escape. */
   const [measurement, setMeasurement] = useState<
@@ -691,21 +686,17 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   >(null);
 
   // Store selectors -----------------------------------------------------------
-  // Reference charts read the (derived) reference window; primary charts read the tradable window.
   const visibleCandles = useStore((s) =>
-    dataSource === 'reference' ? (s.reference?.visibleCandles ?? EMPTY_CANDLES) : s.visibleCandles);
+    s.visibleCandles);
   // The instrument this pane is showing — decides the pip convention for the measure tool.
   const paneSymbol = useStore((s) =>
-    dataSource === 'reference' ? (s.reference?.symbol ?? '') : s.symbol) ?? '';
+    s.symbol) ?? '';
   // ...and how many decimals its prices are shown to (forex 5 dp / JPY 3 dp, else 2).
   const priceFormat = useMemo(() => priceFormatFor(paneSymbol), [paneSymbol]);
-  const loadedPreviousDays = useStore((s) =>
-    dataSource === 'reference' ? (s.reference?.previousDaysCandles ?? EMPTY_CANDLES) : s.previousDaysCandles);
+  const loadedPreviousDays = useStore((s) => s.previousDaysCandles);
   const splitViewEnabled = useStore((s) => s.splitView.enabled);
   // How many trading days THIS pane should show (its own timeframe's configured span).
   const contextDays = useStore((s) => s.contextDaysByTimeframe[timeframe] ?? DEFAULT_CONTEXT_DAYS[timeframe]);
-  const instrumentLabel = useStore((s) =>
-    dataSource === 'reference' ? (s.reference?.name ?? s.reference?.symbol ?? 'Reference') : s.symbol);
   const placement = useStore((s) => s.placement);
   const activeTrade = useStore((s) => s.activeTrade);
   const adjustActiveTradeLevels = useStore((s) => s.adjustActiveTradeLevels);
@@ -717,7 +708,6 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   const setPlacementTakeProfit = useStore((s) => s.setPlacementTakeProfit);
 
   // Drawing store selectors
-  const autoZones = useStore((s) => s.autoZones);   // CFD gap / swept-liquidity zones (reference chart only)
   const drawingMode = useStore((s) => s.drawingMode);
   const activeDrawingTool = useStore((s) => s.activeDrawingTool);
   const setActiveDrawingTool = useStore((s) => s.setActiveDrawingTool);
@@ -731,55 +721,61 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   // --------------------------------------------------------------------------
   // Merged & aggregated candle data
   // --------------------------------------------------------------------------
-  const displayTimezoneOffset = useStore((s) => s.displayTimezoneOffset);
-  const offsetSec = displayTimezoneOffset * 3600;
+  const displayTimezoneZone = useStore((s) => s.displayTimezoneZone);
+  const dayStartHour = dayStartHourFor(paneSymbol);
+  const axis = useMemo(
+    () => chartAxis(displayTimezoneZone, timeframe, dayStartHour),
+    [displayTimezoneZone, timeframe, dayStartHour],
+  );
 
-  // Drawings are stored in UTC; everything on this chart works on its shifted time axis. Convert
+  // Drawings are stored in UTC; everything on this chart works on its own time axis. Convert
   // here, in both directions, so nothing below has to think about it.
   const storedBoxes = useStore((s) => s.boxes);
-  const boxes = useMemo(() => storedBoxes.map((d) => shiftSpan(d, offsetSec)), [storedBoxes, offsetSec]);
+  const boxes = useMemo(() => storedBoxes.map((d) => convertSpan(d, axis.toAxis)), [storedBoxes, axis]);
   const storedLines = useStore((s) => s.lines);
-  const lines = useMemo(() => storedLines.map((d) => shiftSpan(d, offsetSec)), [storedLines, offsetSec]);
+  const lines = useMemo(() => storedLines.map((d) => convertSpan(d, axis.toAxis)), [storedLines, axis]);
   const storedRays = useStore((s) => s.rays);
-  const rays = useMemo(() => storedRays.map((d) => shiftSpan(d, offsetSec)), [storedRays, offsetSec]);
+  const rays = useMemo(() => storedRays.map((d) => convertSpan(d, axis.toAxis)), [storedRays, axis]);
   const storedFibs = useStore((s) => s.fibs);
-  const fibs = useMemo(() => storedFibs.map((d) => shiftSpan(d, offsetSec)), [storedFibs, offsetSec]);
+  const fibs = useMemo(() => storedFibs.map((d) => convertSpan(d, axis.toAxis)), [storedFibs, axis]);
   const storeAddBox = useStore((s) => s.addBox);
-  const addBox = useCallback((d: ChartBox) => storeAddBox(shiftSpan(d, -offsetSec)), [storeAddBox, offsetSec]);
+  const addBox = useCallback((d: ChartBox) => storeAddBox(convertSpan(d, axis.toUtc)), [storeAddBox, axis]);
   const storeUpdateBox = useStore((s) => s.updateBox);
-  const updateBox = useCallback((id: string, u: Partial<ChartBox>) => storeUpdateBox(id, shiftSpan(u, -offsetSec)), [storeUpdateBox, offsetSec]);
+  const updateBox = useCallback((id: string, u: Partial<ChartBox>) => storeUpdateBox(id, convertSpan(u, axis.toUtc)), [storeUpdateBox, axis]);
   const storeAddLine = useStore((s) => s.addLine);
-  const addLine = useCallback((d: ChartLine) => storeAddLine(shiftSpan(d, -offsetSec)), [storeAddLine, offsetSec]);
+  const addLine = useCallback((d: ChartLine) => storeAddLine(convertSpan(d, axis.toUtc)), [storeAddLine, axis]);
   const storeUpdateLine = useStore((s) => s.updateLine);
-  const updateLine = useCallback((id: string, u: Partial<ChartLine>) => storeUpdateLine(id, shiftSpan(u, -offsetSec)), [storeUpdateLine, offsetSec]);
+  const updateLine = useCallback((id: string, u: Partial<ChartLine>) => storeUpdateLine(id, convertSpan(u, axis.toUtc)), [storeUpdateLine, axis]);
   const storeAddRay = useStore((s) => s.addRay);
-  const addRay = useCallback((d: ChartRay) => storeAddRay(shiftSpan(d, -offsetSec)), [storeAddRay, offsetSec]);
+  const addRay = useCallback((d: ChartRay) => storeAddRay(convertSpan(d, axis.toUtc)), [storeAddRay, axis]);
   const storeUpdateRay = useStore((s) => s.updateRay);
-  const updateRay = useCallback((id: string, u: Partial<ChartRay>) => storeUpdateRay(id, shiftSpan(u, -offsetSec)), [storeUpdateRay, offsetSec]);
+  const updateRay = useCallback((id: string, u: Partial<ChartRay>) => storeUpdateRay(id, convertSpan(u, axis.toUtc)), [storeUpdateRay, axis]);
   const storeAddFib = useStore((s) => s.addFib);
-  const addFib = useCallback((d: ChartFib) => storeAddFib(shiftSpan(d, -offsetSec)), [storeAddFib, offsetSec]);
+  const addFib = useCallback((d: ChartFib) => storeAddFib(convertSpan(d, axis.toUtc)), [storeAddFib, axis]);
   const storeUpdateFib = useStore((s) => s.updateFib);
-  const updateFib = useCallback((id: string, u: Partial<ChartFib>) => storeUpdateFib(id, shiftSpan(u, -offsetSec)), [storeUpdateFib, offsetSec]);
+  const updateFib = useCallback((id: string, u: Partial<ChartFib>) => storeUpdateFib(id, convertSpan(u, axis.toUtc)), [storeUpdateFib, axis]);
 
   // Split view loads history for the LARGEST timeframe on screen — a weekly pane pulls ~a year —
   // so each pane keeps only its own span (Settings → context days). Re-drawing a year of 1m bars
   // on every reveal made each Next take ~1s. A single chart already loads exactly its own span.
+  const loadedCandles = useStore((s) => s.candles);
   const previousDaysCandles = useMemo(
-    () => (splitViewEnabled && dataSource === 'primary'
-      ? lastTradingDays(loadedPreviousDays, contextDays, offsetSec)
-      : loadedPreviousDays),
-    [splitViewEnabled, dataSource, loadedPreviousDays, contextDays, offsetSec],
+    () => completeFirstCandle(
+      splitViewEnabled ? lastTradingDays(loadedPreviousDays, contextDays, displayTimezoneZone) : loadedPreviousDays,
+      loadedCandles, timeframe, dayStartHour,
+    ),
+    [splitViewEnabled, loadedPreviousDays, contextDays, displayTimezoneZone, loadedCandles, timeframe, dayStartHour],
   );
 
   // How far through the higher-timeframe bar the newest revealed 1m candle sits. Null on a 1m
   // pane (nothing to count) or before the first reveal.
   const htf = useMemo(
-    () => htfProgress(visibleCandles.length ? visibleCandles[visibleCandles.length - 1].time : null, timeframe),
-    [visibleCandles, timeframe],
+    () => htfProgress(visibleCandles.length ? visibleCandles[visibleCandles.length - 1].time : null, timeframe, dayStartHour),
+    [visibleCandles, timeframe, dayStartHour],
   );
 
-  // Session hours filter (TSE: 09:00-15:00 JST) and extended-hours filter (NYSE regular hours,
-  // DST-aware) — both fixed real-world market facts, independent of the display timezone.
+  // Extended-hours filter (NYSE regular hours, DST-aware) — a fixed real-world market fact,
+  // independent of the display timezone.
   // Applied to the RAW 1-minute candles BEFORE aggregation below: an aggregated bucket (e.g. '1d')
   // carries a single timestamp that isn't "within" a narrow intraday window, so filtering AFTER
   // aggregating would silently drop every bar at any timeframe coarser than 1m (this is what made
@@ -787,38 +783,38 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   // correctly reflects just the regular session's O/H/L/C, and intraday buckets (1h/4h) aggregate
   // only their in-session minutes. Shared with useStore.ts's revealNext so the reveal cursor's
   // skip-ahead can never disagree with what's actually shown.
-  const sessionFilterEnabled = useStore((s) => s.sessionFilterEnabled);
   const showExtendedHours = useStore((s) => s.showExtendedHours);
   // includeExtended is explicit (not read from the showExtendedHours global directly) so this
   // can build EITHER extended-hours variant on demand — needed below to give an EMA its own
   // include/exclude-extended-hours setting independent of what the candles themselves show.
   const filterSessionHours = useCallback((candles: Candle[], includeExtended: boolean): Candle[] => {
-    let result = candles;
-    if (sessionFilterEnabled) result = result.filter(c => isTseSessionHours(c.time));
-    if (!includeExtended) result = result.filter(c => isNyseRegularHours(c.time));
-    return result;
-  }, [sessionFilterEnabled]);
+    return includeExtended ? candles : candles.filter(c => isNyseRegularHours(c.time));
+  }, []);
+
+  // Raw 1-minute candles → this chart's candles, on its time axis.
+  const toChartCandles = useCallback(
+    (candles: Candle[]): Candle[] => aggregateCandles(candles, timeframe, dayStartHour)
+      .map(c => ({ ...c, time: axis.toAxis(c.time) })),
+    [timeframe, dayStartHour, axis],
+  );
 
   // Perf: the previous-days context is stable for the whole day, so filter + aggregate + tz-shift
   // it ONCE here instead of reprocessing it on every candle reveal. (Biggest in-loop win, ×2 charts.)
   const ctxDisplay = useMemo<Candle[]>(() => {
-    const agg = aggregateCandles(filterSessionHours(previousDaysCandles, showExtendedHours), timeframe);
-    return offsetSec === 0 ? agg : agg.map(c => ({ ...c, time: c.time + offsetSec }));
-  }, [previousDaysCandles, timeframe, offsetSec, filterSessionHours, showExtendedHours]);
+    return toChartCandles(filterSessionHours(previousDaysCandles, showExtendedHours));
+  }, [previousDaysCandles, toChartCandles, filterSessionHours, showExtendedHours]);
 
   const allCandles = useMemo<Candle[]>(() => {
     if (timeframe === '1m') {
       // 1m needs no aggregation — only filter + shift the growing revealed tail, then concat the
       // stable context.
-      const filteredVis = filterSessionHours(visibleCandles, showExtendedHours);
-      const vis = offsetSec === 0 ? filteredVis : filteredVis.map(c => ({ ...c, time: c.time + offsetSec }));
+      const vis = toChartCandles(filterSessionHours(visibleCandles, showExtendedHours));
       return ctxDisplay.length ? [...ctxDisplay, ...vis] : vis;
     }
     // Higher timeframes: filter, then aggregate the COMBINED window so a bucket straddling the
     // day boundary isn't split into two same-timestamp candles (which lightweight-charts rejects).
-    const agg = aggregateCandles(filterSessionHours([...previousDaysCandles, ...visibleCandles], showExtendedHours), timeframe);
-    return offsetSec === 0 ? agg : agg.map(c => ({ ...c, time: c.time + offsetSec }));
-  }, [timeframe, ctxDisplay, visibleCandles, previousDaysCandles, offsetSec, filterSessionHours, showExtendedHours]);
+    return toChartCandles(filterSessionHours([...previousDaysCandles, ...visibleCandles], showExtendedHours));
+  }, [timeframe, ctxDisplay, visibleCandles, previousDaysCandles, toChartCandles, filterSessionHours, showExtendedHours]);
 
   // Keep ref in sync for mouse handlers
   allCandlesRef.current = allCandles;
@@ -834,22 +830,16 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   const altIncludeExtended = !showExtendedHours;
   const ctxDisplayAlt = useMemo<Candle[]>(() => {
     if (!needsAltExtendedVariant) return EMPTY_CANDLES;
-    const agg = aggregateCandles(filterSessionHours(previousDaysCandles, altIncludeExtended), timeframe);
-    return offsetSec === 0 ? agg : agg.map(c => ({ ...c, time: c.time + offsetSec }));
-  }, [needsAltExtendedVariant, previousDaysCandles, timeframe, offsetSec, filterSessionHours, altIncludeExtended]);
+    return toChartCandles(filterSessionHours(previousDaysCandles, altIncludeExtended));
+  }, [needsAltExtendedVariant, previousDaysCandles, toChartCandles, filterSessionHours, altIncludeExtended]);
   const allCandlesAlt = useMemo<Candle[]>(() => {
     if (!needsAltExtendedVariant) return EMPTY_CANDLES;
     if (timeframe === '1m') {
-      const filteredVis = filterSessionHours(visibleCandles, altIncludeExtended);
-      const vis = offsetSec === 0 ? filteredVis : filteredVis.map(c => ({ ...c, time: c.time + offsetSec }));
+      const vis = toChartCandles(filterSessionHours(visibleCandles, altIncludeExtended));
       return ctxDisplayAlt.length ? [...ctxDisplayAlt, ...vis] : vis;
     }
-    const agg = aggregateCandles(filterSessionHours([...previousDaysCandles, ...visibleCandles], altIncludeExtended), timeframe);
-    return offsetSec === 0 ? agg : agg.map(c => ({ ...c, time: c.time + offsetSec }));
-  }, [needsAltExtendedVariant, timeframe, ctxDisplayAlt, visibleCandles, previousDaysCandles, offsetSec, filterSessionHours, altIncludeExtended]);
-
-  // The standalone (single) chart owns its own viewport; the dual view syncs ranges instead.
-  const isSingleView = !onVisibleTimeRangeChange && !externalTimeRange;
+    return toChartCandles(filterSessionHours([...previousDaysCandles, ...visibleCandles], altIncludeExtended));
+  }, [needsAltExtendedVariant, timeframe, ctxDisplayAlt, visibleCandles, previousDaysCandles, toChartCandles, filterSessionHours, altIncludeExtended]);
 
   // Reset the viewport to show this pane's configured number of trading days, anchored to the live
   // edge. Used on first load and whenever the timeframe / configured days change (setData otherwise
@@ -941,6 +931,11 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
     seriesRef.current?.applyOptions({ priceFormat });
   }, [priceFormat]);
 
+  // A daily candle has a date, not a time of day.
+  useEffect(() => {
+    chartRef.current?.timeScale().applyOptions({ timeVisible: timeframe !== '1d' });
+  }, [timeframe]);
+
   // --------------------------------------------------------------------------
   // Re-render box overlays when chart viewport changes (scroll / zoom)
   // --------------------------------------------------------------------------
@@ -953,42 +948,6 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(handler);
     };
   }, []);
-
-  // --------------------------------------------------------------------------
-  // Dual-symbol time-range sync (link pan/zoom across the two charts).
-  // Sync by TIME (not logical index) — the CFD has more/earlier bars, so logical
-  // indices would drift. Both charts share the same tz-shifted time space.
-  // --------------------------------------------------------------------------
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart || !onVisibleTimeRangeChange) return;
-    const handler = () => {
-      if (applyingExternalRangeRef.current) return; // don't echo our own programmatic apply
-      const r = chart.timeScale().getVisibleRange();
-      if (r) onVisibleTimeRangeChange({ from: r.from as unknown as number, to: r.to as unknown as number });
-    };
-    chart.timeScale().subscribeVisibleTimeRangeChange(handler);
-    return () => chart.timeScale().unsubscribeVisibleTimeRangeChange(handler);
-  }, [onVisibleTimeRangeChange]);
-
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart || !externalTimeRange) return;
-    const cur = chart.timeScale().getVisibleRange();
-    if (cur &&
-        Math.abs((cur.from as unknown as number) - externalTimeRange.from) < 1 &&
-        Math.abs((cur.to as unknown as number) - externalTimeRange.to) < 1) {
-      return; // already aligned — avoids feedback loop
-    }
-    applyingExternalRangeRef.current = true;
-    try {
-      chart.timeScale().setVisibleRange({
-        from: externalTimeRange.from as unknown as Time,
-        to: externalTimeRange.to as unknown as Time,
-      });
-    } catch { /* setVisibleRange clamps/throws when outside loaded data — ignore */ }
-    requestAnimationFrame(() => { applyingExternalRangeRef.current = false; });
-  }, [externalTimeRange]);
 
   // --------------------------------------------------------------------------
   // Update boxes on the primitive when store boxes change
@@ -1017,19 +976,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
         opacity: b.opacity,
         label: b.label,
       }));
-    // Auto-drawings (daily open gap + last-4-weeks OHLC levels) render on the MAIN/primary
-    // chart — the one you trade on — not the reference. Not persisted.
-    // autoZones are computed from RAW-UTC day candles, so shift them into the chart's
-    // tz-display time space (offsetSec) to line up with the (shifted) candles.
-    const autoBoxes: BoxData[] = dataSource !== 'reference'
-      ? autoZones.map((b) => ({
-          id: b.id, startTime: b.startTime + offsetSec, endTime: b.endTime + offsetSec,
-          startPrice: b.startPrice, endPrice: b.endPrice,
-          fillColor: b.fillColor, borderColor: b.borderColor, opacity: b.opacity,
-          label: b.label, labelRight: b.labelRight, lineLevel: b.lineLevel,
-        }))
-      : [];
-    boxPrimitiveRef.current?.updateBoxes([...chartBoxes, ...autoBoxes]);
+    boxPrimitiveRef.current?.updateBoxes(chartBoxes);
 
     // Pre/post-market background shading — only meaningful (and only computed) while Pre/Post
     // is actually showing extended-hours bars; classified on RAW 1-minute data (same reasoning
@@ -1037,7 +984,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
     // "within" a narrow window), then shifted into display time to line up with the candles.
     const sessionBands: SessionBandData[] = showExtendedHours
       ? computeExtendedHoursBands([...previousDaysCandles, ...visibleCandles]).map((b) => ({
-          startTime: b.startTime + offsetSec, endTime: b.endTime + offsetSec,
+          ...convertSpan(b, axis.toAxis),
           fillColor: EXTENDED_HOURS_BAND_COLOR,
         }))
       : [];
@@ -1072,7 +1019,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
     // Depend on allCandles too: whenever the candle set changes (reveal, context growth, split-view
     // re-slice) we re-sync the primitive's candle list AND re-map the drawings together, so a box's
     // time→pixel mapping is never computed against a stale candle list (the split-view bleed).
-  }, [boxes, autoZones, dataSource, lines, rays, fibs, chartId, offsetSec, allCandles, showExtendedHours, previousDaysCandles, visibleCandles]);
+  }, [boxes, lines, rays, fibs, chartId, axis, allCandles, showExtendedHours, previousDaysCandles, visibleCandles]);
 
   // --------------------------------------------------------------------------
   // Disable chart panning/scrolling when drawing mode is active
@@ -1287,6 +1234,15 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
     };
   }, [isDragDrawing, dragStartPx, drawingSettings, addBox, setActiveDrawingTool]);
 
+  // Where a time sits on this chart, or null outside its candles. A drawing made on another timeframe
+  // need not start on one of this chart's candles, so this places it between them as the drawing is.
+  const timeToX = (time: number): number | null => {
+    const chart = chartRef.current;
+    if (!chart || allCandles.length === 0) return null;
+    if (time < allCandles[0].time || time > allCandles[allCandles.length - 1].time) return null;
+    return timeToPixel(chart, allCandles, time);
+  };
+
   // Preview box rectangle (pixel-space overlay)
   const previewBox = (isDragDrawing && dragStartPx && dragCurrentPx) ? {
     left: Math.min(dragStartPx.x, dragCurrentPx.x),
@@ -1330,14 +1286,15 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
       // drawings store; the readout simply replaces itself on the next measurement.
       if (activeDrawingTool === 'measure' && placement.step === 'idle') {
         if (!lineDrawStart) {
-          setLineDrawStart({ time, price });
+          setLineDrawStart({ time: axis.toUtc(time), price });
           setMeasurement(null);
         } else {
           const from = lineDrawStart;
-          const to = { time, price };
-          // Anchor times are the chart's tz-shifted axis times; the span is a difference, so the
-          // shift cancels and no conversion back to UTC is needed.
-          setMeasurement({ from, to, result: measureMove(from, to, paneSymbol) });
+          const to = { time: axis.toUtc(time), price };
+          // Measure real elapsed time, which differs from the axis by an hour across a clock change.
+          // On a daily chart count whole days, as its axis does.
+          const elapsed = (p: typeof from) => (timeframe === '1d' ? { ...p, time: axis.toAxis(p.time) } : p);
+          setMeasurement({ from, to, result: measureMove(elapsed(from), elapsed(to), paneSymbol) });
           setLineDrawStart(null);
           setActiveDrawingTool(null);   // same as the other tools: one shape per activation
         }
@@ -1347,12 +1304,12 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
       // Line/ray/fib drawing: two-click (start point → end point)
       if ((activeDrawingTool === 'line' || activeDrawingTool === 'ray' || activeDrawingTool === 'fib') && placement.step === 'idle') {
         if (!lineDrawStart) {
-          setLineDrawStart({ time, price });
+          setLineDrawStart({ time: axis.toUtc(time), price });
         } else {
           if (activeDrawingTool === 'line') {
             addLine({
               id: crypto.randomUUID(),
-              startTime: lineDrawStart.time,
+              startTime: axis.toAxis(lineDrawStart.time),
               startPrice: lineDrawStart.price,
               endTime: time,
               endPrice: price,
@@ -1364,7 +1321,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
           } else if (activeDrawingTool === 'ray') {
             addRay({
               id: crypto.randomUUID(),
-              startTime: lineDrawStart.time,
+              startTime: axis.toAxis(lineDrawStart.time),
               startPrice: lineDrawStart.price,
               endTime: time,
               endPrice: price,
@@ -1377,7 +1334,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
             // Fibonacci retracement: anchor 1 (start of move, 100%) → anchor 2 (end, 0%)
             addFib({
               id: crypto.randomUUID(),
-              startTime: lineDrawStart.time,
+              startTime: axis.toAxis(lineDrawStart.time),
               startPrice: lineDrawStart.price,
               endTime: time,
               endPrice: price,
@@ -1405,9 +1362,9 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
 
       switch (placement.step) {
         case 'entry':
-          // `time` is the chart's tz-shifted axis time; store entry time in raw UTC so it
-          // matches candle/fill/exit times used everywhere else in the store.
-          setPlacementEntry(price, time - offsetSec);
+          // `time` is on the chart's axis; store entry time in raw UTC so it matches
+          // candle/fill/exit times used everywhere else in the store.
+          setPlacementEntry(price, axis.toUtc(time));
           break;
         case 'stopLoss':
           setPlacementStopLoss(price);
@@ -1418,7 +1375,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
           break;
       }
     },
-    [isActive, placement.step, activeDrawingTool, drawingMode, lineDrawStart, drawingSettings, paneSymbol, addLine, addRay, addFib, setActiveDrawingTool, setPlacementEntry, setPlacementStopLoss, setPlacementTakeProfit],
+    [isActive, placement.step, activeDrawingTool, drawingMode, lineDrawStart, drawingSettings, paneSymbol, timeframe, axis, addLine, addRay, addFib, setActiveDrawingTool, setPlacementEntry, setPlacementStopLoss, setPlacementTakeProfit],
   );
 
   // Subscribe / unsubscribe click handler
@@ -1462,14 +1419,12 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
     boxPrimitiveRef.current?.updateCandleTimes(allCandles);
 
     // Only set the viewport on first load (0 → some candles), not on every reveal —
-    // let the user keep their scroll/zoom as the day plays out. Single view fits to the
-    // context count; the dual view scrolls to the live edge and lets range-sync take over.
+    // let the user keep their scroll/zoom as the day plays out.
     if (prevCandleCountRef.current === 0 && allCandles.length > 0) {
-      if (isSingleView) fitToContext();
-      else chart.timeScale().scrollToRealTime();
+      fitToContext();
     }
     prevCandleCountRef.current = allCandles.length;
-  }, [allCandles, isSingleView, fitToContext]);
+  }, [allCandles, fitToContext]);
 
   // Re-fit the viewport when the context window itself changes — i.e. on timeframe switch,
   // context-size change, or day change (all of which re-slice `previousDaysCandles`), but NOT
@@ -1477,9 +1432,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
   // Keying on previousDaysCandles is essential: setPreviousDayCount loads years async, so a
   // timeframe switch settles over two renders and we must fit once the real context arrives.
   useEffect(() => {
-    if (!isSingleView) return;
     fitToContext();
-  }, [previousDaysCandles, timeframe, contextDays, isSingleView, fitToContext]);
+  }, [previousDaysCandles, timeframe, contextDays, fitToContext]);
 
   // --------------------------------------------------------------------------
   // Price lines: active trade + placement in-progress
@@ -1560,9 +1514,11 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
 
     const markers: LightweightCharts.SeriesMarker<Time>[] = [];
 
-    // Store candle/trade times are raw UTC; the chart axis is tz-shifted. Convert to chart
-    // space for placement. (Comparisons below stay in raw space — both sides are raw.)
-    const toChart = (t: number): Time => (t + offsetSec) as unknown as Time;
+    // Store candle/trade times are raw UTC. Place each on the candle that holds it: the chart
+    // library would otherwise move a time inside a candle on to the next one.
+    // (Comparisons below stay in raw space — both sides are raw.)
+    const toChart = (t: number): Time =>
+      axis.toAxis(candleSpan(t, TIMEFRAME_SECONDS[timeframe], dayStartHour).start) as unknown as Time;
 
     // --- Day separator marker ---
     if (previousDaysCandles.length > 0 && visibleCandles.length > 0) {
@@ -1670,7 +1626,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
     } else {
       markersPluginRef.current = LightweightCharts.createSeriesMarkers(series, markers);
     }
-  }, [currentDayTrades, previousDaysCandles, visibleCandles, showTradeOverlay, offsetSec, priceFormat.precision]);
+  }, [currentDayTrades, previousDaysCandles, visibleCandles, showTradeOverlay, axis, timeframe, dayStartHour, priceFormat.precision]);
 
   // --------------------------------------------------------------------------
   // EMA overlays
@@ -1782,8 +1738,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
         if (!chart || !series) return null;
 
         // Convert time/price to pixel coordinates (CSS / media coordinates)
-        const x1 = chart.timeScale().timeToCoordinate(box.startTime as unknown as Time);
-        const x2 = chart.timeScale().timeToCoordinate(box.endTime as unknown as Time);
+        const x1 = timeToX(box.startTime);
+        const x2 = timeToX(box.endTime);
         const y1 = series.priceToCoordinate(box.startPrice);
         const y2 = series.priceToCoordinate(box.endPrice);
 
@@ -1829,8 +1785,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
         ];
         return segs.map((seg) => {
           if (!seg.syncAcrossCharts && chartId !== 'main' && chartId !== undefined) return null;
-          const x1 = chart.timeScale().timeToCoordinate(seg.startTime as unknown as Time);
-          const x2 = chart.timeScale().timeToCoordinate(seg.endTime as unknown as Time);
+          const x1 = timeToX(seg.startTime);
+          const x2 = timeToX(seg.endTime);
           const y1 = series.priceToCoordinate(seg.startPrice);
           const y2 = series.priceToCoordinate(seg.endPrice);
           if (x1 == null || x2 == null || y1 == null || y2 == null) return null;
@@ -1904,8 +1860,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
         const series = seriesRef.current;
         if (!chart || !series) return null;
 
-        const x1 = chart.timeScale().timeToCoordinate(measurement.from.time as unknown as Time);
-        const x2 = chart.timeScale().timeToCoordinate(measurement.to.time as unknown as Time);
+        const x1 = timeToX(axis.toAxis(measurement.from.time));
+        const x2 = timeToX(axis.toAxis(measurement.to.time));
         const y1 = series.priceToCoordinate(measurement.from.price);
         const y2 = series.priceToCoordinate(measurement.to.price);
         if (x1 == null || x2 == null || y1 == null || y2 == null) return null;
@@ -1957,11 +1913,10 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
       {/* Instrument + timeframe label */}
       <div style={{
         position: 'absolute', top: 6, left: 10, fontSize: 12, fontWeight: 700,
-        color: dataSource === 'reference' ? 'rgba(56,189,248,0.55)' : 'rgba(255,255,255,0.3)',
+        color: 'rgba(255,255,255,0.3)',
         pointerEvents: 'none', zIndex: 5,
       }}>
-        {instrumentLabel} · {timeframe.toUpperCase()}
-        {dataSource === 'reference' && <span style={{ fontWeight: 500 }}> (reference)</span>}
+        {paneSymbol} · {timeframe.toUpperCase()}
         {htf && (
           <span style={{
             marginLeft: 8, fontWeight: 600,
@@ -1969,7 +1924,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true, da
               : htf.remaining <= 2 ? 'rgba(251,146,60,0.95)'
               : 'rgba(255,255,255,0.45)',
           }}>
-            {htf.elapsed}/{htf.total} · {formatRemaining(htf)} · closes {formatCloseClock(htf, offsetSec)}
+            {htf.elapsed}/{htf.total} · {formatRemaining(htf)} · closes {formatCloseClock(htf, displayTimezoneZone)}
           </span>
         )}
       </div>

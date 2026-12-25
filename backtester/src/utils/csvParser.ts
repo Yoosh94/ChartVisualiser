@@ -1,6 +1,7 @@
 import Papa from 'papaparse';
 import type { Candle, ColumnMapping } from '../types';
 import { lowerBoundByTime } from './reveal';
+import { nextDate, toZoneTime, zoneDayStart } from './timezone';
 
 /**
  * Parse a CSV file into candle data.
@@ -137,33 +138,18 @@ function parseDateTime(dateStr: string): number | null {
   return null;
 }
 
-/** Get unique trading dates from candle data, formatted as YYYY-MM-DD.
- *  Uses UTC by default. */
-export function extractTradingDates(candles: Candle[]): string[] {
-  return extractTradingDatesWithOffset(candles, 0);
-}
-
-/** Get unique trading dates using a display timezone offset (hours from UTC) */
-export function extractTradingDatesWithOffset(candles: Candle[], offsetHours: number): string[] {
-  const offsetSec = offsetHours * 3600;
-  const dateSet = new Set<string>();
-  for (const candle of candles) {
-    const d = new Date((candle.time + offsetSec) * 1000);
-    const dateStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-    dateSet.add(dateStr);
-  }
-  return Array.from(dateSet).sort();
+/** Get the unique dates candles fall on in a zone (UTC by default), as sorted YYYY-MM-DD. */
+export function extractTradingDates(candles: Candle[], ianaZone = 'UTC'): string[] {
+  const days = new Set<number>();
+  for (const candle of candles) days.add(Math.floor(toZoneTime(candle.time, ianaZone) / 86400));
+  return Array.from(days).sort((a, b) => a - b).map(day => new Date(day * 86400000).toISOString().slice(0, 10));
 }
 
 /** Get candles for a specific date (in display timezone). Assumes `candles` sorted ascending
  *  by time — uses binary search (O(log n) + O(k)) rather than a full O(n) filter. */
-export function getCandlesForDate(candles: Candle[], date: string, offsetHours: number = 0): Candle[] {
-  const [y, m, d] = date.split('-').map(Number);
-  // Day boundaries in UTC, adjusted for the display timezone offset
-  const offsetSec = offsetHours * 3600;
-  const dayStartUTC = Date.UTC(y, m - 1, d) / 1000 - offsetSec;
-  const dayEndUTC = dayStartUTC + 86400;
-  const lo = lowerBoundByTime(candles, dayStartUTC);
-  const hi = lowerBoundByTime(candles, dayEndUTC);
+export function getCandlesForDate(candles: Candle[], date: string, ianaZone = 'UTC'): Candle[] {
+  // The next day's own start, not +24h: a day the clocks change on is 23 or 25 hours long.
+  const lo = lowerBoundByTime(candles, zoneDayStart(date, ianaZone));
+  const hi = lowerBoundByTime(candles, zoneDayStart(nextDate(date), ianaZone));
   return candles.slice(lo, hi);
 }

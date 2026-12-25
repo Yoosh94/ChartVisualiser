@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONTEXT_DAYS, MAX_CONTEXT_DAYS, lastTradingDays, mergeContextDays, splitViewTimeframes } from './contextWindow';
+import { completeFirstCandle, DEFAULT_CONTEXT_DAYS, MAX_CONTEXT_DAYS, lastTradingDays, mergeContextDays, splitViewTimeframes } from './contextWindow';
 import type { SplitViewConfig } from '../types';
 
 const split: SplitViewConfig = {
@@ -38,12 +38,26 @@ describe('lastTradingDays', () => {
   ];
 
   it('keeps the most recent days, on display-timezone day boundaries', () => {
-    expect(lastTradingDays(candles, 2, 9 * 3600)).toEqual(candles.slice(1));
-    expect(lastTradingDays(candles, 1, 9 * 3600)).toEqual(candles.slice(3));
+    expect(lastTradingDays(candles, 2, 'Asia/Tokyo')).toEqual(candles.slice(1));
+    expect(lastTradingDays(candles, 1, 'Asia/Tokyo')).toEqual(candles.slice(3));
   });
 
   it('returns everything when there are no more days than asked for', () => {
-    expect(lastTradingDays(candles, 3, 9 * 3600)).toBe(candles);
-    expect(lastTradingDays([], 2, 0)).toEqual([]);
+    expect(lastTradingDays(candles, 3, 'Asia/Tokyo')).toBe(candles);
+    expect(lastTradingDays([], 2, 'UTC')).toEqual([]);
+  });
+});
+
+describe('completeFirstCandle', () => {
+  const start = Date.parse('2024-11-03T22:00:00Z') / 1000;   // Monday's candle, 17:00 New York
+  const all = Array.from({ length: 48 }, (_, h) => ({ time: start + (h - 24) * 3600, open: h, high: h, low: h, close: h }));
+  const sinceSydneyMidnight = all.slice(24 + 15);            // 13:00 UTC on 4 November
+
+  it('adds the part of the first daily candle from before the history starts', () => {
+    expect(completeFirstCandle(sinceSydneyMidnight, all, '1d', 17)).toEqual(all.slice(24));
+  });
+
+  it('adds nothing when the history already starts with a candle', () => {
+    expect(completeFirstCandle(sinceSydneyMidnight, all, '1h', 17)).toBe(sinceSydneyMidnight);
   });
 });

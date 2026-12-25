@@ -27,6 +27,15 @@ describe('buildTagFilterOptions', () => {
     expect(o.interaction.map(t => t.id)).toEqual(['1st-touch']);
   });
 
+  it('offers a retired tag only while a trade carries it', () => {
+    const withGap: TagDefinition[] = [...defs, { id: 'gap-context', name: 'Gap Context', type: 'zone' }];
+    expect(buildTagFilterOptions([], withGap).entryZone.map(t => t.id)).toEqual(['15m-demand', 'pdl']);
+
+    const used = buildTagFilterOptions([trade({ entryZoneTags: ['gap-context'] })], withGap);
+    expect(used.entryZone.map(t => t.name)).toEqual(['15m Demand', 'PDL', 'Gap Context']);
+    expect(used.exitZone.map(t => t.id)).toEqual(['15m-demand', 'pdl']);
+  });
+
   it('adds tags the trades carry that have no definition, so they can still be filtered on', () => {
     const o = buildTagFilterOptions([
       trade({ entryZoneTags: ['pdl', 'asia-h'], patternTags: ['10ema-trail'], interactionTags: ['open-air'], exitZoneTags: ['pdh'] }),

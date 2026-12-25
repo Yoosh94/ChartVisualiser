@@ -34,7 +34,9 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 ## Conventions that differ from defaults
 
 - Store every time in UTC. Convert only for display, in the selected chart timezone; never save local time strings or shifted timestamps.
-- `backtestDate` (local calendar day), the AM/PM session tags and JST text in opening-gap labels still break the UTC rule. Do not copy them.
+- `backtestDate` (local calendar day) and the AM/PM session tags still break the UTC rule. Do not copy them.
+- Convert each time with its own offset (`toZoneTime` / `fromZoneTime`), never one offset for a whole chart or day. On a chart, use `chartAxis`.
+- Daily and 4-hour candles start at a New York time set per instrument in `src/utils/tradingDay.ts`. Cut candles only with `candleSpan` or `aggregateCandles`.
 - Report all trading analysis in London time (`Europe/London`, DST-aware), never a fixed offset. Price CSVs are UTC; `dates.json` lists JST trading days.
 - Name instruments `<BASE>_<SOURCE>` (`EURUSD_DUKA`); `src/utils/pips.ts` derives pip size from the part before the first underscore.
 

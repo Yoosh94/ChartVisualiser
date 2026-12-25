@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useStore } from '../../store/useStore';
+import { gatherContext } from './analyzeContext';
 
 // ============================================================
 // AI Analyze panel — gathers the current setup context and asks the local
@@ -9,71 +10,7 @@ import { useStore } from '../../store/useStore';
 // actually use) so you can switch models without editing .env.
 // ============================================================
 
-interface AnalyzeContext {
-  symbol: string;
-  date: string;
-  tz: string;
-  now: string | null;
-  lastPrice: number | null;
-  window: { t: string; o: number; h: number; l: number; c: number; v?: number }[];
-  dailyGap?: string;
-  weekly: string[];
-  zones: string[];
-  activeTrade: string | null;
-  stats: string | null;
-}
-
 const MODEL_STORAGE_KEY = 'backtester.ai.model';
-
-/** Snapshot the current chart/trade context from the store at click time. */
-function gatherContext(): AnalyzeContext {
-  const s = useStore.getState();
-  const offsetSec = s.displayTimezoneOffset * 3600;
-  const hm = (t: number) => {
-    const d = new Date((t + offsetSec) * 1000);
-    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
-  };
-
-  const window = [...s.previousDaysCandles, ...s.visibleCandles]
-    .slice(-120)
-    .map((c) => ({ t: hm(c.time), o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume }));
-  const last = s.visibleCandles[s.visibleCandles.length - 1];
-
-  const dailyGap = s.autoZones.filter((z) => z.id.startsWith('daily-gap')).at(-1)?.label;
-  const weekly = s.autoZones
-    .filter((z) => z.id.startsWith('wk-'))
-    .map((z) => z.label)
-    .filter((l): l is string => Boolean(l));
-  const zones = s.boxes.map((b) => {
-    const lo = Math.min(b.startPrice, b.endPrice).toFixed(0);
-    const hi = Math.max(b.startPrice, b.endPrice).toFixed(0);
-    const tags = b.zoneTags?.length ? ` [${b.zoneTags.join(', ')}]` : '';
-    return `${b.label || 'zone'} ${lo}-${hi}${tags}`;
-  });
-
-  const at = s.activeTrade;
-  const activeTrade = at
-    ? `${at.direction} entry ${at.entryPrice}, SL ${at.stopLoss}, TP ${at.takeProfit ?? '?'} (${at.status})`
-    : null;
-  const st = s.playbookStats?.[0];
-  const stats = st
-    ? `${st.totalTrades} trades, win rate ${(st.winRate * 100).toFixed(0)}%, expectancy ${st.expectancy?.toFixed(2)}R`
-    : null;
-
-  return {
-    symbol: s.symbol,
-    date: s.backtest.currentDate,
-    tz: s.displayTimezoneName,
-    now: last ? hm(last.time) : null,
-    lastPrice: last?.close ?? null,
-    window,
-    dailyGap,
-    weekly,
-    zones,
-    activeTrade,
-    stats,
-  };
-}
 
 export default function AiPanel() {
   const showAiPanel = useStore((s) => s.showAiPanel);
@@ -186,8 +123,7 @@ export default function AiPanel() {
             {loading ? 'Analyzing…' : 'Analyze current setup'}
           </button>
           <div style={styles.hint}>
-            Sends the revealed candle window, the 6–7am gap, weekly OHLC levels, your zones, the
-            active trade and your stats to your local proxy (Claude or OpenAI — whichever key you
+            Sends the revealed candle window, your zones, the active trade and your stats to your local proxy (Claude or OpenAI — whichever key you
             set). The key stays server-side.
           </div>
 

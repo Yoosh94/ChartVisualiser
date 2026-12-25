@@ -10,7 +10,7 @@ import DrawingToolbar from './Controls/DrawingToolbar';
 import AiPanel from './Ai/AiPanel';
 import { useStore } from '../store/useStore';
 import { dbLoadSetting } from '../db/database';
-import { TIMEZONE_OPTIONS } from '../utils/timezone';
+import { TIMEZONE_OPTIONS, formatUtcOffset } from '../utils/timezone';
 
 // ============================================================
 // Constants
@@ -60,12 +60,6 @@ const C = {
 export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false);
 
-  // ---- Dual-symbol chart pan/zoom sync (shared visible time range) ----
-  const [sharedRange, setSharedRange] = useState<{ from: number; to: number } | null>(null);
-  const handleRangeSync = useCallback((r: { from: number; to: number } | null) => {
-    if (r) setSharedRange(r);
-  }, []);
-
   // ---- Resizable trade panel ----
   const [panelWidth, setPanelWidth] = useState(320);
   const [isDragging, setIsDragging] = useState(false);
@@ -101,6 +95,11 @@ export default function App() {
   const previousDayCount = useStore((s) => s.previousDayCount);
   const setPreviousDayCount = useStore((s) => s.setPreviousDayCount);
   const displayTimezoneName = useStore((s) => s.displayTimezoneName);
+  // The offset at the replay time, or at the day's first candle before anything is revealed.
+  const utcOffset = useStore((s) => {
+    const at = s.visibleCandles.at(-1) ?? s.dayCandles[0];
+    return s.backtest.isActive && at ? formatUtcOffset(at.time, s.displayTimezoneZone) : null;
+  });
   const setDisplayTimezone = useStore((s) => s.setDisplayTimezone);
   const prevDay = useStore((s) => s.prevDay);
   const nextDay = useStore((s) => s.nextDay);
@@ -125,12 +124,6 @@ export default function App() {
   const isLoadingData = useStore((s) => s.isLoadingData);
   const availableTickers = useStore((s) => s.availableTickers);
   const selectTicker = useStore((s) => s.selectTicker);
-  const referenceEnabled = useStore((s) => s.referenceEnabled);
-  const reference = useStore((s) => s.reference);
-  const availableReferenceSymbols = useStore((s) => s.availableReferenceSymbols);
-  const activeReferenceSymbol = useStore((s) => s.activeReferenceSymbol);
-  const setReferenceEnabled = useStore((s) => s.setReferenceEnabled);
-  const setActiveReference = useStore((s) => s.setActiveReference);
 
   // Stable ref for interval callback
   const revealNextRef = useRef(revealNext);
@@ -145,7 +138,7 @@ export default function App() {
     useStore.getState().loadTimePresets();
     // Load saved timezone preference (guard against the old { name, offsetHours } shape from
     // before zones became DST-aware — there's no reliable way to map a bare hour offset back to
-    // a specific IANA zone, so an old record is just skipped and the JST default applies).
+    // a specific IANA zone, so an old record is just skipped and the default applies).
     dbLoadSetting<{ name: string; ianaZone: string }>('displayTimezone').then(tz => {
       if (tz?.ianaZone) useStore.getState().setDisplayTimezone(tz.name, tz.ianaZone);
     });
@@ -456,7 +449,7 @@ export default function App() {
                 onChange={(e) => selectTicker(e.target.value)}
                 style={styles.dateInput}
               >
-                {availableTickers.filter(t => t.type !== 'reference').map(t => (
+                {availableTickers.map(t => (
                   <option key={t.symbol} value={t.symbol}>{t.symbol} - {t.name}</option>
                 ))}
               </select>
@@ -693,36 +686,8 @@ export default function App() {
               <option key={tz.name} value={tz.name}>{tz.label}</option>
             ))}
           </select>
-
-          {/* Reference (CFD) dual-symbol controls */}
-          {availableReferenceSymbols.length > 0 && (
-            <>
-              <div style={styles.tbDivider} />
-              <button
-                onClick={() => setReferenceEnabled(!referenceEnabled)}
-                style={{
-                  ...styles.tbBtn,
-                  color: referenceEnabled ? '#38bdf8' : C.muted,
-                  border: `1px solid ${referenceEnabled ? '#38bdf8' : C.border}`,
-                  padding: '1px 6px',
-                }}
-                title="Show the continuous CFD reference chart beside the tradable instrument"
-              >
-                CFD {referenceEnabled ? 'ON' : 'OFF'}
-              </button>
-              {referenceEnabled && availableReferenceSymbols.length > 1 && (
-                <select
-                  value={activeReferenceSymbol ?? ''}
-                  onChange={(e) => setActiveReference(e.target.value)}
-                  style={styles.ctxSelect}
-                  title="Reference data source (CFD feed)"
-                >
-                  {availableReferenceSymbols.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              )}
-            </>
+          {utcOffset && (
+            <span style={styles.tbMuted} title="UTC offset at the replay time">{utcOffset}</span>
           )}
 
           <div style={styles.tbDivider} />
@@ -863,30 +828,7 @@ export default function App() {
                 {notification.message}
               </div>
             )}
-            {referenceEnabled && reference ? (
-              <>
-                {/* Reference (continuous CFD) — context only, left */}
-                <div style={{ flex: 1, borderRight: `1px solid ${C.border}`, overflow: 'hidden' }}>
-                  <ChartContainer
-                    chartId="left"
-                    dataSource="reference"
-                    showTradeOverlay={false}
-                    onVisibleTimeRangeChange={handleRangeSync}
-                    externalTimeRange={sharedRange}
-                  />
-                </div>
-                {/* Primary (tradable) — trades placed here, right */}
-                <div style={{ flex: 1, overflow: 'hidden' }}>
-                  <ChartContainer
-                    chartId="right"
-                    dataSource="primary"
-                    showTradeOverlay={true}
-                    onVisibleTimeRangeChange={handleRangeSync}
-                    externalTimeRange={sharedRange}
-                  />
-                </div>
-              </>
-            ) : splitView.enabled ? (
+            {splitView.enabled ? (
               <>
                 {/* Left column — in 3-pane mode, optionally split into two stacked charts */}
                 <div style={{ ...styles.splitColumn, borderRight: `1px solid ${C.border}` }}>

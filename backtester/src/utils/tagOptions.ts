@@ -7,6 +7,7 @@
 // Every filter group therefore offers its defined tags PLUS any tag id the trades carry in that
 // group, named by its definition when one exists (of any type) and by its id otherwise.
 
+import { RETIRED_TAG_IDS } from './tradeCalculations';
 import type { TagDefinition, TagDefinitionType, Trade } from '../types';
 
 export interface TagFilterOptions {
@@ -28,7 +29,7 @@ export function buildTagFilterOptions(trades: Trade[], definitions: TagDefinitio
   }
   const byId = new Map(definitions.map(d => [d.id, d]));
   const merge = (type: TagDefinitionType, ids: Set<string>): TagDefinition[] => {
-    const defined = definitions.filter(d => d.type === type);
+    const defined = definitions.filter(d => d.type === type && !RETIRED_TAG_IDS.includes(d.id));
     const known = new Set(defined.map(d => d.id));
     const extra = [...ids]
       .filter(id => id && !known.has(id))

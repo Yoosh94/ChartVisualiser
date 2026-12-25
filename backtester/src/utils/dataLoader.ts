@@ -6,19 +6,10 @@ export interface TickerInfo {
   name: string;
   years: number[];
   dataPath: string;
-  /** 'future' = tradable primary, 'reference' = continuous context CFD. Absent = legacy single-symbol. */
-  type?: 'future' | 'reference' | 'index';
-  /** For a tradable: the reference (CFD) symbols that can be overlaid alongside it. User-switchable. */
-  referenceSymbols?: string[];
 }
 
 export interface Manifest {
   tickers: TickerInfo[];
-}
-
-/** Look up a ticker by symbol in a manifest. */
-export function findTicker(manifest: Manifest | null, symbol: string): TickerInfo | undefined {
-  return manifest?.tickers.find(t => t.symbol === symbol);
 }
 
 /** Fetch and parse the data manifest */

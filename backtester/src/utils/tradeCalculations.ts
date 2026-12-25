@@ -1,4 +1,5 @@
 import type { Trade, TradeLeg, Candle, PlaybookStats, TradeDirection, ChartBox } from '../types';
+import { toZoneTime } from './timezone';
 
 /** Maximum allowed RR value (cap for maxRR and potentialMaxRR) */
 const MAX_RR_CAP = 20;
@@ -26,6 +27,10 @@ const SESSION_WINDOWS: { tagId: string; startUTC: number; endUTC: number }[] = [
  *  drawings for Strategy-Builder filtering but excluded from auto-generated labels. */
 export const TIME_BASED_TAG_IDS: string[] = [...SESSION_WINDOWS.map(s => s.tagId), 'am-session', 'pm-session'];
 
+/** Tags whose features were removed. Trades and drawings that carry them keep them, with their names
+ *  and filters; new drawings are not offered them. */
+export const RETIRED_TAG_IDS: string[] = ['gap-context', 'swept-liquidity'];
+
 /**
  * Detect time-based zone tags (session + AM/PM) for a given unix timestamp.
  *
@@ -34,12 +39,12 @@ export const TIME_BASED_TAG_IDS: string[] = [...SESSION_WINDOWS.map(s => s.tagId
  * the user sees on the chart.
  *
  * @param unixSeconds  The start time of the zone (leftmost edge)
- * @param displayTzOffsetHours  Display timezone offset, e.g. 9 for JST
+ * @param ianaZone  Display timezone, e.g. 'Australia/Sydney'
  * @returns Array of tag IDs to auto-apply (e.g. ['asia-session', 'am-session'])
  */
 export function detectTimeBasedZoneTags(
   unixSeconds: number,
-  displayTzOffsetHours: number,
+  ianaZone: string,
 ): string[] {
   const tags: string[] = [];
 
@@ -55,8 +60,7 @@ export function detectTimeBasedZoneTags(
   }
 
   // AM/PM in display timezone
-  const displayDate = new Date((unixSeconds + displayTzOffsetHours * 3600) * 1000);
-  const displayHour = displayDate.getUTCHours();
+  const displayHour = new Date(toZoneTime(unixSeconds, ianaZone) * 1000).getUTCHours();
   tags.push(displayHour < 12 ? 'am-session' : 'pm-session');
 
   return tags;

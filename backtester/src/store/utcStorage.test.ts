@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
 import { db, dbLoadDrawings, dbSaveDrawings } from '../db/database';
 import type { Candle, ChartBox } from '../types';
-import { formatInZone, shiftSpan } from '../utils/timezone';
+import { convertSpan, formatInZone } from '../utils/timezone';
 
 // Everything saved is UTC. The chart timezone only changes how a time is displayed.
 
@@ -26,7 +26,7 @@ const initial = useStore.getState();
 beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('no server in tests')));
   useStore.setState({ ...initial, autoScreenshotOnClose: false }, true);
-  await Promise.all([db.trades.clear(), db.drawings.clear()]);
+  await Promise.all([db.trades.clear(), db.drawings.clear(), db.settings.clear()]);
   useStore.getState().loadData(candles, 'TEST');
 });
 
@@ -39,7 +39,6 @@ describe('drawings', () => {
     s.addBox(box());
     await s.goToDate('2025-01-06');
     await s.goToDate('2025-07-07');
-    expect(useStore.getState().displayTimezoneOffset).toBe(1);
     s.setDisplayTimezone('ET', 'America/New_York');
 
     expect(useStore.getState().boxes[0]).toMatchObject({ startTime: box().startTime, endTime: box().endTime });
@@ -49,7 +48,7 @@ describe('drawings', () => {
   });
 
   it('converts a record saved in chart-timezone time once, and leaves it alone after that', async () => {
-    const jst = 9 * 3600;   // the default chart timezone
+    const jst = 9 * 3600;   // the default chart timezone when those records were saved
     await dbSaveDrawings('TEST', {
       boxes: [box({ startTime: box().startTime + jst, endTime: box().endTime + jst })], lines: [], rays: [], fibs: [], emas: [],
     });
@@ -63,10 +62,40 @@ describe('drawings', () => {
   });
 });
 
+describe('tags saved on a drawing', () => {
+  it('stay as they are when the app opens in another zone', async () => {
+    // 02:30 UTC is the morning in Tokyo and the afternoon in Sydney.
+    const startTime = Date.parse('2024-11-04T02:30:00Z') / 1000;
+    await dbSaveDrawings('TEST', {
+      timeBase: 'utc', boxes: [box({ startTime, endTime: startTime + 3600, zoneTags: ['am-session'] })], lines: [], rays: [], fibs: [], emas: [],
+    });
+
+    await useStore.getState().loadDrawings('TEST');
+
+    expect(useStore.getState().displayTimezoneZone).toBe('Australia/Sydney');
+    expect(useStore.getState().boxes[0].zoneTags).toEqual(['am-session']);
+  });
+});
+
+describe('the day shown', () => {
+  it('starts at Sydney midnight until a zone is chosen, on both sides of a clock change', async () => {
+    const hourly = (from: string, n: number) => Array.from({ length: n }, (_, i) => bar(new Date(Date.parse(from) + i * 3600_000).toISOString(), 100));
+    const s = useStore.getState();
+    s.loadData([...hourly('2024-10-03T00:00:00Z', 45), ...hourly('2024-10-06T21:00:00Z', 24)], 'EURUSD_DUKA');
+
+    await s.goToDate('2024-10-04');
+    expect(useStore.getState().dayCandles[0].time).toBe(at('2024-10-03T14:00:00Z'));
+    await s.goToDate('2024-10-08');
+    expect(useStore.getState().dayCandles[0].time).toBe(at('2024-10-07T13:00:00Z'));
+    // The days shown before it run up to that midnight, with no gap and no overlap.
+    expect(useStore.getState().previousDaysCandles.at(-1)!.time).toBe(at('2024-10-07T12:00:00Z'));
+  });
+});
+
 describe('trades', () => {
   it('a manual close outside UTC picks up the exit zone and stores no local time labels', async () => {
     const s = useStore.getState();
-    expect(s.displayTimezoneOffset).toBe(9);
+    expect(s.displayTimezoneZone).toBe('Australia/Sydney');
     await s.goToDate('2025-01-06');
     s.addBox(box());
 
@@ -91,8 +120,8 @@ describe('display helpers', () => {
     expect(formatInZone(at('2025-01-06T20:00:00Z'), 'Asia/Tokyo', true)).toBe('2025-01-07 05:00 (Tue)');
   });
 
-  it('shifts only the times present in a partial update', () => {
-    expect(shiftSpan({ startTime: 100 }, 60)).toEqual({ startTime: 160 });
-    expect(shiftSpan({ label: 'x' } as { startTime?: number; label: string }, 60)).toEqual({ label: 'x' });
+  it('converts only the times present in a partial update', () => {
+    expect(convertSpan({ startTime: 100 }, t => t + 60)).toEqual({ startTime: 160 });
+    expect(convertSpan({ label: 'x' } as { startTime?: number; label: string }, t => t + 60)).toEqual({ label: 'x' });
   });
 });
