@@ -17,11 +17,12 @@ import { htfProgress, formatRemaining, formatCloseClock } from '../../utils/htfC
 import { measureMove, formatPips, formatPoints, formatSpan, priceFormatFor, type Measurement } from '../../utils/pips';
 import { calculateEMA } from '../../utils/tradeCalculations';
 import { barsForDays, completeFirstCandle, DEFAULT_CONTEXT_DAYS, lastTradingDays } from '../../utils/contextWindow';
-import { isNyseRegularHours, convertSpan } from '../../utils/timezone';
+import { isNyseRegularHours, convertSpan, formatInZone } from '../../utils/timezone';
 import { dayStartHourFor } from '../../utils/tradingDay';
 import { BoxDrawingPrimitive, timeToPixel } from './BoxDrawingPlugin';
-import type { BoxData, LineData, RayData, FibData, SessionBandData } from './BoxDrawingPlugin';
+import type { BoxData, LineData, RayData, FibData, SessionBandData, SessionMarkData } from './BoxDrawingPlugin';
 import { computeExtendedHoursBands } from '../../utils/extendedHours';
+import { SESSIONS, sessionMarks } from '../../utils/sessions';
 
 // Subtle background shading for pre/post-market bars — a faint cool-gray wash, low enough
 // opacity to read as "background", not compete with candles/indicators drawn on top of it.
@@ -819,6 +820,25 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   // Keep ref in sync for mouse handlers
   allCandlesRef.current = allCandles;
 
+  // Looked up in every loaded candle, not just the ones shown: history can start partway through a
+  // session, and its first candle here is then not the open.
+  const replayTime = useStore((s) => s.replayTime);
+  const sessionSwitches = useStore((s) => s.sessionSwitches);
+  const historyStart = (previousDaysCandles[0] ?? visibleCandles[0])?.time;
+  const chartSessionMarks = useMemo<SessionMarkData[]>(() => {
+    if (historyStart === undefined) return [];
+    return sessionMarks({
+      candles: loadedCandles, from: historyStart, replayTime, timeframe, switches: sessionSwitches,
+      isShown: (c) => showExtendedHours || isNyseRegularHours(c.time),
+    }).map(({ session, kind, time }) => ({
+      time: axis.toAxis(time),
+      label: `${session.name} ${kind} ${formatInZone(time, displayTimezoneZone).slice(0, 5)}`,
+      color: session.color,
+      lineStyle: kind === 'open' ? 'solid' : 'dashed',
+      row: SESSIONS.indexOf(session),
+    }));
+  }, [loadedCandles, historyStart, replayTime, timeframe, sessionSwitches, showExtendedHours, axis, displayTimezoneZone]);
+
   // A second, opposite-of-display extended-hours variant — computed only when some visible EMA
   // is actually pinned to the setting OPPOSITE of what's currently shown (e.g. chart showing
   // Pre/Post-excluded candles, but one EMA is configured to include them). Lets an EMA reflect
@@ -989,6 +1009,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         }))
       : [];
     boxPrimitiveRef.current?.updateSessionBands(sessionBands);
+    boxPrimitiveRef.current?.updateSessionMarks(chartSessionMarks, TIMEFRAME_SECONDS[timeframe]);
 
     // Lines
     const syncFilter = (item: { syncAcrossCharts: boolean }) =>
@@ -1019,7 +1040,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     // Depend on allCandles too: whenever the candle set changes (reveal, context growth, split-view
     // re-slice) we re-sync the primitive's candle list AND re-map the drawings together, so a box's
     // time→pixel mapping is never computed against a stale candle list (the split-view bleed).
-  }, [boxes, lines, rays, fibs, chartId, axis, allCandles, showExtendedHours, previousDaysCandles, visibleCandles]);
+  }, [boxes, lines, rays, fibs, chartId, axis, allCandles, showExtendedHours, previousDaysCandles, visibleCandles, chartSessionMarks, timeframe]);
 
   // --------------------------------------------------------------------------
   // Disable chart panning/scrolling when drawing mode is active

@@ -1,4 +1,5 @@
 import type { Trade, TradeLeg, Candle, PlaybookStats, TradeDirection, ChartBox } from '../types';
+import { SESSIONS, sessionsAt } from './sessions';
 import { toZoneTime } from './timezone';
 
 /** Maximum allowed RR value (cap for maxRR and potentialMaxRR) */
@@ -8,24 +9,9 @@ const MAX_RR_CAP = 20;
 // Time-based zone tag auto-detection
 // ============================================================
 
-/**
- * Session windows in UTC hours.
- *
- * Asia/Tokyo:  00:00–07:00 UTC  (09:00–16:00 JST — covers pre-market & cash)
- * London:      07:00–16:00 UTC  (08:00–17:00 BST / 07:00–16:00 GMT)
- * US (NY):     13:00–21:00 UTC  (09:00–17:00 EDT / 08:00–16:00 EST — wide to cover pre-market)
- *
- * Overlaps are intentional — a zone drawn at 14:00 UTC gets both London & US.
- */
-const SESSION_WINDOWS: { tagId: string; startUTC: number; endUTC: number }[] = [
-  { tagId: 'asia-session',   startUTC: 0,  endUTC: 7  },
-  { tagId: 'london-session', startUTC: 7,  endUTC: 16 },
-  { tagId: 'us-session',     startUTC: 13, endUTC: 21 },
-];
-
 /** Every tag ID detectTimeBasedZoneTags can auto-apply (sessions + AM/PM). These are kept on
  *  drawings for Strategy-Builder filtering but excluded from auto-generated labels. */
-export const TIME_BASED_TAG_IDS: string[] = [...SESSION_WINDOWS.map(s => s.tagId), 'am-session', 'pm-session'];
+export const TIME_BASED_TAG_IDS: string[] = [...SESSIONS.map(s => s.tagId), 'am-session', 'pm-session'];
 
 /** Tags whose features were removed. Trades and drawings that carry them keep them, with their names
  *  and filters; new drawings are not offered them. */
@@ -34,7 +20,7 @@ export const RETIRED_TAG_IDS: string[] = ['gap-context', 'swept-liquidity'];
 /**
  * Detect time-based zone tags (session + AM/PM) for a given unix timestamp.
  *
- * Sessions are determined from UTC hour.
+ * Sessions use their own local hours (sessions.ts).
  * AM/PM is determined from the **display timezone** so it matches what
  * the user sees on the chart.
  *
@@ -46,18 +32,7 @@ export function detectTimeBasedZoneTags(
   unixSeconds: number,
   ianaZone: string,
 ): string[] {
-  const tags: string[] = [];
-
-  // UTC hour of the candle
-  const utcDate = new Date(unixSeconds * 1000);
-  const utcHour = utcDate.getUTCHours() + utcDate.getUTCMinutes() / 60;
-
-  // Session detection (UTC-based)
-  for (const session of SESSION_WINDOWS) {
-    if (utcHour >= session.startUTC && utcHour < session.endUTC) {
-      tags.push(session.tagId);
-    }
-  }
+  const tags = sessionsAt(unixSeconds).map(s => s.tagId);
 
   // AM/PM in display timezone
   const displayHour = new Date(toZoneTime(unixSeconds, ianaZone) * 1000).getUTCHours();

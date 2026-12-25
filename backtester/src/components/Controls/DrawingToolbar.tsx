@@ -4,6 +4,7 @@ import { useStore } from '../../store/useStore';
 import type { Timeframe, ChartTool } from '../../types';
 import { TIMEFRAMES } from '../../utils/aggregation';
 import { formatInZone } from '../../utils/timezone';
+import { SESSIONS } from '../../utils/sessions';
 import { RETIRED_TAG_IDS } from '../../utils/tradeCalculations';
 
 // ============================================================
@@ -164,6 +165,8 @@ function DrawingToolbar() {
   const updateEMA = useStore((s) => s.updateEMA);
   const showExtendedHours = useStore((s) => s.showExtendedHours);
   const toggleExtendedHours = useStore((s) => s.toggleExtendedHours);
+  const sessionSwitches = useStore((s) => s.sessionSwitches);
+  const toggleSession = useStore((s) => s.toggleSession);
 
   // Local state for line/ray-specific settings (not in store's drawingSettings)
   const [lineWidth, setLineWidth] = useState<number>(2);
@@ -653,6 +656,29 @@ function DrawingToolbar() {
       >
         {showExtendedHours ? 'Pre/Post: ON' : 'Pre/Post: OFF'}
       </button>
+
+      {/* ---- Trading sessions marked on the charts ---- */}
+      <span style={{ display: 'flex', gap: 3 }}>
+        {SESSIONS.map(({ id, name, color }) => {
+          const on = sessionSwitches[id];
+          return (
+            <button
+              key={id}
+              onClick={() => toggleSession(id)}
+              aria-pressed={on}
+              style={{
+                ...smallBtn,
+                color: on ? color : colors.muted,
+                borderColor: on ? color : colors.border,
+                fontWeight: on ? 600 : 400,
+              }}
+              title={`${on ? 'Hide' : 'Mark'} the ${name} session's open and close (charts up to 1 hour)`}
+            >
+              {name}
+            </button>
+          );
+        })}
+      </span>
 
       {/* ===== Zone Tag Picker Dropdown ===== */}
       {showZoneTagPicker && activeDrawingTool === 'box' && (

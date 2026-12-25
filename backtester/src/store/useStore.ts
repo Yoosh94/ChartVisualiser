@@ -38,6 +38,7 @@ import type { TickerInfo, Manifest } from '../utils/dataLoader';
 import { lowerBoundByTime } from '../utils/reveal';
 import { candleEnd, countEnded, firstEndingFrom, previousClose, skipTarget } from '../utils/replay';
 import { passMinutes } from '../utils/tradeStep';
+import { ALL_SESSIONS_ON, type SessionId, type SessionSwitches } from '../utils/sessions';
 import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
 import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
 import { serverLoad, serverSave } from '../utils/serverStore';
@@ -214,6 +215,10 @@ interface AppStore {
   // off to filter down to NYSE regular hours only (09:30-16:00 America/New_York, DST-aware).
   showExtendedHours: boolean;
   toggleExtendedHours: () => void;
+
+  // ---- Trading sessions marked on the charts ----
+  sessionSwitches: SessionSwitches;
+  toggleSession: (id: SessionId) => void;
 
   // ---- Split View ----
   splitView: SplitViewConfig;
@@ -393,15 +398,17 @@ export const useStore = create<AppStore>((set, get) => ({
 
   loadManifest: async () => {
     const manifest = await fetchManifest();
-    const [savedContextDays, autoShot] = await Promise.all([
+    const [savedContextDays, autoShot, savedSessions] = await Promise.all([
       dbLoadSetting<Partial<Record<Timeframe, number>>>('contextDaysByTimeframe'),
       dbLoadSetting<boolean>('autoScreenshotOnClose'),
+      dbLoadSetting<Partial<SessionSwitches>>('sessionSwitches'),
     ]);
     set({
       manifest,
       availableTickers: manifest.tickers,
       contextDaysByTimeframe: mergeContextDays(savedContextDays),
       autoScreenshotOnClose: autoShot ?? true,
+      sessionSwitches: { ...ALL_SESSIONS_ON, ...savedSessions },
     });
     get().syncContextWindow();   // align previousDayCount with the hydrated per-timeframe config
     const first = manifest.tickers[0];
@@ -1412,6 +1419,13 @@ export const useStore = create<AppStore>((set, get) => ({
   showExtendedHours: true,
   toggleExtendedHours: () => set({ showExtendedHours: !get().showExtendedHours }),
 
+  sessionSwitches: ALL_SESSIONS_ON,
+  toggleSession: (id) => {
+    const sessionSwitches = { ...get().sessionSwitches, [id]: !get().sessionSwitches[id] };
+    set({ sessionSwitches });
+    dbSaveSetting('sessionSwitches', sessionSwitches);
+  },
+
   // ---- Split View ----
   // The trade chart is always the one on rightTimeframe; the default 3-pane layout stacks the
   // LEFT (context) side so that chart keeps its full height.
@@ -1452,7 +1466,7 @@ export const useStore = create<AppStore>((set, get) => ({
     // Start with manually selected zone tags
     const manualTags = box.zoneTags?.length ? box.zoneTags : [...get().activeZoneTags];
 
-    // Auto-detect time-based (session + AM/PM) tags from the start edge (UTC, as are the sessions).
+    // Auto-detect time-based (session + AM/PM) tags from the start edge.
     const timeTags = detectTimeBasedZoneTags(Math.min(box.startTime, box.endTime), get().displayTimezoneZone);
 
     // Keep ALL tags (manual + session) for filtering, but build the label from NON-session tags

@@ -6,7 +6,9 @@ import type {
   Time,
   ISeriesApi,
   IChartApi,
+  Logical,
 } from 'lightweight-charts';
+import { lowerBoundByTime } from '../../utils/reveal';
 import type {
   CanvasRenderingTarget2D,
   BitmapCoordinatesRenderingScope,
@@ -71,6 +73,16 @@ export interface SessionBandData {
   fillColor: string;
 }
 
+/** A labelled vertical line across the pane, where a trading session opens or closes. */
+export interface SessionMarkData {
+  time: number;
+  label: string;
+  color: string;
+  lineStyle: 'solid' | 'dashed';
+  /** Labels in different rows never overlap. */
+  row: number;
+}
+
 /** Candle timestamps used for time→pixel mapping */
 interface CandleTime {
   time: number;
@@ -129,6 +141,19 @@ export function timeToPixel(
   return pxLo + (pxHi - pxLo) * frac;
 }
 
+/** Where a session mark goes: as far along its candle as its time is, so a close at a candle's end
+ *  sits on the next candle. When prices stopped by then, it sits halfway to the next candle, which can
+ *  be days later. Null before the first candle. */
+export function markToPixel(chart: IChartApi, candles: CandleTime[], time: number, candleSeconds: number): number | null {
+  const i = lowerBoundByTime(candles, time + 1) - 1;   // the last candle that starts by `time`
+  if (i < 0) return null;
+  const x = chart.timeScale().logicalToCoordinate(i as Logical);
+  if (x == null) return null;
+  const along = Math.min(1, (time - candles[i].time) / candleSeconds);
+  const beforeGap = i + 1 < candles.length && candles[i + 1].time - candles[i].time > candleSeconds;
+  return x + chart.timeScale().options().barSpacing * (beforeGap && along === 1 ? 0.5 : along);
+}
+
 // ---------------------------------------------------------------------------
 // Helper: apply line dash style
 // ---------------------------------------------------------------------------
@@ -144,6 +169,10 @@ function applyDash(ctx: CanvasRenderingContext2D, style: string, ratio: number):
 // ---------------------------------------------------------------------------
 // Renderer
 // ---------------------------------------------------------------------------
+
+/** Where the first row of session labels sits, below the chart's title, and the height of each row (px). */
+const SESSION_LABEL_TOP = 36;
+const SESSION_LABEL_HEIGHT = 13;
 
 class DrawingsPaneRenderer implements IPrimitivePaneRenderer {
   private _source: DrawingsPrimitive;
@@ -175,6 +204,35 @@ class DrawingsPaneRenderer implements IPrimitivePaneRenderer {
         ctx.save();
         ctx.fillStyle = band.fillColor;
         ctx.fillRect(Math.min(x1, x2), 0, Math.abs(x2 - x1), scope.bitmapSize.height);
+        ctx.restore();
+      }
+
+      // ---- Session opens and closes ---- also behind the candles and drawings.
+      const labelEnds: number[] = [];   // per row, the right edge of the last label drawn
+      for (const mark of this._source.sessionMarks) {
+        const xRaw = markToPixel(chart, candles, mark.time, this._source.candleSeconds);
+        if (xRaw == null || xRaw < 0 || xRaw > scope.mediaSize.width) continue;
+        const x = Math.round(xRaw * hr);
+
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = mark.color;
+        ctx.lineWidth = Math.max(1, Math.floor(hr));
+        applyDash(ctx, mark.lineStyle, hr);
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, scope.bitmapSize.height);
+        ctx.stroke();
+
+        // Zoomed out, leave out a label that would cover the one before it.
+        const labelX = x + 4 * hr;
+        if (labelX >= (labelEnds[mark.row] ?? 0)) {
+          ctx.globalAlpha = 0.9;
+          ctx.font = `${10 * vr}px sans-serif`;
+          ctx.fillStyle = mark.color;
+          ctx.fillText(mark.label, labelX, (SESSION_LABEL_TOP + mark.row * SESSION_LABEL_HEIGHT) * vr);
+          labelEnds[mark.row] = labelX + ctx.measureText(mark.label).width + 4 * hr;
+        }
         ctx.restore();
       }
 
@@ -389,6 +447,8 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private _rays: RayData[] = [];
   private _fibs: FibData[] = [];
   private _sessionBands: SessionBandData[] = [];
+  private _sessionMarks: SessionMarkData[] = [];
+  private _candleSeconds = 60;
   private _candleTimes: CandleTime[] = [];
   private _paneViews: readonly IPrimitivePaneView[];
 
@@ -435,11 +495,20 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this._requestUpdate();
   }
 
+  /** `marks` must be in time order. `candleSeconds` is the length of this chart's candles. */
+  updateSessionMarks(marks: SessionMarkData[], candleSeconds: number): void {
+    this._sessionMarks = marks;
+    this._candleSeconds = candleSeconds;
+    this._requestUpdate();
+  }
+
   get boxes(): BoxData[] { return this._boxes; }
   get lines(): LineData[] { return this._lines; }
   get rays(): RayData[] { return this._rays; }
   get fibs(): FibData[] { return this._fibs; }
   get sessionBands(): SessionBandData[] { return this._sessionBands; }
+  get sessionMarks(): SessionMarkData[] { return this._sessionMarks; }
+  get candleSeconds(): number { return this._candleSeconds; }
   get candleTimes(): CandleTime[] { return this._candleTimes; }
   get chart(): IChartApi { return this._chart; }
   get series(): ISeriesApi<'Candlestick'> { return this._series; }
