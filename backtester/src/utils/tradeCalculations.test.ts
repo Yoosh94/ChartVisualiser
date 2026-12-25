@@ -664,7 +664,7 @@ describe('recalculateTradeTotals', () => {
 
 describe('calculatePlaybookStats', () => {
   it('returns zero stats for an empty trade array', () => {
-    const stats = calculatePlaybookStats(1, 'Test Playbook', []);
+    const stats = calculatePlaybookStats('pb', 'Test Playbook', []);
     expect(stats.totalTrades).toBe(0);
     expect(stats.winRate).toBe(0);
     expect(stats.profitFactor).toBe(0);
@@ -673,7 +673,7 @@ describe('calculatePlaybookStats', () => {
 
   it('returns zero stats when no trades are closed', () => {
     const openTrade = makeTrade({ status: 'active', pnl: 10 });
-    const stats = calculatePlaybookStats(1, 'Test', [openTrade]);
+    const stats = calculatePlaybookStats('pb', 'Test', [openTrade]);
     expect(stats.totalTrades).toBe(0);
   });
 
@@ -685,9 +685,9 @@ describe('calculatePlaybookStats', () => {
       makeTrade({ status: 'closed', pnl: -7, rMultiple: -1.4, riskReward: 1.4, duration: 800, maxRR: 0.2 }),
     ];
 
-    const stats = calculatePlaybookStats(1, 'Breakout', trades);
+    const stats = calculatePlaybookStats('pb', 'Breakout', trades);
 
-    expect(stats.playbookId).toBe(1);
+    expect(stats.playbookUid).toBe('pb');
     expect(stats.playbookName).toBe('Breakout');
     expect(stats.totalTrades).toBe(4);
     expect(stats.wins).toBe(2);
@@ -741,7 +741,7 @@ describe('calculatePlaybookStats', () => {
       makeTrade({ status: 'closed', pnl: 4 }),
     ];
 
-    const stats = calculatePlaybookStats(1, 'Test', trades);
+    const stats = calculatePlaybookStats('pb', 'Test', trades);
     expect(stats.consecutiveWins).toBe(3);
     expect(stats.consecutiveLosses).toBe(2);
   });
@@ -752,7 +752,7 @@ describe('calculatePlaybookStats', () => {
       makeTrade({ status: 'closed', pnl: 5 }),
     ];
 
-    const stats = calculatePlaybookStats(1, 'Test', trades);
+    const stats = calculatePlaybookStats('pb', 'Test', trades);
     expect(stats.profitFactor).toBe(Infinity);
   });
 
@@ -762,7 +762,7 @@ describe('calculatePlaybookStats', () => {
       makeTrade({ status: 'closed', pnl: -5 }),
     ];
 
-    const stats = calculatePlaybookStats(1, 'Test', trades);
+    const stats = calculatePlaybookStats('pb', 'Test', trades);
     expect(stats.profitFactor).toBe(0);
   });
 
@@ -773,7 +773,7 @@ describe('calculatePlaybookStats', () => {
       makeTrade({ status: 'closed', pnl: -5 }),
     ];
 
-    const stats = calculatePlaybookStats(1, 'Test', trades);
+    const stats = calculatePlaybookStats('pb', 'Test', trades);
     expect(stats.breakeven).toBe(1);
     expect(stats.wins).toBe(1);
     expect(stats.losses).toBe(1);
@@ -788,7 +788,7 @@ describe('calculatePlaybookStats', () => {
       makeTrade({ status: 'closed', pnl: 7 }),
     ];
 
-    const stats = calculatePlaybookStats(1, 'Test', trades);
+    const stats = calculatePlaybookStats('pb', 'Test', trades);
     expect(stats.consecutiveWins).toBe(2); // first two, not four
   });
 });

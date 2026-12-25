@@ -1,6 +1,6 @@
 // Server-side mirror of tag definitions, so a tag created in one browser profile — or written to
-// the Node server by a script — is defined in every browser, the same guarantee playbookSync.ts
-// gives playbooks.
+// the Node server by a script — is defined in every browser, the same guarantee tradeSync.ts
+// gives trades.
 //
 // Before this existed, trades synced but tag definitions did not. A trade stores tag IDS in its
 // metadata (e.g. "sweep-reclaim"); the name and colour live only in the definition, which sat in the
@@ -13,8 +13,8 @@
 // never come back. Each side's latest change (add, edit or delete) is compared by time instead; see
 // tagSyncDirection().
 //
-// All calls are fail-soft (serverStore returns null/false/[] when the server is down) → the app
-// keeps working off the local cache.
+// While the server is down the app keeps working off the local cache, and serverStore keeps trying the
+// saves that failed.
 
 import type { TagDefinition } from '../types';
 import { serverSave, serverList } from './serverStore';
@@ -38,7 +38,8 @@ export function serverSaveTagDefinition(tag: TagDefinition): Promise<boolean> {
   return serverSave(TAGS, tag.id, tag);
 }
 
-export function serverListTagDefinitions(): Promise<TagDefinition[]> {
+/** Every tag on the server, or null when it cannot be reached. */
+export function serverListTagDefinitions(): Promise<TagDefinition[] | null> {
   return serverList<TagDefinition>(TAGS);
 }
 

@@ -23,7 +23,7 @@ export const TAG_GROUPS = {
   interaction: 'interactionTags',
 };
 
-/** Must match playbookSync.ts normalizePlaybookName: trim + collapse whitespace + casefold. */
+/** Must match playbookStore.ts normalizePlaybookName: trim + collapse whitespace + casefold. */
 export function normalizePlaybookName(name) {
   return String(name ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }

@@ -1,14 +1,15 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import process from 'node:process'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      // Forward AI Analyze requests to the local Node proxy (npm run server).
+      // The local Node server: saved data and AI (npm start runs it with the app).
       '/api': {
-        target: 'http://localhost:8787',
+        target: `http://localhost:${process.env.AI_PROXY_PORT || 8787}`,
         changeOrigin: true,
       },
     },

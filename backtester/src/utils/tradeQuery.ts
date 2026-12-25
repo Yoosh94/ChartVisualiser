@@ -88,16 +88,16 @@ export function localRows(items: Trade[]): TradeListRow[] {
 /**
  * Rows for a page the server served, each paired with this browser's copy by uid.
  *
- * A server document carries the `id` and `playbookId` of whichever browser last saved it — both are
- * per-browser autoincrements — so they are replaced with this browser's values (or dropped), never
- * used: editing by the server's `id` would change an unrelated local trade.
+ * A server document carries the `id` of whichever browser last saved it — a per-browser autoincrement —
+ * so it is replaced with this browser's value (or dropped), never used: editing by the server's `id`
+ * would change an unrelated local trade.
  */
 export function mergeServerRows(items: Trade[], localByUid: ReadonlyMap<string, Trade>): TradeListRow[] {
   return items.map((s) => {
     const local = s.uid ? localByUid.get(s.uid) : undefined;
-    if (!local) return { key: rowKey(s), trade: { ...s, id: undefined, playbookId: undefined }, sync: 'missing' };
+    if (!local) return { key: rowKey(s), trade: { ...s, id: undefined }, sync: 'missing' };
     if (tradeStamp(s) > tradeStamp(local)) {
-      return { key: rowKey(s), trade: { ...s, id: local.id, playbookId: local.playbookId }, sync: 'stale' };
+      return { key: rowKey(s), trade: { ...s, id: local.id }, sync: 'stale' };
     }
     return { key: rowKey(s), trade: local, sync: 'ok' };
   });

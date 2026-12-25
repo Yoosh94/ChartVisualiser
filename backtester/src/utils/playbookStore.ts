@@ -1,0 +1,200 @@
+// Playbooks. Their only saved copy is on the server; the app keeps the loaded list in memory.
+//
+// A trade is linked to its playbook by `playbookUid`, so a rename does not break the link. Trades from
+// before that carry only the playbook's name and are linked by it once (see tradesToLink).
+
+import type { Playbook, Trade } from '../types';
+import { db, clearDeletedPlaybookUids, getDeletedPlaybookUids, type BrowserPlaybook } from '../db/database';
+import { hasRevision, serverListVersioned, serverPutVersionedOnce, serverSaveVersioned } from './serverStore';
+
+const PLAYBOOKS = 'playbooks';
+
+/** A stable, browser-independent playbook id. */
+export function newPlaybookUid(): string {
+  try {
+    return `pb-${crypto.randomUUID()}`;
+  } catch {
+    return `pb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+/** Trim + collapse whitespace + casefold, so "8:45 Sweep " and "8:45 sweep" are one setup. */
+export function normalizePlaybookName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** The uid of a playbook from before uids: derived from its name, so every browser gets the same one. */
+export function legacyPlaybookUid(name: string): string {
+  const key = normalizePlaybookName(name);
+  // FNV-1a, 32-bit. Not a security hash, just a stable spread over a short name.
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `pbl-${h.toString(36)}-${key.length.toString(36)}`;
+}
+
+/** Milliseconds since epoch of a playbook's last change. */
+function changedAt(p: Pick<Playbook, 'createdAt' | 'updatedAt'>): number {
+  const ms = new Date(p.updatedAt ?? p.createdAt).getTime();
+  return isFinite(ms) ? ms : 0;
+}
+
+const sameName = (a: string, b: string) => normalizePlaybookName(a) === normalizePlaybookName(b);
+
+// ============================================================
+// Loading and saving
+// ============================================================
+
+/**
+ * The playbooks to show: the server's, except that a change it does not have yet stays as it is on
+ * screen. Null when the server cannot be reached.
+ */
+export async function loadPlaybooks(onScreen: () => Playbook[]): Promise<Playbook[] | null> {
+  const listed = await serverListVersioned<Playbook>(PLAYBOOKS);
+  if (!listed) return null;
+  const saved = listed.docs.filter(p => !p.deletedAt && !listed.isUnsaved(p.uid));
+  const unsaved = onScreen().filter(p => listed.isUnsaved(p.uid));
+  return [...saved, ...unsaved]
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+}
+
+export function savePlaybook(playbook: Playbook): Promise<boolean> {
+  return serverSaveVersioned(PLAYBOOKS, playbook.uid, playbook);
+}
+
+/** Delete a playbook. The server keeps it marked as deleted, so no browser copies it up again. */
+export function deletePlaybook(playbook: Playbook): Promise<boolean> {
+  return serverSaveVersioned(PLAYBOOKS, playbook.uid, { ...playbook, deletedAt: new Date() });
+}
+
+/** Apply an edit. A rename keeps the old name, for trades not yet linked by uid. */
+export function editedPlaybook(playbook: Playbook, updates: Partial<Playbook>): Playbook {
+  const next: Playbook = { ...playbook, ...updates, uid: playbook.uid, updatedAt: updates.updatedAt ?? new Date() };
+  if (!sameName(next.name, playbook.name)) {
+    next.formerNames = [...new Set([...(playbook.formerNames ?? []), playbook.name])];
+  }
+  return next;
+}
+
+// ============================================================
+// Trades and their playbooks
+// ============================================================
+
+/** The playbook a trade belongs to: by uid, or by name for a trade that has never been linked. */
+export function playbookOf(trade: Pick<Trade, 'playbookUid' | 'playbookName'>, playbooks: Playbook[]): Playbook | undefined {
+  if (trade.playbookUid) return playbooks.find(p => p.uid === trade.playbookUid);
+  const name = trade.playbookName;
+  if (!name) return undefined;
+  return playbooks.find(p => sameName(p.name, name))
+    ?? playbooks.find(p => p.formerNames?.some(former => sameName(former, name)));
+}
+
+/** The playbook name to show for a trade. One whose playbook was deleted keeps the name it had. */
+export function playbookNameOf(trade: Pick<Trade, 'playbookUid' | 'playbookName'>, playbooks: Playbook[]): string | undefined {
+  return playbookOf(trade, playbooks)?.name ?? trade.playbookName;
+}
+
+/** Trades that name a playbook but are not linked to it yet, each with the uid to link it to. */
+export function tradesToLink(trades: Trade[], playbooks: Playbook[]): { trade: Trade; playbookUid: string }[] {
+  return trades.flatMap(trade => {
+    const playbook = trade.playbookUid ? undefined : playbookOf(trade, playbooks);
+    return playbook ? [{ trade, playbookUid: playbook.uid }] : [];
+  });
+}
+
+// ============================================================
+// Moving playbooks out of the browser
+// ============================================================
+
+const toPlaybook = (row: BrowserPlaybook): Playbook => {
+  const playbook = { ...row, uid: row.uid ?? legacyPlaybookUid(row.name) };
+  delete playbook.id;
+  return playbook;
+};
+
+/** The old app rebuilt a playbook when a trade still used a name it had before a rename. That copy has the
+ *  same uid as the renamed one and a later date, but nothing the user entered. */
+const isRebuilt = (p: Playbook) => p.description === 'Recovered from trades that referenced it' && !p.rules;
+
+/** Which copy of one playbook to keep, given the browser's and the server's. */
+function mergedPlaybook(mine: Playbook, theirs: Playbook): Playbook {
+  const keepMine = isRebuilt(mine) === isRebuilt(theirs) ? changedAt(mine) > changedAt(theirs) : isRebuilt(theirs);
+  if (keepMine) return editedPlaybook(theirs, { ...mine, description: mine.description, rules: mine.rules });
+  const known = [theirs.name, ...(theirs.formerNames ?? [])].some(name => sameName(name, mine.name));
+  // Trades may still carry this browser's name for it.
+  return known ? theirs : { ...theirs, formerNames: [...(theirs.formerNames ?? []), mine.name] };
+}
+
+/**
+ * Copy up what this browser still holds from when it kept its own playbooks: any the server is missing,
+ * and any changed here more recently. Playbooks the user deleted are not copied. Each one leaves the
+ * browser once the server has it, so this has nothing to do after it has finished, and can be repeated
+ * until it has.
+ */
+export async function movePlaybooksToServer(): Promise<void> {
+  const [rows, deletedHere] = await Promise.all([db.playbooks.toArray(), getDeletedPlaybookUids()]);
+  if (rows.length === 0 && deletedHere.size === 0) return;
+  const listed = await serverListVersioned<Playbook>(PLAYBOOKS);
+  if (!listed) return;
+  const docs = new Map(listed.docs.map(p => [p.uid, p]));
+
+  // A delete that never reached the server. A playbook saved since then was kept on purpose.
+  for (const uid of deletedHere) {
+    const doc = docs.get(uid);
+    if (!doc || doc.deletedAt || hasRevision(PLAYBOOKS, uid)) continue;
+    const deleted = { ...doc, deletedAt: new Date() };
+    if (await serverPutVersionedOnce(PLAYBOOKS, uid, deleted) !== 'saved') return;
+    docs.set(uid, deleted);
+  }
+
+  for (const row of rows) {
+    const mine = toPlaybook(row);
+    if (!deletedHere.has(mine.uid) && !docs.get(mine.uid)?.deletedAt) {
+      const theirs = docs.get(mine.uid)
+        ?? [...docs.values()].find(p => !p.deletedAt && sameName(p.name, mine.name));
+      const next = theirs ? mergedPlaybook(mine, theirs) : mine;
+      if (next !== theirs) {
+        if (await serverPutVersionedOnce(PLAYBOOKS, next.uid, next) !== 'saved') return;
+        docs.set(next.uid, next);
+      }
+    }
+    await db.playbooks.delete(row.id!);
+  }
+  await clearDeletedPlaybookUids();
+}
+
+// ============================================================
+// Import
+// ============================================================
+
+/**
+ * Add an export's playbooks to the server. One that is already there keeps the server's version, and one
+ * that was deleted comes back. Returns the uid each of the file's playbooks now has, by its uid and by
+ * its old browser id. Throws when the server does not take one; importing again then finishes the rest.
+ */
+export async function importPlaybooks(rows: BrowserPlaybook[]): Promise<Map<string | number, string>> {
+  const listed = await serverListVersioned<Playbook>(PLAYBOOKS);
+  if (!listed) throw new Error('the server is not running.');
+  const docs = new Map(listed.docs.map(p => [p.uid, p]));
+  const uids = new Map<string | number, string>();
+  for (const row of rows) {
+    const mine = toPlaybook(row);
+    delete mine.deletedAt;
+    const same = docs.get(mine.uid);
+    const theirs = same && !same.deletedAt
+      ? same
+      : [...docs.values()].find(p => !p.deletedAt && sameName(p.name, mine.name));
+    if (!theirs) {
+      if (await serverPutVersionedOnce(PLAYBOOKS, mine.uid, mine) !== 'saved') {
+        throw new Error('the server did not save every playbook. Import the file again to finish.');
+      }
+      docs.set(mine.uid, mine);
+    }
+    const uid = theirs?.uid ?? mine.uid;
+    uids.set(mine.uid, uid);
+    if (row.id != null) uids.set(row.id, uid);
+  }
+  return uids;
+}

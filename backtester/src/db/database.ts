@@ -1,8 +1,13 @@
 import Dexie, { type Table } from 'dexie';
 import type { Trade, Playbook, TagCategory, TagDefinition, ChartDrawings } from '../types';
-import { legacyPlaybookUid, normalizePlaybookName, DELETED_PLAYBOOKS_SETTING } from '../utils/playbookSync';
 import { DELETED_TAGS_SETTING } from '../utils/tagSync';
 import { DELETED_TRADES_SETTING } from '../utils/tradeSync';
+
+/** A playbook as browsers stored it before the server held the only copy. */
+export type BrowserPlaybook = Omit<Playbook, 'uid'> & { id?: number; uid?: string };
+
+/** Playbooks deleted in this browser before the server held the only copy. */
+const DELETED_PLAYBOOKS_SETTING = 'deletedPlaybookUids';
 
 interface DrawingsRecord {
   symbol: string;
@@ -28,7 +33,8 @@ export interface TradeScreenshotsRecord {
 
 class BacktesterDB extends Dexie {
   trades!: Table<Trade>;
-  playbooks!: Table<Playbook>;
+  /** Only what is still to be moved to the server; see movePlaybooksToServer(). */
+  playbooks!: Table<BrowserPlaybook>;
   tagCategories!: Table<TagCategory>;
   tagDefinitions!: Table<TagDefinition>;
   drawings!: Table<DrawingsRecord>;
@@ -101,8 +107,7 @@ class BacktesterDB extends Dexie {
       tradeScreenshots: 'tradeId',
     });
 
-    // v8: index playbooks by `uid` so they sync to the server like trades. Existing rows get a
-    // uid derived from their name — see legacyPlaybookUid() for why the name, not the id.
+    // v8: index playbooks by `uid`.
     this.version(8).stores({
       trades: '++id, uid, datasetName, symbol, backtestDate, playbookId, status, createdAt',
       playbooks: '++id, uid, name, createdAt',
@@ -111,11 +116,6 @@ class BacktesterDB extends Dexie {
       drawings: 'symbol',
       settings: 'key',
       tradeScreenshots: 'tradeId',
-    }).upgrade(async tx => {
-      const table = tx.table('playbooks');
-      for (const p of await table.toArray()) {
-        if (!p.uid && p.id != null) await table.update(p.id, { uid: legacyPlaybookUid(p.name) });
-      }
     });
   }
 }
@@ -150,6 +150,12 @@ export async function upsertTradeByUid(trade: Trade): Promise<number> {
   return db.trades.add(rest);
 }
 
+/** Link a trade to its playbook. Not an edit by the user, so `updatedAt` stays: a newer date would beat an
+ *  edit that another browser has not sent yet. */
+export async function linkTrade(id: number, playbookUid: string): Promise<void> {
+  await db.trades.update(id, { playbookUid });
+}
+
 export async function deleteTrade(id: number): Promise<void> {
   await db.trades.delete(id);
 }
@@ -170,181 +176,8 @@ export async function getTradesBySymbol(symbol: string): Promise<Trade[]> {
     .toArray();
 }
 
-export async function getTradesByPlaybook(playbookId: number): Promise<Trade[]> {
-  return db.trades
-    .where({ playbookId })
-    .toArray();
-}
-
 export async function getAllTrades(): Promise<Trade[]> {
   return db.trades.toArray();
-}
-
-// ============================================================
-// Playbook operations
-// ============================================================
-
-export async function savePlaybook(playbook: Playbook): Promise<number> {
-  // Only stamp a timestamp the caller didn't supply. A row arriving from the server carries the
-  // instant it was actually last edited; overwriting that with "now" made every pulled row look
-  // newer than the server copy, so the next sync pushed it straight back up — a permanent loop,
-  // and it left newest-wins comparisons meaningless.
-  if (!playbook.createdAt) playbook.createdAt = new Date();
-  if (!playbook.updatedAt) playbook.updatedAt = new Date();
-  return db.playbooks.add(playbook);
-}
-
-export async function updatePlaybook(id: number, updates: Partial<Playbook>): Promise<void> {
-  if (!updates.updatedAt) updates.updatedAt = new Date();
-  await db.playbooks.update(id, updates);
-}
-
-export async function deletePlaybook(id: number): Promise<void> {
-  await db.playbooks.delete(id);
-}
-
-export async function getAllPlaybooks(): Promise<Playbook[]> {
-  return db.playbooks.toArray();
-}
-
-export interface PlaybookRepair {
-  /** Playbooks that existed only as a label on a trade, and have now been recreated. */
-  created: Playbook[];
-  /** Trades whose playbookId pointed at the wrong local row and has been corrected. */
-  retagged: number;
-  /** Duplicate rows for a setup that already had one, removed. */
-  deduped: number;
-  /** Uids of rows merged away — the caller tombstones these so the server stops serving them. */
-  mergedUids: string[];
-}
-
-/**
- * Make the local playbooks table and the trades agree.
- *
- * Two things went wrong while playbooks did not sync, and both are repaired here:
- *
- *  1. A trade can name a playbook that has no row in THIS browser, because the setup was created
- *     in another profile and only the trades travelled. Those rows are recreated from the name
- *     the trade carries.
- *  2. `playbookId` is a per-browser `++id`, so a synced trade's id can point at an unrelated
- *     local setup (id 3 was "8:45 sweep" in one profile and "15 min IFVG" in another — the 45
- *     trades of the first were being counted into the stats of the second). Trades are therefore
- *     re-keyed by NAME, the only field that means the same thing in every browser.
- *
- * `playbookName` on the trade is treated as the source of truth and is never rewritten, so this
- * only ever adds playbooks and re-points ids — no trade or playbook is deleted or merged.
- * Idempotent: safe on every load and after every sync.
- */
-export async function reconcilePlaybooks(): Promise<PlaybookRepair> {
-  const [playbooks, trades, tombstoned] = await Promise.all([
-    db.playbooks.toArray(),
-    db.trades.toArray(),
-    getDeletedPlaybookUids(),
-  ]);
-
-  // Backfill uid on anything that predates v8 (or arrived from an older client).
-  for (const p of playbooks) {
-    if (!p.uid && p.id != null) {
-      p.uid = legacyPlaybookUid(p.name);
-      await db.playbooks.update(p.id, { uid: p.uid });
-    }
-  }
-
-  // Collapse duplicate rows for one setup, keyed on the NAME. Two rows with the same name are the
-  // same setup however they arose: two concurrent pulls (React StrictMode mounts the app twice in
-  // dev), a sync racing a local edit, or the same setup entered separately in two browser profiles
-  // and so carrying two different uids. Lowest id survives; the trades are re-keyed by name below,
-  // so nothing is orphaned by the delete.
-  const survivors = new Map<string, Playbook>();
-  const duplicates: number[] = [];
-  const mergedUids: string[] = [];
-  // Which of two same-named rows survives must not depend on `id`: that is a per-browser
-  // autoincrement, so each profile would keep a different one, tombstone the other's choice, and
-  // the two would undo each other forever. Rank on browser-independent facts instead — the row
-  // whose uid is the canonical one for that name first, then the oldest, then the uid itself.
-  const rank = (p: Playbook): [number, number, string, number] => [
-    p.uid && p.uid === legacyPlaybookUid(p.name) ? 0 : 1,
-    new Date(p.createdAt).getTime() || 0,
-    p.uid ?? '￿',
-    p.id ?? 0,
-  ];
-  const sorted = [...playbooks].sort((a, b) => {
-    const ra = rank(a), rb = rank(b);
-    for (let i = 0; i < ra.length; i++) {
-      if (ra[i] < rb[i]) return -1;
-      if (ra[i] > rb[i]) return 1;
-    }
-    return 0;
-  });
-  for (const p of sorted) {
-    if (p.id == null) continue;
-    const key = normalizePlaybookName(p.name);
-    if (!key) continue;
-    const kept = survivors.get(key);
-    if (!kept) { survivors.set(key, p); continue; }
-    // Keep any description/rules the duplicate carried but the survivor lacks.
-    const patch: Partial<Playbook> = {};
-    if (!kept.description && p.description) patch.description = kept.description = p.description;
-    if (!kept.rules && p.rules) patch.rules = kept.rules = p.rules;
-    if (Object.keys(patch).length && kept.id != null) await db.playbooks.update(kept.id, patch);
-    duplicates.push(p.id);
-    // Only a uid the survivor does not share needs suppressing, or we would tombstone the row we
-    // just kept.
-    if (p.uid && p.uid !== kept.uid) mergedUids.push(p.uid);
-  }
-  if (duplicates.length) await db.playbooks.bulkDelete(duplicates);
-  if (mergedUids.length) await addDeletedPlaybookUids(mergedUids);
-
-  // Oldest row wins a duplicated name — a cross-profile sync can land two rows for one setup.
-  const byName = new Map<string, Playbook>();
-  for (const p of survivors.values()) {
-    const key = normalizePlaybookName(p.name);
-    if (!key) continue;
-    const prev = byName.get(key);
-    if (!prev || new Date(p.createdAt).getTime() < new Date(prev.createdAt).getTime()) {
-      byName.set(key, p);
-    }
-  }
-
-  // 1. Recreate playbooks that survive only as a label on a trade.
-  const orphans = new Map<string, string>();   // normalized name -> name as the trade spells it
-  for (const t of trades) {
-    const name = t.playbookName?.trim();
-    if (!name) continue;
-    const key = normalizePlaybookName(name);
-    if (!key || byName.has(key) || orphans.has(key)) continue;
-    // A playbook deleted in another browser must not come back just because a stale trade still
-    // names it — otherwise the delete undoes itself on the next load.
-    if (tombstoned.has(legacyPlaybookUid(name))) continue;
-    orphans.set(key, name);
-  }
-  const created: Playbook[] = [];
-  for (const [key, name] of orphans) {
-    const playbook: Playbook = {
-      uid: legacyPlaybookUid(name),
-      name,
-      description: 'Recovered from trades that referenced it',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    playbook.id = await db.playbooks.add(playbook);
-    byName.set(key, playbook);
-    created.push(playbook);
-  }
-
-  // 2. Point every trade at the local row that actually carries its playbook name.
-  let retagged = 0;
-  for (const t of trades) {
-    if (t.id == null || !t.playbookName) continue;
-    const playbook = byName.get(normalizePlaybookName(t.playbookName));
-    if (playbook?.id == null || t.playbookId === playbook.id) continue;
-    // Local repair only — updatedAt is deliberately not bumped, so this does not push a rewrite
-    // of every trade up to the server (each browser derives the same result on its own).
-    await db.trades.update(t.id, { playbookId: playbook.id });
-    retagged++;
-  }
-
-  return { created, retagged, deduped: duplicates.length, mergedUids };
 }
 
 // ============================================================
@@ -481,16 +314,14 @@ export async function dbLoadDrawings(symbol: string): Promise<ChartDrawings | nu
 // Settings (generic key-value persistence)
 // ============================================================
 
-/** Uids of playbooks deleted in this or another browser. */
+/** Uids of playbooks this browser recorded as deleted, until they are moved to the server. */
 export async function getDeletedPlaybookUids(): Promise<Set<string>> {
   const stored = await dbLoadSetting<string[]>(DELETED_PLAYBOOKS_SETTING);
   return new Set(stored ?? []);
 }
 
-export async function addDeletedPlaybookUids(uids: string[]): Promise<void> {
-  if (uids.length === 0) return;
-  const merged = new Set([...(await getDeletedPlaybookUids()), ...uids]);
-  await dbSaveSetting(DELETED_PLAYBOOKS_SETTING, [...merged]);
+export async function clearDeletedPlaybookUids(): Promise<void> {
+  await db.settings.delete(DELETED_PLAYBOOKS_SETTING);
 }
 
 /** Uids of trades deleted in this or another browser. */
@@ -550,37 +381,4 @@ export async function getTradeScreenshots(tradeId: number): Promise<TradeScreens
 
 export async function deleteTradeScreenshots(tradeId: number): Promise<void> {
   await db.tradeScreenshots.delete(tradeId);
-}
-
-// ============================================================
-// Export / Import for backup
-// ============================================================
-
-export async function exportAllData(): Promise<{
-  trades: Trade[];
-  playbooks: Playbook[];
-  tagCategories: TagCategory[];
-  tagDefinitions: TagDefinition[];
-}> {
-  const [trades, playbooks, tagCategories, tagDefinitions] = await Promise.all([
-    db.trades.toArray(),
-    db.playbooks.toArray(),
-    db.tagCategories.toArray(),
-    db.tagDefinitions.toArray(),
-  ]);
-  return { trades, playbooks, tagCategories, tagDefinitions };
-}
-
-export async function importData(data: {
-  trades: Trade[];
-  playbooks: Playbook[];
-  tagCategories?: TagCategory[];
-  tagDefinitions?: TagDefinition[];
-}): Promise<void> {
-  await db.transaction('rw', db.trades, db.playbooks, db.tagCategories, db.tagDefinitions, async () => {
-    if (data.playbooks?.length) await db.playbooks.bulkAdd(data.playbooks);
-    if (data.trades?.length) await db.trades.bulkAdd(data.trades);
-    if (data.tagCategories?.length) await db.tagCategories.bulkAdd(data.tagCategories);
-    if (data.tagDefinitions?.length) await db.tagDefinitions.bulkAdd(data.tagDefinitions);
-  });
 }

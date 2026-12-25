@@ -445,7 +445,7 @@ describe('Trade placement flow', () => {
     // Add a playbook first
     await useStore.getState().addPlaybook('Breakout', 'Breakout strategy');
     const playbooks = useStore.getState().playbooks;
-    const pbId = playbooks[0].id!;
+    const pbId = playbooks[0].uid;
 
     useStore.getState().startPlacement('long');
     useStore.getState().setPlacementEntry(100, day1Start);
@@ -454,7 +454,7 @@ describe('Trade placement flow', () => {
     await useStore.getState().confirmPlacement('With playbook', pbId);
 
     const trade = useStore.getState().activeTrade!;
-    expect(trade.playbookId).toBe(pbId);
+    expect(trade.playbookUid).toBe(pbId);
     expect(trade.playbookName).toBe('Breakout');
   });
 });
@@ -626,67 +626,6 @@ describe('manualCloseTrade', () => {
   it('does nothing without an active trade', async () => {
     await useStore.getState().manualCloseTrade(108, day1Start + 900);
     expect(useStore.getState().activeTrade).toBeNull();
-  });
-});
-
-// ===========================================================================
-// 13. Playbook CRUD
-// ===========================================================================
-
-describe('Playbook CRUD', () => {
-  it('addPlaybook creates a new playbook', async () => {
-    await useStore.getState().addPlaybook('Reversal', 'Mean reversion', 'Wait for divergence');
-
-    const playbooks = useStore.getState().playbooks;
-    expect(playbooks).toHaveLength(1);
-    expect(playbooks[0].name).toBe('Reversal');
-    expect(playbooks[0].description).toBe('Mean reversion');
-    expect(playbooks[0].rules).toBe('Wait for divergence');
-    expect(playbooks[0].id).toBeDefined();
-
-    // Verify persisted
-    const dbPlaybooks = await db.playbooks.toArray();
-    expect(dbPlaybooks).toHaveLength(1);
-  });
-
-  it('editPlaybook updates an existing playbook', async () => {
-    await useStore.getState().addPlaybook('Original');
-    const id = useStore.getState().playbooks[0].id!;
-
-    await useStore.getState().editPlaybook(id, { name: 'Updated', description: 'New desc' });
-
-    const playbooks = useStore.getState().playbooks;
-    expect(playbooks[0].name).toBe('Updated');
-    expect(playbooks[0].description).toBe('New desc');
-
-    // Verify persisted
-    const dbPlaybook = await db.playbooks.get(id);
-    expect(dbPlaybook!.name).toBe('Updated');
-  });
-
-  it('removePlaybook deletes a playbook', async () => {
-    await useStore.getState().addPlaybook('ToDelete');
-    const id = useStore.getState().playbooks[0].id!;
-
-    await useStore.getState().removePlaybook(id);
-
-    expect(useStore.getState().playbooks).toHaveLength(0);
-
-    // Verify removed from DB
-    const dbPlaybooks = await db.playbooks.toArray();
-    expect(dbPlaybooks).toHaveLength(0);
-  });
-
-  it('loadPlaybooks fetches from DB', async () => {
-    await useStore.getState().addPlaybook('PB1');
-    await useStore.getState().addPlaybook('PB2');
-
-    // Reset in-memory state only
-    useStore.setState({ playbooks: [] });
-    expect(useStore.getState().playbooks).toHaveLength(0);
-
-    await useStore.getState().loadPlaybooks();
-    expect(useStore.getState().playbooks).toHaveLength(2);
   });
 });
 

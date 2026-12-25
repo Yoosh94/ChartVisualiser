@@ -12,15 +12,15 @@ A browser-based backtesting application for 1-minute OHLC data. Import any stock
 ```bash
 cd backtester
 npm install
-npm run dev
+npm start
 ```
 
-Open **http://localhost:5173** in your browser (or whatever port Vite prints).
+Open **http://localhost:5173** in your browser.
 
 To run on a specific port:
 
 ```bash
-npx vite --port 3000
+npm start -- --port 3000
 ```
 
 ## CSV Data Format
@@ -145,15 +145,15 @@ Shortcuts are disabled when typing in input fields.
 
 ## Data Storage
 
-All trades, playbooks, and tag categories are stored in the browser's **IndexedDB** via Dexie.js. Data persists across browser sessions automatically.
+Playbooks are stored by the local server only, in `server/data/`. Trades, tags and drawings are stored there too, with a copy in the browser's **IndexedDB**. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
 
-To clear all data, open the browser console (F12) and run:
+To clear the browser's copy, open the browser console (F12) and run:
 
 ```js
 indexedDB.deleteDatabase('BacktesterDB')
 ```
 
-Then refresh the page.
+Then refresh the page. The app loads everything from the server again.
 
 ## Resizable Panel
 

@@ -8,7 +8,9 @@ import StrategyBuilder from './Strategy/StrategyBuilder';
 import SettingsModal from './Settings/SettingsModal';
 import DrawingToolbar from './Controls/DrawingToolbar';
 import AiPanel from './Ai/AiPanel';
+import ServerNotice from './ServerNotice';
 import { useStore } from '../store/useStore';
+import { watchServer } from '../utils/serverStore';
 import { dbLoadSetting } from '../db/database';
 import { TIMEZONE_OPTIONS, formatInZone, formatUtcOffset } from '../utils/timezone';
 
@@ -109,7 +111,6 @@ export default function App() {
   const nextDay = useStore((s) => s.nextDay);
   const cancelPlacement = useStore((s) => s.cancelPlacement);
   const startPlacement = useStore((s) => s.startPlacement);
-  const loadPlaybooks = useStore((s) => s.loadPlaybooks);
   const loadTrades = useStore((s) => s.loadTrades);
   const loadTagCategories = useStore((s) => s.loadTagCategories);
   const loadTagDefinitions = useStore((s) => s.loadTagDefinitions);
@@ -135,7 +136,7 @@ export default function App() {
 
   // Load playbooks + trades + manifest on mount
   useEffect(() => {
-    loadPlaybooks();
+    useStore.getState().syncPlaybooksFromServer().catch(() => {});
     loadTrades();
     loadTagCategories();
     loadTagDefinitions();
@@ -148,6 +149,11 @@ export default function App() {
     });
     useStore.getState().loadManifest(); // This auto-selects the first ticker
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Bring everything in step when the server comes back after being away.
+  useEffect(() => watchServer(() => {
+    useStore.getState().syncFromServer().catch(() => {});
+  }), []);
 
   // Ensure trade panel is visible when backtest is active
   useEffect(() => {
@@ -407,6 +413,7 @@ export default function App() {
 
   return (
     <div style={styles.root}>
+      <ServerNotice />
       {/* ===== TOOLBAR ===== */}
       <div style={styles.toolbar}>
         {/* -- Left section: start/stop, day nav -- */}
@@ -734,7 +741,7 @@ export default function App() {
           <button
             onClick={() => setShowAiPanel(true)}
             style={{ ...styles.tbBtn, color: '#a78bfa', fontWeight: 700 }}
-            title="AI analysis of the current setup (needs the local proxy: npm run server)"
+            title="AI analysis of the current setup (needs an AI key in backtester/.env)"
           >
             AI
           </button>

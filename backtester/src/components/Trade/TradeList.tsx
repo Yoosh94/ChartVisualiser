@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import type { Trade, TradeMetadata } from '../../types';
 import { formatInZone } from '../../utils/timezone';
@@ -185,7 +186,8 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
 
   const [isEditing, setIsEditing] = useState(false);
   const [editComment, setEditComment] = useState(trade.comment || '');
-  const [editPlaybookId, setEditPlaybookId] = useState<number | undefined>(trade.playbookId);
+  /** The playbook picked in this edit ('' for none), or null while it has not been changed. */
+  const [pickedPlaybook, setPickedPlaybook] = useState<string | null>(null);
 
   // Lazy-load the (potentially large) screenshots only when this row is expanded. Server-first
   // (by uid) so they show even on a browser that didn't capture them, then the local cache.
@@ -220,7 +222,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
   };
 
   const handleSave = async () => {
-    const playbook = editPlaybookId ? playbooks.find(p => p.id === editPlaybookId) : undefined;
+    const playbook = playbooks.find(p => p.uid === pickedPlaybook);
     const existingMeta = trade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
     const metadata: TradeMetadata = {
       ...existingMeta,
@@ -230,16 +232,16 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
 
     await editTradeById(trade.id!, {
       comment: editComment || undefined,
-      playbookId: editPlaybookId,
-      playbookName: playbook?.name,
+      ...(pickedPlaybook !== null && { playbookUid: playbook?.uid, playbookName: playbook?.name }),
       metadata,
     });
+    setPickedPlaybook(null);
     setIsEditing(false);
   };
 
   const handleCancel = () => {
     setEditComment(trade.comment || '');
-    setEditPlaybookId(trade.playbookId);
+    setPickedPlaybook(null);
     setEditPatternTags(trade.metadata?.patternTags || []);
     setEditInteractionTags(trade.metadata?.interactionTags || []);
     setIsEditing(false);
@@ -318,7 +320,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
             {/* Display mode */}
             <div style={{ marginBottom: 6 }}>
               <span style={detailLabel}>Playbook: </span>
-              <span>{trade.playbookName || '—'}</span>
+              <span>{playbookNameOf(trade, playbooks) || '—'}</span>
             </div>
             <div style={{ marginBottom: 6 }}>
               <span style={detailLabel}>Comment: </span>
@@ -381,10 +383,10 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
             {/* Edit mode */}
             <div style={{ marginBottom: 8 }}>
               <label style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 3 }}>Playbook</label>
-              <select value={editPlaybookId ?? ''} onChange={e => setEditPlaybookId(e.target.value ? Number(e.target.value) : undefined)}
+              <select value={pickedPlaybook ?? playbookOf(trade, playbooks)?.uid ?? ''} onChange={e => setPickedPlaybook(e.target.value)}
                 style={selectStyle}>
                 <option value="">None</option>
-                {playbooks.map(pb => <option key={pb.id} value={pb.id}>{pb.name}</option>)}
+                {playbooks.map(pb => <option key={pb.uid} value={pb.uid}>{pb.name}</option>)}
               </select>
             </div>
 
@@ -620,12 +622,9 @@ const TradeList: React.FC = () => {
     }
 
     if (filterPlaybook !== 'all') {
-      const pbId = Number(filterPlaybook);
-      if (pbId === 0) {
-        result = result.filter((t) => !t.playbookId);
-      } else {
-        result = result.filter((t) => t.playbookId === pbId);
-      }
+      result = filterPlaybook === 'none'
+        ? result.filter((t) => !t.playbookUid && !t.playbookName)
+        : result.filter((t) => playbookOf(t, playbooks)?.uid === filterPlaybook);
     }
 
     if (filterDirection !== 'all') {
@@ -646,20 +645,20 @@ const TradeList: React.FC = () => {
     }
 
     return result;
-  }, [trades, filterStatus, filterPlaybook, filterDirection, filterResult, filterDateFrom, filterDateTo]);
+  }, [trades, playbooks, filterStatus, filterPlaybook, filterDirection, filterResult, filterDateFrom, filterDateTo]);
 
   // ---- Sorting ----
   const sortedTrades = useMemo(() => {
     if (sortKey === 'none') return filteredTrades;
 
     return [...filteredTrades].sort((a, b) => {
-      const va = getSortValue(a, sortKey);
-      const vb = getSortValue(b, sortKey);
+      const va = sortKey === 'playbookName' ? playbookNameOf(a, playbooks) ?? '' : getSortValue(a, sortKey);
+      const vb = sortKey === 'playbookName' ? playbookNameOf(b, playbooks) ?? '' : getSortValue(b, sortKey);
       if (va < vb) return sortDir === 'asc' ? -1 : 1;
       if (va > vb) return sortDir === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [filteredTrades, sortKey, sortDir]);
+  }, [filteredTrades, playbooks, sortKey, sortDir]);
 
   // ---- Summary ----
   const summary = useMemo(() => {
@@ -772,9 +771,9 @@ const TradeList: React.FC = () => {
         <label style={{ fontSize: 11, color: '#a0a0a0' }}>Playbook:</label>
         <select style={selectStyle} value={filterPlaybook} onChange={(e) => setFilterPlaybook(e.target.value)}>
           <option value="all">All</option>
-          <option value="0">Untagged</option>
+          <option value="none">Untagged</option>
           {playbooks.map((pb) => (
-            <option key={pb.id} value={pb.id}>{pb.name}</option>
+            <option key={pb.uid} value={pb.uid}>{pb.name}</option>
           ))}
         </select>
 
@@ -856,7 +855,7 @@ const TradeList: React.FC = () => {
                     <td style={tdStyle}>{fmt(trade.potentialMaxRR)}</td>
                     <td style={tdStyle}>{fmt(trade.rMultiple)}</td>
                     <td style={tdStyle}>{formatDuration(trade.duration)}</td>
-                    <td style={tdStyle}>{trade.playbookName || '—'}</td>
+                    <td style={tdStyle}>{playbookNameOf(trade, playbooks) || '—'}</td>
                     <td style={tdStyle}>{trade.closeReason || '—'}</td>
                     <td style={{ ...tdStyle, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }} title={trade.comment}>
                       {truncate(trade.comment, 30)}

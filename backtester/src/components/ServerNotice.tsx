@@ -1,0 +1,42 @@
+import type { CSSProperties } from 'react';
+import { useServerStatus } from '../utils/serverStatus';
+
+const box: CSSProperties = {
+  position: 'fixed',
+  left: 12,
+  bottom: 12,
+  zIndex: 10000,   // above the full-screen dialogs, where playbooks are edited
+  maxWidth: 440,
+  padding: '10px 14px',
+  borderRadius: 6,
+  border: '1px solid #f87171',
+  background: '#3b1111',
+  color: '#fecaca',
+  fontSize: 13,
+  lineHeight: 1.45,
+  boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
+  pointerEvents: 'none',
+};
+
+/** Says what is wrong with saving, for as long as it is wrong. */
+export default function ServerNotice() {
+  const { connection, backupError, unsaved, refused } = useServerStatus();
+  const lines: string[] = [];
+  if (connection === 'down') lines.push('The server is not running. Start the app with "npm start".');
+  if (connection === 'outdated') {
+    lines.push('The server is an older version than the app, so playbooks cannot be saved. Stop it and run "npm start".');
+  }
+  if (unsaved > 0) {
+    lines.push(`${unsaved === 1 ? '1 change is' : `${unsaved} changes are`} not saved. Still trying; keep this page open.`);
+  }
+  if (refused > 0) {
+    lines.push('A playbook was changed in another window, so your change to it was not saved. Reload the page to get the latest version.');
+  }
+  if (backupError) lines.push(`Today's backup failed: ${backupError}. Saving still works.`);
+  if (lines.length === 0) return null;
+  return (
+    <div role="alert" style={box}>
+      {lines.map(line => <div key={line}>{line}</div>)}
+    </div>
+  );
+}

@@ -133,7 +133,7 @@ export default function AiPanel() {
               {error.toLowerCase().includes('key') && (
                 <div style={{ marginTop: 6, color: '#999' }}>
                   Set <code>ANTHROPIC_API_KEY</code> or <code>OPENAI_API_KEY</code> in{' '}
-                  <code>backtester/.env</code>, then run <code>npm run server</code>.
+                  <code>backtester/.env</code>, then restart the app with <code>npm start</code>.
                 </div>
               )}
             </div>

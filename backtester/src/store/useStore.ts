@@ -7,8 +7,8 @@ import type {
   EMAConfig,
 } from '../types';
 import {
-  saveTrade, updateTrade, deleteTrade, getTradesOnDay,
-  getAllTrades, savePlaybook, updatePlaybook, deletePlaybook, getAllPlaybooks,
+  saveTrade, updateTrade, linkTrade, deleteTrade, getTradesOnDay,
+  getAllTrades,
   saveTagCategory as dbSaveTagCategory,
   deleteTagCategory as dbDeleteTagCategory,
   updateTagCategory as dbUpdateTagCategory,
@@ -19,7 +19,6 @@ import {
   dbSaveDrawings, dbLoadDrawings,
   dbSaveSetting, dbLoadSetting,
   saveTradeScreenshots, getTradeScreenshots, deleteTradeScreenshots, upsertTradeByUid,
-  reconcilePlaybooks, addDeletedPlaybookUids, getDeletedPlaybookUids,
   getAllTagDefinitions, getDeletedTagDefinitions, addDeletedTagDefinition, forgetDeletedTagDefinitions,
   getDeletedTradeUids, addDeletedTradeUids,
 } from '../db/database';
@@ -41,7 +40,7 @@ import { passMinutes } from '../utils/tradeStep';
 import { ALL_SESSIONS_ON, type SessionId, type SessionSwitches } from '../utils/sessions';
 import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
 import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
-import { serverLoad, serverSave } from '../utils/serverStore';
+import { hasUnsavedChange, serverLoad, serverSave } from '../utils/serverStore';
 import { DEFAULT_CONTEXT_DAYS, clampContextDays, mergeContextDays, splitViewTimeframes } from '../utils/contextWindow';
 import { captureTradeScreenshots as renderTradeScreenshots } from '../utils/tradeScreenshot';
 import {
@@ -49,13 +48,16 @@ import {
   serverSaveScreenshots, serverDeleteScreenshots, tradeStamp,
 } from '../utils/tradeSync';
 import {
-  newPlaybookUid, serverSavePlaybook, serverTombstonePlaybook, serverListPlaybooks,
-  playbookStamp, normalizePlaybookName,
-} from '../utils/playbookSync';
+  deletePlaybook, editedPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookOf,
+  savePlaybook, tradesToLink,
+} from '../utils/playbookStore';
+import { exportAllData, importAllData, type ExportFile, type ImportFile } from '../utils/importExport';
 import { serverSaveTagDefinition, serverListTagDefinitions, tagSyncDirection } from '../utils/tagSync';
 
 /** In-flight playbook sync, so concurrent callers share one pass instead of racing inserts. */
 let playbookSyncInFlight: Promise<void> | null = null;
+/** In-flight trade sync, for the same reason. */
+let tradeSyncInFlight: Promise<boolean> | null = null;
 /** In-flight tag-definition sync, for the same reason. */
 let tagSyncInFlight: Promise<void> | null = null;
 
@@ -133,7 +135,7 @@ interface AppStore {
   setPlacementEntry: (price: number, time: number) => void;
   setPlacementStopLoss: (price: number) => void;
   setPlacementTakeProfit: (price: number) => void;
-  confirmPlacement: (comment: string, playbookId?: number, size?: number, metadata?: TradeMetadata) => Promise<void>;
+  confirmPlacement: (comment: string, playbookUid?: string, size?: number, metadata?: TradeMetadata) => Promise<void>;
   cancelPlacement: () => void;
   defaultRR: number;
   setDefaultRR: (rr: number) => void;
@@ -162,20 +164,27 @@ interface AppStore {
   removeTradeById: (id: number) => Promise<void>;
   editTradeById: (id: number, updates: Partial<Trade>) => Promise<void>;
   /** Two-way reconcile of local trades with the server (newest-by-updatedAt). Fail-soft. */
-  syncTradesFromServer: () => Promise<void>;
+  syncTradesFromServer: () => Promise<boolean>;
   /** Load a trade's screenshots server-first (by uid), falling back to the local cache (by id). */
   loadTradeScreenshots: (trade: Trade) => Promise<{ chart1m?: string; chart3m?: string; chart15m?: string } | null>;
 
   // ---- Playbooks ----
   playbooks: Playbook[];
   playbookStats: PlaybookStats[];
-  loadPlaybooks: () => Promise<void>;
+  /** Load the playbooks from the server. False when it cannot be reached; the list then stays as it is. */
+  loadPlaybooks: () => Promise<boolean>;
   addPlaybook: (name: string, description?: string, rules?: string) => Promise<void>;
-  editPlaybook: (id: number, updates: Partial<Playbook>) => Promise<void>;
-  removePlaybook: (id: number) => Promise<void>;
+  editPlaybook: (uid: string, updates: Partial<Playbook>) => Promise<void>;
+  removePlaybook: (uid: string) => Promise<void>;
   refreshPlaybookStats: () => Promise<void>;
   /** Two-way reconcile of local playbooks with the server (newest-by-updatedAt). Fail-soft. */
   syncPlaybooksFromServer: () => Promise<void>;
+  /** Bring playbooks and trades in step with the server. False when it cannot be reached. */
+  syncFromServer: () => Promise<boolean>;
+  /** Everything an export file holds. Throws when the playbooks are not loaded. */
+  exportData: () => Promise<ExportFile>;
+  /** Add an export file's contents, once each. Throws when the server cannot be reached. */
+  importData: (file: ImportFile) => Promise<void>;
 
   // ---- Tag Categories (legacy) ----
   tagCategories: TagCategory[];
@@ -414,12 +423,7 @@ export const useStore = create<AppStore>((set, get) => ({
     const first = manifest.tickers[0];
     if (first) await get().selectTicker(first.symbol);
     // Pull anything saved from other browsers (and push local-only rows up). Fail-soft.
-    // Playbooks go first: a pulled trade names its setup, and reconcilePlaybooks() can only
-    // re-point it once the matching playbook row exists locally.
-    get().syncPlaybooksFromServer()
-      .catch(() => {})
-      .then(() => get().syncTradesFromServer())
-      .catch(() => {});
+    get().syncFromServer().catch(() => {});
   },
 
   selectTicker: async (symbol) => {
@@ -737,11 +741,11 @@ export const useStore = create<AppStore>((set, get) => ({
     });
   },
 
-  confirmPlacement: async (comment, playbookId?, size = 1.0, metadata?) => {
+  confirmPlacement: async (comment, playbookUid?, size = 1.0, metadata?) => {
     const { placement, symbol, backtest, playbooks, visibleCandles } = get();
     if (!placement.entryPrice || !placement.stopLoss) return;
 
-    const playbook = playbookId ? playbooks.find(p => p.id === playbookId) : undefined;
+    const playbook = playbookUid ? playbooks.find(p => p.uid === playbookUid) : undefined;
 
     // Determine order type based on entry price vs current market price
     const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
@@ -794,7 +798,7 @@ export const useStore = create<AppStore>((set, get) => ({
       legs: [], // Entry leg created on fill
       status: isPending ? 'pending' : 'active',
       comment,
-      playbookId,
+      playbookUid,
       playbookName: playbook?.name,
       metadata: enrichedMetadata,
       backtestDate: backtest.currentDate,
@@ -1032,6 +1036,8 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   syncTradesFromServer: async () => {
+    if (tradeSyncInFlight) return tradeSyncInFlight;
+    tradeSyncInFlight = (async () => {
     // Backfill uids on any legacy local trades, then reconcile with the server newest-by-updatedAt.
     const local = await getAllTrades();
     for (const t of local) {
@@ -1041,6 +1047,8 @@ export const useStore = create<AppStore>((set, get) => ({
       }
     }
     const server = await serverListTrades();
+    // Without the server's list there is no telling which copies are newer, so nothing may be sent.
+    if (!server) return false;
     const serverByUid = new Map<string, Trade>();
     for (const s of server) if (s.uid) serverByUid.set(s.uid, s);
     const localByUid = new Map<string, Trade>();
@@ -1090,9 +1098,19 @@ export const useStore = create<AppStore>((set, get) => ({
       .filter(l => !serverByUid.has(l.uid!) || tradeStamp(l) > tradeStamp(serverByUid.get(l.uid!)!))
       .map(l => serverSaveTrade(l)));
 
-    // A pulled trade can name a playbook this browser has no row for, or carry a playbookId from
-    // another browser's numbering — repair both before the UI reads them.
-    await reconcilePlaybooks();
+    // Link trades from before `playbookUid` to the playbook they name, and save the link, so that a
+    // rename does not lose it.
+    if (await get().loadPlaybooks()) {
+      const links = tradesToLink(await getAllTrades(), get().playbooks);
+      for (const { trade, playbookUid: found } of links) {
+        // Another browser may have linked it already.
+        const playbookUid = serverByUid.get(trade.uid!)?.playbookUid ?? found;
+        await linkTrade(trade.id!, playbookUid);
+        serverSaveTrade({ ...trade, playbookUid });   // fire-and-forget
+        const open = get().activeTrade;
+        if (open?.id === trade.id) set({ activeTrade: { ...open!, playbookUid } });
+      }
+    }
 
     // Trades carry only tag ids; the names, types and colours live in the tag definitions. Tag sync
     // otherwise runs once at page load, so trades that reached the server later (another profile,
@@ -1100,9 +1118,12 @@ export const useStore = create<AppStore>((set, get) => ({
     await get().syncTagDefinitionsFromServer().catch(() => {});
 
     // Refresh in-memory lists so the UI reflects any pulled trades.
-    set({ trades: await getAllTrades(), playbooks: await getAllPlaybooks() });
+    set({ trades: await getAllTrades() });
     const cur = get().backtest.currentDate;
     if (cur) await get().loadTradesForDate(cur);
+    return true;
+    })();
+    try { return await tradeSyncInFlight; } finally { tradeSyncInFlight = null; }
   },
 
   loadTradeScreenshots: async (trade) => {
@@ -1123,133 +1144,73 @@ export const useStore = create<AppStore>((set, get) => ({
   playbookStats: [],
 
   loadPlaybooks: async () => {
-    // Repair first: recreate any playbook that survives only as a label on a trade, and re-point
-    // trades whose playbookId came from another browser's numbering. See reconcilePlaybooks().
-    await reconcilePlaybooks();
-    const playbooks = await getAllPlaybooks();
+    const playbooks = await loadPlaybooks(() => get().playbooks);
+    if (!playbooks) return false;
     set({ playbooks });
+    return true;
   },
 
   addPlaybook: async (name, description?, rules?) => {
-    const playbook: Playbook = { uid: newPlaybookUid(), name, description, rules, createdAt: new Date() };
-    const id = await savePlaybook(playbook);
-    playbook.id = id;
+    const now = new Date();
+    const playbook: Playbook = { uid: newPlaybookUid(), name, description, rules, createdAt: now, updatedAt: now };
     set({ playbooks: [...get().playbooks, playbook] });
-    serverSavePlaybook(playbook);   // mirror the new playbook to the server (fire-and-forget)
+    void savePlaybook(playbook);
   },
 
-  editPlaybook: async (id, updates) => {
-    await updatePlaybook(id, updates);
-    const playbooks = get().playbooks.map(p => p.id === id ? { ...p, ...updates, updatedAt: new Date() } : p);
-    set({ playbooks });
-    const edited = playbooks.find(p => p.id === id);
-    if (edited) serverSavePlaybook(edited);   // mirror the edit to the server (fire-and-forget)
+  editPlaybook: async (uid, updates) => {
+    const playbook = get().playbooks.find(p => p.uid === uid);
+    if (!playbook) return;
+    const edited = editedPlaybook(playbook, updates);
+    set({ playbooks: get().playbooks.map(p => p.uid === uid ? edited : p) });
+    void savePlaybook(edited);
   },
 
-  removePlaybook: async (id) => {
-    const playbook = get().playbooks.find(p => p.id === id);
-    await deletePlaybook(id);
-    set({ playbooks: get().playbooks.filter(p => p.id !== id) });
-    if (playbook?.uid) {
-      // Remember it locally so reconcilePlaybooks doesn't rebuild it from a trade that still
-      // names it, and tombstone it on the server so other browsers drop their copy too.
-      await addDeletedPlaybookUids([playbook.uid]);
-      serverTombstonePlaybook(playbook);   // fire-and-forget
-    }
+  removePlaybook: async (uid) => {
+    const playbook = get().playbooks.find(p => p.uid === uid);
+    if (!playbook) return;
+    set({ playbooks: get().playbooks.filter(p => p.uid !== uid) });
+    void deletePlaybook(playbook);
   },
 
   syncPlaybooksFromServer: async () => {
-    // Coalesce concurrent callers onto one pass. React StrictMode mounts the app twice in dev, so
-    // without this both mounts read an empty local table and each inserts the whole server list.
-    if (playbookSyncInFlight) return playbookSyncInFlight;
-    playbookSyncInFlight = (async () => {
-    // Mirrors syncTradesFromServer: backfill uids on legacy rows, then reconcile with the server
-    // newest-by-updatedAt, keyed on uid. Fail-soft — serverListPlaybooks() returns [] when down.
-    await reconcilePlaybooks();
+    // One pass at a time: React StrictMode mounts the app twice in dev.
+    playbookSyncInFlight ??= (async () => {
+      await movePlaybooksToServer();
+      await get().loadPlaybooks();
+    })().finally(() => { playbookSyncInFlight = null; });
+    return playbookSyncInFlight;
+  },
 
-    const local = await getAllPlaybooks();
-    const server = await serverListPlaybooks();
+  syncFromServer: async () => {
+    // Playbooks first: trades are linked to them.
+    await get().syncPlaybooksFromServer().catch(() => {});
+    return get().syncTradesFromServer();
+  },
 
-    // Tombstones first: drop anything deleted elsewhere before the push step could resurrect it.
-    const tombstones = server.filter(s => s.uid && s.deletedAt);
-    if (tombstones.length) {
-      await addDeletedPlaybookUids(tombstones.map(s => s.uid!));
-      for (const dead of tombstones) {
-        const mine = local.find(l => l.uid === dead.uid);
-        // A delete wins outright rather than by timestamp. Re-creating the setup here gives it a
-        // fresh uid (addPlaybook), which is not tombstoned, so "deleted" never blocks a genuine
-        // re-add — while a stale local copy can never resurrect itself.
-        if (mine?.id != null) await deletePlaybook(mine.id);
-      }
-    }
-    const deletedUids = await getDeletedPlaybookUids();
-    const live = (await getAllPlaybooks()).filter(p => !deletedUids.has(p.uid ?? ''));
+  exportData: async () => {
+    if (!(await get().loadPlaybooks()) && get().playbooks.length === 0) throw new Error('the server is not running.');
+    return exportAllData(get().playbooks);
+  },
 
-    const serverByUid = new Map<string, Playbook>();
-    for (const s of server) if (s.uid) serverByUid.set(s.uid, s);
-    const localByUid = new Map<string, Playbook>();
-    for (const l of live) if (l.uid) localByUid.set(l.uid, l);
-    // A legacy row created before uids existed may already hold this name locally; match on the
-    // name too so the pull updates that row instead of adding a second one beside it.
-    const localByName = new Map<string, Playbook>();
-    for (const l of live) localByName.set(normalizePlaybookName(l.name), l);
-
-    // Pull: server playbooks that are new or newer than the local copy → into IndexedDB.
-    for (const s of server) {
-      if (!s.uid || s.deletedAt || deletedUids.has(s.uid)) continue;
-      const existing = localByUid.get(s.uid) ?? localByName.get(normalizePlaybookName(s.name));
-      if (!existing) {
-        await savePlaybook({
-          uid: s.uid,
-          name: s.name,
-          description: s.description,
-          rules: s.rules,
-          createdAt: s.createdAt ? new Date(s.createdAt) : new Date(),
-          updatedAt: s.updatedAt ? new Date(s.updatedAt) : new Date(),
-        });
-      } else if (existing.id != null && playbookStamp(s) > playbookStamp(existing)) {
-        await updatePlaybook(existing.id, {
-          uid: s.uid, name: s.name, description: s.description, rules: s.rules,
-          updatedAt: s.updatedAt ? new Date(s.updatedAt) : new Date(),
-        });
-      }
-    }
-
-    // Push: local playbooks that are new or newer than the server copy → up to the server.
-    // Deleted uids are excluded, or this browser would undo another browser's delete.
-    await Promise.all(live
-      .filter(l => l.uid && !deletedUids.has(l.uid))
-      .filter(l => !serverByUid.has(l.uid!) || playbookStamp(l) > playbookStamp(serverByUid.get(l.uid!)!))
-      .map(l => serverSavePlaybook(l)));
-
-    // Anything pulled in may have arrived as a name a trade already references — re-point those,
-    // and collapse a setup that arrived under a second uid.
-    const repair = await reconcilePlaybooks();
-    // Tombstone whatever was merged away, so the server stops handing that row back out.
-    await Promise.all(repair.mergedUids.map(uid => {
-      const merged = server.find(sp => sp.uid === uid);
-      return merged ? serverTombstonePlaybook(merged) : Promise.resolve(false);
-    }));
-    set({ playbooks: await getAllPlaybooks() });
-    })();
-    try { await playbookSyncInFlight; } finally { playbookSyncInFlight = null; }
+  importData: async (file) => {
+    if (!(await get().syncFromServer())) throw new Error('the server is not running.');
+    await importAllData(file);
+    await get().syncFromServer();
   },
 
   refreshPlaybookStats: async () => {
     const { playbooks } = get();
     const allTrades = await getAllTrades();
 
-    const stats = playbooks.map(pb => {
-      const pbTrades = allTrades.filter(t => t.playbookId === pb.id);
-      return calculatePlaybookStats(pb.id!, pb.name, pbTrades);
-    });
+    const stats = playbooks.map(pb =>
+      calculatePlaybookStats(pb.uid, pb.name, allTrades.filter(t => playbookOf(t, playbooks) === pb)));
 
-    const untagged = allTrades.filter(t => !t.playbookId);
+    const untagged = allTrades.filter(t => !t.playbookUid && !t.playbookName);
     if (untagged.length > 0) {
-      stats.push(calculatePlaybookStats(0, 'Untagged', untagged));
+      stats.push(calculatePlaybookStats('none', 'Untagged', untagged));
     }
 
-    stats.unshift(calculatePlaybookStats(-1, 'All Trades', allTrades));
+    stats.unshift(calculatePlaybookStats('all', 'All Trades', allTrades));
 
     set({ playbookStats: stats, trades: allTrades });
   },
@@ -1343,11 +1304,11 @@ export const useStore = create<AppStore>((set, get) => ({
     // mounts the app twice in dev).
     if (tagSyncInFlight) return tagSyncInFlight;
     tagSyncInFlight = (async () => {
-    // Newest change wins per tag id, deletes included — see tagSyncDirection(). Fail-soft:
-    // serverListTagDefinitions() returns [] when the server is down, so nothing is pulled.
+    // Newest change wins per tag id, deletes included — see tagSyncDirection().
     const [local, deleted, server] = await Promise.all([
       getAllTagDefinitions(), getDeletedTagDefinitions(), serverListTagDefinitions(),
     ]);
+    if (!server) return;   // unreachable: there is no telling which side is newer
     const localById = new Map(local.map(t => [t.id, t]));
     const serverById = new Map<string, TagDefinition>();
     // A live document without a name or type is not a usable definition — skip it rather than store
@@ -1550,8 +1511,9 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   loadDrawings: async (symbol) => {
-    // Server is the source of truth; fall back to the local IndexedDB cache if it's unreachable.
-    const server = await serverLoad<ChartDrawings>('drawings', symbol);
+    // Server is the source of truth; fall back to the local IndexedDB cache if it's unreachable, or if
+    // the server does not have the latest change yet.
+    const server = hasUnsavedChange('drawings', symbol) ? null : await serverLoad<ChartDrawings>('drawings', symbol);
     const drawings = server ?? await dbLoadDrawings(symbol);
     if (drawings) {
       // Migrate boxes: re-detect session/AM-PM tags correctly (old ones were tz-shifted) and

@@ -143,7 +143,9 @@ export interface Trade {
   status: TradeStatus;
   closeReason?: TradeCloseReason;
   comment?: string;
-  playbookId?: number;
+  /** The playbook's uid. Trades from before this field carry only its name. */
+  playbookUid?: string;
+  /** The playbook's name when it was chosen. Show playbookNameOf(), which follows a rename. */
   playbookName?: string;
   tags?: string[];           // Kept for backwards compatibility
   metadata?: TradeMetadata;   // Rich metadata tags (pattern, entry/exit zone, interaction)
@@ -169,29 +171,23 @@ export interface Trade {
 
 /** Playbook entry (a trading setup/strategy) */
 export interface Playbook {
-  id?: number;
-  /**
-   * Stable, browser-independent id used to sync this playbook to the server.
-   * `id` is a per-browser `++id` autoincrement, so it collides across profiles — `uid` is what
-   * identifies the same setup everywhere. See utils/playbookSync.ts.
-   */
-  uid?: string;
+  /** Stable id, the same in every browser. */
+  uid: string;
   name: string;
+  /** Names it had before, to recognise trades that are not linked by uid yet. */
+  formerNames?: string[];
   description?: string;
   rules?: string;
   createdAt: Date;
   updatedAt?: Date;
-  /**
-   * Set when the playbook was deleted. The server keeps the record as a tombstone rather than
-   * dropping the file, so the delete reaches other browsers — without it, a browser that still
-   * holds the row locally simply pushes it back up on its next sync.
-   */
+  /** Set when it was deleted. The server keeps the record so that no browser copies it up again. */
   deletedAt?: Date;
 }
 
 /** Playbook statistics (computed, not stored) */
 export interface PlaybookStats {
-  playbookId: number;
+  /** The playbook's uid, or 'all' or 'none'. */
+  playbookUid: string;
   playbookName: string;
   totalTrades: number;
   wins: number;

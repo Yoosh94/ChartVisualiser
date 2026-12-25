@@ -1,7 +1,6 @@
 // Server-side mirror of trades + their screenshots, so history is durable and available on any
-// browser that can reach the Node server (not only the browser's IndexedDB). All calls are
-// fail-soft (serverStore returns null/false/[] when the server is down) → the app keeps working
-// off the local cache.
+// browser that can reach the Node server (not only the browser's IndexedDB). While the server is down
+// the app keeps working off the local cache, and serverStore keeps trying the saves that failed.
 
 import type { Trade } from '../types';
 import { serverSave, serverLoad, serverList, serverDelete } from './serverStore';
@@ -54,7 +53,8 @@ export function serverDeleteTrade(uid: string): Promise<boolean> {
 /** Local record of trades deleted in this or another browser, so they are never pushed back up. */
 export const DELETED_TRADES_SETTING = 'deletedTradeUids';
 
-export function serverListTrades(): Promise<Trade[]> {
+/** Every trade on the server, or null when it cannot be reached. */
+export function serverListTrades(): Promise<Trade[] | null> {
   return serverList<Trade>(TRADES);
 }
 

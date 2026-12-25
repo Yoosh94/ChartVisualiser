@@ -373,7 +373,7 @@ export function closeTrade(
  * Calculate playbook statistics from a list of trades
  */
 export function calculatePlaybookStats(
-  playbookId: number,
+  playbookUid: string,
   playbookName: string,
   trades: Trade[]
 ): PlaybookStats {
@@ -381,7 +381,7 @@ export function calculatePlaybookStats(
 
   if (closedTrades.length === 0) {
     return {
-      playbookId,
+      playbookUid,
       playbookName,
       totalTrades: 0,
       wins: 0,
@@ -471,7 +471,7 @@ export function calculatePlaybookStats(
   }
 
   return {
-    playbookId,
+    playbookUid,
     playbookName,
     totalTrades: closedTrades.length,
     wins: wins.length,

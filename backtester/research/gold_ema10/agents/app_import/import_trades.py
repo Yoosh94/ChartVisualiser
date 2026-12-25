@@ -889,6 +889,8 @@ def run_import(args, store, manifest: dict) -> int:
 
     if pb_action in ('create', 'update'):
         doc = {**new_pb, 'createdAt': (pb_doc or {}).get('createdAt', now), 'updatedAt': now}
+        if pb_doc and 'revision' in pb_doc:
+            doc['revision'] = pb_doc['revision']   # the server refuses a save not based on its latest copy
         put('playbooks', pb_uid, doc)
         manifest['playbook'] = {'uid': pb_uid, 'name': PLAYBOOK_NAME, 'updatedAt': now}
     for p in wanted.values():

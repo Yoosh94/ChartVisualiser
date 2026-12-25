@@ -5,13 +5,15 @@
 // Provider is auto-detected from whichever key is set (override with AI_PROVIDER):
 //   ANTHROPIC_API_KEY  -> Anthropic (default model claude-opus-4-8)
 //   OPENAI_API_KEY     -> OpenAI    (default model gpt-4o)
-// Override the model with AI_MODEL. Run: set a key in backtester/.env, then `npm run server`.
+// Override the model with AI_MODEL. Run: set a key in backtester/.env, then `npm start`.
 import express from 'express';
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { backupFolderFor, createDailyBackup } from './backup.mjs';
 import { createDocIndex } from './docIndex.mjs';
+import { createDocStore } from './docStore.mjs';
 import { parseTradeQuery, queryTrades } from './tradeQuery.mjs';
 import { CHARTS, createScreenshotStore, versionTag } from './screenshots.mjs';
 
@@ -21,9 +23,25 @@ const PORT = process.env.AI_PROXY_PORT || 8787;
 // A durable on-disk JSON store so drawings (and later trades/playbooks) live on the
 // server, not only in the browser's IndexedDB. Files: server/data/<collection>/<key>.json
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const LIVE_DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR || LIVE_DATA_DIR;
 const safeName = (s) => String(s).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 128) || '_';
 const docPath = (collection, key) => path.join(DATA_DIR, safeName(collection), safeName(key) + '.json');
+
+// Collections whose only saved copy is here. Each document carries a revision number, and a save made
+// from an older revision is refused (409).
+const VERSIONED = new Set(['playbooks']);
+const store = createDocStore();
+const backup = createDailyBackup({
+  dataDir: DATA_DIR,
+  backupDir: backupFolderFor(DATA_DIR, {
+    liveDataDir: LIVE_DATA_DIR,
+    repoDir: path.join(__dirname, '..', '..'),
+  }),
+});
+
+/** Raised when the app depends on something new here, so it can say that an older server is running. */
+const STORE_VERSION = 2;   // keep in step with src/utils/serverStatus.ts
 
 // Trades are listed on every page load and paged through by the trade list, so that collection is
 // held in memory (docIndex.mjs). Every other collection is still read from disk per request.
@@ -141,7 +159,10 @@ const app = express();
 app.use(express.json({ limit: '32mb' }));   // trade screenshots (base64 PNGs, wide for long trades)
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, provider: PROVIDER, model: PROVIDER ? MODEL : null, hasKey });
+  res.json({
+    ok: true, storeVersion: STORE_VERSION, backupError: backup.error,
+    provider: PROVIDER, model: PROVIDER ? MODEL : null, hasKey,
+  });
 });
 
 // List the models the configured key can actually use (populates the UI picker).
@@ -159,7 +180,7 @@ app.get('/api/models', async (_req, res) => {
 app.post('/api/analyze', async (req, res) => {
   if (!PROVIDER || !hasKey) {
     return res.status(400).json({
-      error: 'No AI key configured. Set ANTHROPIC_API_KEY or OPENAI_API_KEY in backtester/.env, then restart `npm run server`.',
+      error: 'No AI key configured. Set ANTHROPIC_API_KEY or OPENAI_API_KEY in backtester/.env, then restart the app with `npm start`.',
     });
   }
   try {
@@ -174,7 +195,9 @@ app.post('/api/analyze', async (req, res) => {
 
 // ---- Document store routes -----------------------------------------------
 // GET  /api/store/:collection/:key  -> the stored JSON (or null if absent)
-// PUT  /api/store/:collection/:key  -> writes the request body as the stored JSON
+// PUT  /api/store/:collection/:key  -> writes the request body as the stored JSON. A versioned
+//                                      collection answers { revision }, or 409 { current } when the
+//                                      body's revision is not the stored one
 // GET  /api/store/:collection            -> array of every document in the collection
 app.get('/api/store/:collection', async (req, res) => {
   try {
@@ -223,14 +246,10 @@ app.get('/api/store/:collection/:key', async (req, res) => {
 app.delete('/api/store/:collection/:key', async (req, res) => {
   const index = indexFor(req.params.collection);
   try {
-    await fs.unlink(docPath(req.params.collection, req.params.key));
+    await store.remove(docPath(req.params.collection, req.params.key));
     index?.remove(safeName(req.params.key));
     res.json({ ok: true });
   } catch (e) {
-    if (e.code === 'ENOENT') {   // already gone
-      index?.remove(safeName(req.params.key));
-      return res.json({ ok: true });
-    }
     console.error('store delete error:', e?.message || e);
     res.status(500).json({ error: String(e?.message || e) });
   }
@@ -238,13 +257,12 @@ app.delete('/api/store/:collection/:key', async (req, res) => {
 
 app.put('/api/store/:collection/:key', async (req, res) => {
   try {
-    const p = docPath(req.params.collection, req.params.key);
-    const text = JSON.stringify(req.body ?? null);
-    await fs.mkdir(path.dirname(p), { recursive: true });
-    await fs.writeFile(p, text, 'utf8');
+    const versioned = VERSIONED.has(safeName(req.params.collection));
+    const saved = await store.put(docPath(req.params.collection, req.params.key), req.body, { versioned });
+    if (saved.refused) return res.status(409).json({ error: 'outdated', current: saved.current });
     // Only once it is on disk, so the in-memory copy never holds a write that failed.
-    indexFor(req.params.collection)?.set(safeName(req.params.key), JSON.parse(text), text);
-    res.json({ ok: true });
+    indexFor(req.params.collection)?.set(safeName(req.params.key), saved.doc, saved.text);
+    res.json(versioned ? { ok: true, revision: saved.doc.revision } : { ok: true });
   } catch (e) {
     console.error('store write error:', e?.message || e);
     res.status(500).json({ error: String(e?.message || e) });
@@ -309,7 +327,14 @@ app.get('/api/screenshots/:uid/:chart', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, (e) => {
+  if (e) {
+    console.error(e.code === 'EADDRINUSE'
+      ? `Port ${PORT} is already in use. Is the server already running?`
+      : `The server could not start: ${e.message}`);
+    process.exit(1);
+  }
+  void backup.start();
   console.log(`AI proxy listening on http://localhost:${PORT}`);
   console.log(`Document store at ${DATA_DIR}`);
   tradesIndex.ready.then(() => {

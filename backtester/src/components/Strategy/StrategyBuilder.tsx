@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import type { CSSProperties } from 'react';
+import { playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import { getAllTrades } from '../../db/database';
 import { filterTradesByTags, calculatePlaybookStats } from '../../utils/tradeCalculations';
@@ -105,7 +106,7 @@ export default function StrategyBuilder() {
   } = useStore();
 
   const [allTrades, setAllTrades] = useState<Trade[]>([]);
-  const [selectedPlaybook, setSelectedPlaybook] = useState<string>('all'); // 'all' | 'none' | playbook id
+  const [selectedPlaybook, setSelectedPlaybook] = useState<string>('all'); // 'all' | 'none' | playbook uid
   const [selectedSymbol, setSelectedSymbol] = useState<string>('all');     // 'all' | instrument symbol
   const [selectedPatterns, setSelectedPatterns] = useState<string[]>([]);
   const [selectedEntryZones, setSelectedEntryZones] = useState<string[]>([]);
@@ -147,9 +148,9 @@ export default function StrategyBuilder() {
   const tradesBeforeSymbol = useMemo(() => {
     let base = allTrades;
     if (selectedPlaybook === 'none') {
-      base = base.filter(t => t.playbookId == null);
+      base = base.filter(t => !t.playbookUid && !t.playbookName);
     } else if (selectedPlaybook !== 'all') {
-      base = base.filter(t => String(t.playbookId) === selectedPlaybook);
+      base = base.filter(t => playbookOf(t, playbooks)?.uid === selectedPlaybook);
     }
     if (!hasAnyTagFilter) return base;
     return filterTradesByTags(base, {
@@ -158,7 +159,7 @@ export default function StrategyBuilder() {
       exitZoneTags: selectedExitZones.length > 0 ? selectedExitZones : undefined,
       interactionTags: selectedInteractions.length > 0 ? selectedInteractions : undefined,
     });
-  }, [allTrades, selectedPlaybook, hasAnyTagFilter, selectedPatterns, selectedEntryZones, selectedExitZones, selectedInteractions]);
+  }, [allTrades, playbooks, selectedPlaybook, hasAnyTagFilter, selectedPatterns, selectedEntryZones, selectedExitZones, selectedInteractions]);
 
   // Everything except the ticker breakdown works off the instrument-filtered set.
   const filteredTrades = useMemo(
@@ -181,7 +182,7 @@ export default function StrategyBuilder() {
   const stats: PlaybookStats | null = useMemo(() => {
     const closed = filteredTrades.filter(t => t.status === 'closed');
     if (closed.length === 0) return null;
-    return calculatePlaybookStats(0, 'Strategy', filteredTrades);
+    return calculatePlaybookStats('all', 'Strategy', filteredTrades);
   }, [filteredTrades]);
 
   // Entry-time breakdown in half-hour slots, bucketed in whichever zone the TZ picker is on.
@@ -254,7 +255,7 @@ export default function StrategyBuilder() {
             >
               <option value="all">All playbooks</option>
               {playbooks.map(p => (
-                <option key={p.id} value={String(p.id)}>{p.name}</option>
+                <option key={p.uid} value={p.uid}>{p.name}</option>
               ))}
               <option value="none">— No playbook —</option>
             </select>
@@ -484,7 +485,7 @@ export default function StrategyBuilder() {
                   <span style={{ padding: '2px 6px', fontSize: 9, background: C.purple, color: '#000', borderRadius: 2, fontWeight: 600 }}>
                     {selectedPlaybook === 'none'
                       ? 'No playbook'
-                      : (playbooks.find(p => String(p.id) === selectedPlaybook)?.name || 'Playbook')}
+                      : (playbooks.find(p => p.uid === selectedPlaybook)?.name || 'Playbook')}
                   </span>
                 )}
                 {hasSymbolFilter && (

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
+import { playbookNameOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import type { PlacementStep, Trade, TradeLeg, TradeMetadata, TagDefinition } from '../../types';
 import { formatInZone } from '../../utils/timezone';
@@ -300,7 +301,7 @@ function TradePanel() {
   } = useStore();
 
   const [comment, setComment] = useState('');
-  const [selectedPlaybookId, setSelectedPlaybookId] = useState<number | undefined>(undefined);
+  const [selectedPlaybookUid, setSelectedPlaybookUid] = useState<string | undefined>(undefined);
   const [positionSize, setPositionSize] = useState(1.0);
   const [riskAmount, setRiskAmount] = useState<number>(0);
   const [showTagManager, setShowTagManager] = useState(false);
@@ -412,9 +413,9 @@ function TradePanel() {
       exitZoneTags: [],
       interactionTags: selectedInteractionTags,
     };
-    await confirmPlacement(comment, selectedPlaybookId, positionSize, metadata);
+    await confirmPlacement(comment, selectedPlaybookUid, positionSize, metadata);
     setComment('');
-    setSelectedPlaybookId(undefined);
+    setSelectedPlaybookUid(undefined);
     setPositionSize(1.0);
     setSelectedPatternTags([]);
     setSelectedInteractionTags([]);
@@ -423,7 +424,7 @@ function TradePanel() {
   const handleCancel = () => {
     cancelPlacement();
     setComment('');
-    setSelectedPlaybookId(undefined);
+    setSelectedPlaybookUid(undefined);
     setSelectedPatternTags([]);
     setSelectedInteractionTags([]);
   };
@@ -763,9 +764,9 @@ function TradePanel() {
               </>
             )}
 
-            {activeTrade.playbookName && (
+            {playbookNameOf(activeTrade, playbooks) && (
               <div style={{ fontSize: 12, color: colors.muted, marginTop: 4 }}>
-                <span style={{ fontWeight: 600 }}>Playbook:</span> {activeTrade.playbookName}
+                <span style={{ fontWeight: 600 }}>Playbook:</span> {playbookNameOf(activeTrade, playbooks)}
               </div>
             )}
 
@@ -1065,11 +1066,11 @@ function TradePanel() {
                     <Divider />
                     <div style={{ marginBottom: 10 }}>
                       <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Playbook</label>
-                      <select value={selectedPlaybookId ?? ''}
-                        onChange={(e) => setSelectedPlaybookId(e.target.value ? Number(e.target.value) : undefined)}
+                      <select value={selectedPlaybookUid ?? ''}
+                        onChange={(e) => setSelectedPlaybookUid(e.target.value || undefined)}
                         style={{ ...baseInput, cursor: 'pointer' }}>
                         <option value="">None</option>
-                        {playbooks.map((pb) => (<option key={pb.id} value={pb.id}>{pb.name}</option>))}
+                        {playbooks.map((pb) => (<option key={pb.uid} value={pb.uid}>{pb.name}</option>))}
                       </select>
                     </div>
 

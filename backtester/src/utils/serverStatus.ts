@@ -1,0 +1,50 @@
+// What the app knows about the server and about changes that have not reached it. ServerNotice shows it.
+
+import { create } from 'zustand';
+
+/** Lowest server version this app can save playbooks to. Keep in step with STORE_VERSION in server/index.mjs. */
+const STORE_VERSION = 2;
+
+export type Connection =
+  | 'unknown'
+  | 'ok'
+  | 'down'
+  /** Running, but started from an older version of the code than the app. */
+  | 'outdated';
+
+interface ServerStatus {
+  connection: Connection;
+  /** Why today's backup is missing, or null. */
+  backupError: string | null;
+  /** Changes that failed to save and are still being tried. */
+  unsaved: number;
+  /** Changes the server refused because they were made from an older copy. */
+  refused: number;
+}
+
+export const useServerStatus = create<ServerStatus>(() => ({
+  connection: 'unknown', backupError: null, unsaved: 0, refused: 0,
+}));
+
+let checking: Promise<Connection> | null = null;
+
+/** Ask the server how it is. Callers at the same time share one request. */
+export function checkServer(): Promise<Connection> {
+  checking ??= (async () => {
+    let connection: Connection = 'down';
+    let backupError: string | null = null;
+    try {
+      const resp = await fetch('/api/health', { signal: AbortSignal.timeout(5000) });
+      if (resp.ok) {
+        const health = (await resp.json()) as { storeVersion?: number; backupError?: string | null };
+        connection = (health.storeVersion ?? 0) >= STORE_VERSION ? 'ok' : 'outdated';
+        backupError = health.backupError ?? null;
+      }
+    } catch {
+      // No answer: it is down.
+    }
+    useServerStatus.setState({ connection, backupError });
+    return connection;
+  })().finally(() => { checking = null; });
+  return checking;
+}

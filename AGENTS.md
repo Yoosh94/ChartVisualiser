@@ -27,8 +27,8 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 - Before finishing, run `npm test` and `npx tsc -b`. Do not use `npm run build` as a check: it copies about 10 GB of `public/data` into `dist/`.
 - `npx tsc -b` excludes test files, and vitest does not type-check them.
 - `npm run lint` already fails on existing errors; add no new ones.
-- The full app needs `npm run dev` and `npm run server`. Without the server, saves fail silently and stay in that browser.
-- For live checks, start the server with `DATA_DIR` set to a scratch folder. Vite always proxies `/api` to port 8787, so first check that the user's own server is not already on it.
+- `npm start` runs the app and the server together (`npm run dev` and `npm run server` run one each). It backs up `DATA_DIR` once a day: live data to `ChartVisualiser-backups` beside the repo, any other folder to `<folder>-backups`.
+- For live checks, start the server with `DATA_DIR` set to a scratch folder. The user's own app is usually running on ports 8787 and 5173: leave it alone, and use `AI_PROXY_PORT=<port> npm start -- --port <port>`.
 - Store tests must stub `fetch`, as `src/store/useStore.test.ts` does.
 
 ## Conventions that differ from defaults
@@ -43,5 +43,7 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 ## Known pitfalls
 
 - The app is used from two Chrome profiles, each with its own IndexedDB. Sync new user data through the server, not IndexedDB alone.
-- Never use Dexie `id` or `playbookId` across browsers; they differ per profile. Match on `uid` (tag definitions use their slug `id`).
+- Never use Dexie `id` across browsers; it differs per profile. Match on `uid` (tag definitions use their slug `id`).
+- Playbooks are saved only on the server, with a revision number: use `src/utils/playbookStore.ts`. A new kind of record saved this way goes in `VERSIONED` in `server/index.mjs` and uses the versioned calls in `src/utils/serverStore.ts`.
+- `serverList` returns null when the server cannot be reached. Never treat that as an empty list, or stale copies get pushed over newer ones.
 - Delete trades with `serverTombstoneTrade`, never `serverDeleteTrade` or by removing the file; otherwise the other profile uploads them again. Re-created trades need a new `uid`.

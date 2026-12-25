@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useStore } from '../../store/useStore';
-import { exportAllData, importData } from '../../db/database';
 import type { Playbook } from '../../types';
 
 // ============================================================
 // Helpers
 // ============================================================
+
+/** When a playbook was last changed, to notice a newer copy arriving while its form is open. */
+const lastChange = (pb: Playbook) => new Date(pb.updatedAt ?? pb.createdAt).getTime();
 
 function formatDuration(seconds: number): string {
   if (!seconds || !isFinite(seconds)) return '—';
@@ -162,27 +164,28 @@ const PlaybookManager: React.FC = () => {
     editPlaybook,
     removePlaybook,
     refreshPlaybookStats,
-    loadTrades,
+    exportData,
+    importData,
   } = useStore();
 
   // ---- Local state ----
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newRules, setNewRules] = useState('');
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingFrom, setEditingFrom] = useState(0);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editRules, setEditRules] = useState('');
-  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   // ---- Load on mount ----
   useEffect(() => {
     if (showPlaybook) {
-      loadPlaybooks();
-      loadTrades().then(() => refreshPlaybookStats());
+      loadPlaybooks().then(() => refreshPlaybookStats());
     }
-  }, [showPlaybook, loadPlaybooks, loadTrades, refreshPlaybookStats]);
+  }, [showPlaybook, loadPlaybooks, refreshPlaybookStats]);
 
   // ---- Handlers ----
   const handleAdd = useCallback(async () => {
@@ -196,7 +199,9 @@ const PlaybookManager: React.FC = () => {
   }, [newName, newDesc, newRules, addPlaybook, refreshPlaybookStats]);
 
   const startEdit = useCallback((pb: Playbook) => {
-    setEditingId(pb.id!);
+    setMessage(null);
+    setEditingFrom(lastChange(pb));
+    setEditingId(pb.uid);
     setEditName(pb.name);
     setEditDesc(pb.description ?? '');
     setEditRules(pb.rules ?? '');
@@ -204,6 +209,11 @@ const PlaybookManager: React.FC = () => {
 
   const saveEdit = useCallback(async () => {
     if (editingId === null) return;
+    const current = playbooks.find((p) => p.uid === editingId);
+    if (!current || lastChange(current) !== editingFrom) {
+      setMessage('This playbook was changed in another window while you were editing it. Cancel to see the latest version, then edit again.');
+      return;
+    }
     await editPlaybook(editingId, {
       name: editName.trim(),
       description: editDesc.trim() || undefined,
@@ -211,18 +221,25 @@ const PlaybookManager: React.FC = () => {
     });
     setEditingId(null);
     await refreshPlaybookStats();
-  }, [editingId, editName, editDesc, editRules, editPlaybook, refreshPlaybookStats]);
+  }, [editingId, editingFrom, playbooks, editName, editDesc, editRules, editPlaybook, refreshPlaybookStats]);
 
   const cancelEdit = useCallback(() => setEditingId(null), []);
 
-  const handleDelete = useCallback(async (id: number) => {
-    await removePlaybook(id);
+  const handleDelete = useCallback(async (uid: string) => {
+    await removePlaybook(uid);
     setDeleteConfirmId(null);
     await refreshPlaybookStats();
   }, [removePlaybook, refreshPlaybookStats]);
 
   const handleExport = useCallback(async () => {
-    const data = await exportAllData();
+    setMessage(null);
+    let data;
+    try {
+      data = await exportData();
+    } catch (err) {
+      setMessage(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
     const json = JSON.stringify(data, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -231,10 +248,10 @@ const PlaybookManager: React.FC = () => {
     a.download = `backtester-export-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }, []);
+  }, [exportData]);
 
   const handleImport = useCallback(() => {
-    setImportError(null);
+    setMessage(null);
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json';
@@ -245,19 +262,18 @@ const PlaybookManager: React.FC = () => {
         const text = await file.text();
         const data = JSON.parse(text);
         if (!data.trades && !data.playbooks) {
-          setImportError('Invalid file: missing trades or playbooks data.');
+          setMessage('Invalid file: missing trades or playbooks data.');
           return;
         }
+        setEditingId(null);
         await importData(data);
-        await loadPlaybooks();
-        await loadTrades();
         await refreshPlaybookStats();
       } catch (err) {
-        setImportError(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+        setMessage(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     };
     input.click();
-  }, [loadPlaybooks, loadTrades, refreshPlaybookStats]);
+  }, [importData, refreshPlaybookStats]);
 
   // ---- Render ----
   if (!showPlaybook) return null;
@@ -276,9 +292,9 @@ const PlaybookManager: React.FC = () => {
         </div>
 
         <div style={bodyStyle}>
-          {importError && (
+          {message && (
             <div style={{ background: '#3b1111', border: '1px solid #f87171', borderRadius: 4, padding: '8px 12px', marginBottom: 12, color: '#f87171', fontSize: 13 }}>
-              {importError}
+              {message}
             </div>
           )}
 
@@ -321,12 +337,12 @@ const PlaybookManager: React.FC = () => {
                 </tr>
               )}
               {playbooks.map((pb) => {
-                const stats = playbookStats.find((s) => s.playbookId === pb.id);
-                const isEditing = editingId === pb.id;
+                const stats = playbookStats.find((s) => s.playbookUid === pb.uid);
+                const isEditing = editingId === pb.uid;
 
                 if (isEditing) {
                   return (
-                    <tr key={pb.id}>
+                    <tr key={pb.uid}>
                       <td style={tdStyle}>
                         <input style={{ ...inputStyle, width: 140 }} value={editName} onChange={(e) => setEditName(e.target.value)} />
                       </td>
@@ -346,22 +362,22 @@ const PlaybookManager: React.FC = () => {
                 }
 
                 return (
-                  <tr key={pb.id}>
+                  <tr key={pb.uid}>
                     <td style={{ ...tdStyle, fontWeight: 500 }}>{pb.name}</td>
                     <td style={{ ...tdStyle, color: '#a0a0a0' }}>{pb.description || '—'}</td>
                     <td style={{ ...tdStyle, color: '#a0a0a0', maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}>{pb.rules || '—'}</td>
                     <td style={tdStyle}>{stats?.totalTrades ?? 0}</td>
                     <td style={{ ...tdStyle, textAlign: 'right' }}>
-                      {deleteConfirmId === pb.id ? (
+                      {deleteConfirmId === pb.uid ? (
                         <>
                           <span style={{ color: '#f87171', fontSize: 12, marginRight: 6 }}>Delete?</span>
-                          <button style={{ ...btnDanger, marginRight: 4 }} onClick={() => handleDelete(pb.id!)}>Yes</button>
+                          <button style={{ ...btnDanger, marginRight: 4 }} onClick={() => handleDelete(pb.uid)}>Yes</button>
                           <button style={{ ...btnSecondary, padding: '4px 10px', fontSize: 12 }} onClick={() => setDeleteConfirmId(null)}>No</button>
                         </>
                       ) : (
                         <>
                           <button style={{ ...btnSecondary, padding: '4px 10px', fontSize: 12, marginRight: 4 }} onClick={() => startEdit(pb)}>Edit</button>
-                          <button style={{ ...btnDanger }} onClick={() => setDeleteConfirmId(pb.id!)}>Delete</button>
+                          <button style={{ ...btnDanger }} onClick={() => setDeleteConfirmId(pb.uid)}>Delete</button>
                         </>
                       )}
                     </td>
@@ -406,12 +422,12 @@ const PlaybookManager: React.FC = () => {
                   </tr>
                 )}
                 {playbookStats.map((s) => {
-                  const isAllRow = s.playbookId === -1;
+                  const isAllRow = s.playbookUid === 'all';
                   const rowBg = isAllRow ? 'rgba(74, 158, 255, 0.08)' : undefined;
                   const rowWeight = isAllRow ? 600 : 400;
 
                   return (
-                    <tr key={s.playbookId} style={{ background: rowBg, fontWeight: rowWeight }}>
+                    <tr key={s.playbookUid} style={{ background: rowBg, fontWeight: rowWeight }}>
                       <td style={{ ...tdStyle, fontWeight: 500, color: isAllRow ? '#4a9eff' : '#e0e0e0' }}>{s.playbookName}</td>
                       <td style={tdStyle}>{s.totalTrades}</td>
                       <td style={{ ...tdStyle, color: '#4ade80' }}>{s.wins}</td>
