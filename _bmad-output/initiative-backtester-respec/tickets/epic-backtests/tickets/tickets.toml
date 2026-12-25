@@ -1,0 +1,65 @@
+# Stories in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Saves you can trust"
+description = "One command starts everything, a failed or outdated save is never silent, and all saved data is backed up daily. Playbooks are the first records kept only on the server."
+verify = "Start the app with one command and see today's backup outside the repo. Stop the server, edit a playbook and see an error; edit the same playbook in both Chrome profiles and see the older copy refused."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-41"]
+okrs = ["OKR-2"]
+invariants = ["INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-1, AD-2, AD-9, AD-10)"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Start a backtest and pick it up later"
+description = "The user starts a named backtest, leaves it, and returns from either Chrome profile to the same minute with its open trade still there. Each backtest keeps its own trades and place."
+verify = "Start two gold backtests, partly close a trade in the first, switch to the second, then open the first in the other Chrome profile: same minute, same open trade, and none of the second's trades. Exporting, then importing into an empty data folder in a fresh Chrome profile, adds a copy of both."
+covers = ["E02-REQ-13", "E02-REQ-14", "E02-REQ-15", "E02-REQ-16", "E02-REQ-17", "E02-REQ-18", "E02-REQ-19", "E02-REQ-20", "E02-REQ-21", "E02-REQ-22", "E02-REQ-23", "E02-REQ-24", "E02-REQ-25", "E02-REQ-26", "E02-REQ-27", "E02-REQ-39", "E02-REQ-40", "E02-REQ-42", "E02-REQ-48", "E02-REQ-50", "E02-REQ-52", "E02-REQ-53"]
+okrs = ["OKR-2", "OKR-3"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-1, AD-2, AD-3, AD-4, AD-7, AD-10)"]
+after = [1, "1.2", "1.3"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Each backtest keeps its own drawings"
+description = "The chart shows only the open backtest's drawings, and none before replay reaches it. EMA settings are kept apart from drawings."
+verify = "Draw a box in one gold backtest and open another: the box is not there. Return to the first, go back past the box's start and it hides. Clear all in the second backtest leaves the box and the EMAs."
+covers = ["E02-REQ-28", "E02-REQ-30", "E02-REQ-31", "E02-REQ-32", "E02-REQ-33", "E02-REQ-34", "E02-REQ-35", "E02-REQ-44", "E02-REQ-45", "E02-REQ-49", "E02-REQ-51"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-1, AD-2, AD-3, AD-10)"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Keep the list tidy"
+description = "The user renames a backtest, or deletes it with its trades and drawings."
+verify = "Rename one backtest and delete another: the deleted one, its trades and its drawings are gone in both Chrome profiles and stay gone after a reload."
+covers = ["E02-REQ-36", "E02-REQ-37", "E02-REQ-38", "E02-REQ-46", "E02-REQ-47"]
+okrs = ["OKR-3"]
+invariants = ["INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-1, AD-2, AD-10)"]
+after = [2, 3]
+hitl = false
+risk = "high"
+refine = true
