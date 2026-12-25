@@ -60,3 +60,4 @@ Verify: After a trade closes, the user presses Back until before it: the trade s
 
 - Assumption: Back mirrors Next, which moves to the next candle close of the selected step.
 - Assumption: the previous-day button, an earlier date and picking the current date again follow the same rule, so they are also refused while a trade is open.
+- Story 2 added replayTime, viewAt and takeTurn in useStore.ts. Back should set replayTime through viewAt inside takeTurn. Going to an earlier day still drops an open trade.

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type {
-  Candle, Trade, TradeLeg, Playbook, TradeDirection,
+  Candle, Trade, Playbook, TradeDirection,
   BacktestState, TradePlacement, PlaybookStats,
   TagCategory, TagDefinition, TagDefinitionType, TradeMetadata,
   SplitViewConfig, ChartBox, ChartLine, ChartRay, ChartFib, ChartTool, ChartDrawings, Timeframe,
@@ -25,20 +25,21 @@ import {
 } from '../db/database';
 import { serverLoadScreenshots } from '../utils/tradeSync';
 import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
-import { DEFAULT_TIMEZONE, isNyseRegularHours, convertSpan, fromZoneTime, zoneDayStart } from '../utils/timezone';
+import { DEFAULT_TIMEZONE, isNyseRegularHours, convertSpan, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
 import { dayStartHourFor } from '../utils/tradingDay';
 import {
-  calculateTakeProfit, closeTrade, updateTradeExcursions,
-  checkTradeHit, calculatePlaybookStats,
+  calculateTakeProfit, closeTrade, calculatePlaybookStats,
   createPartialExit, createReentry,
   calculatePotentialMaxRR, detectZoneTags,
   detectTimeBasedZoneTags, TIME_BASED_TAG_IDS,
 } from '../utils/tradeCalculations';
 import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../utils/dataLoader';
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
-import { candleContinues, lowerBoundByTime, nextRevealCount } from '../utils/reveal';
-import { TIMEFRAME_SECONDS } from '../utils/aggregation';
-import { minuteOfDayIn } from '../utils/entryTimeStats';
+import { lowerBoundByTime } from '../utils/reveal';
+import { candleEnd, countEnded, firstEndingFrom, skipTarget } from '../utils/replay';
+import { passMinutes } from '../utils/tradeStep';
+import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
+import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
 import { serverLoad, serverSave } from '../utils/serverStore';
 import { DEFAULT_CONTEXT_DAYS, clampContextDays, mergeContextDays, splitViewTimeframes } from '../utils/contextWindow';
 import { captureTradeScreenshots as renderTradeScreenshots } from '../utils/tradeScreenshot';
@@ -69,8 +70,9 @@ interface AppStore {
   availableTickers: TickerInfo[];
   selectedTicker: TickerInfo | null;
   loadedYears: Record<number, Candle[]>;
-  /** Every trading date across all years (from dates.json) so the full calendar is navigable
-   *  while candle data loads lazily per year. Empty for manually-imported data. */
+  /** Every trading date across all years (from dates.json, as Tokyo days) so the full calendar is
+   *  navigable while candle data loads lazily per year. Empty for manually-imported data.
+   *  backtest.availableDates holds the same calendar in the chart's time zone. */
   allTradingDates: string[];
   isLoadingData: boolean;
   loadManifest: () => Promise<void>;
@@ -80,22 +82,29 @@ interface AppStore {
 
   // ---- Backtest State ----
   backtest: BacktestState;
+  /** Where replay is: the UTC end of the last one-minute candle shown. Every chart shows exactly the
+   *  candles that have ended by it. Held in memory only. */
+  replayTime: number;
+  /** Why replay did not move as asked. A new object each time, so the same text can show again. */
+  replayNotice: { text: string } | null;
   dayCandles: Candle[];
   visibleCandles: Candle[];
   previousDaysCandles: Candle[];
   startBacktest: () => Promise<void>;
   stopBacktest: () => void;
-  /** Jump to a trading day. `keepActiveTrade` carries an open position across the boundary (used
-   *  when advancing forward — day rollover / next-day — so a multi-hour trade doesn't vanish). */
-  goToDate: (date: string, keepActiveTrade?: boolean) => Promise<void>;
+  /** Go to the start of a day. Going forward checks an open trade against every minute passed, and
+   *  stops where it closes. */
+  goToDate: (date: string) => Promise<void>;
+  /** Go to the start of the next Monday-to-Friday date with prices. */
   nextDay: () => Promise<void>;
   prevDay: () => Promise<void>;
   revealNext: () => Promise<void>;
   revealAll: () => Promise<void>;
+  /** Skip forward to HH:MM on the current day, in the chart's time zone. */
   revealToTime: (hours: number, minutes: number) => Promise<void>;
-  /** The last HH:MM used with revealToTime — lets the UI repeat "jump to this time" on the next day. */
+  /** The last HH:MM skipped to — lets the UI repeat it on the next day. */
   lastRevealTime: { hours: number; minutes: number } | null;
-  /** Advance to the next trading day and reveal up to HH:MM there (for stepping day-by-day at a set time). */
+  /** Skip forward to HH:MM on the next Monday-to-Friday date with prices. */
   goToNextDayAtTime: (hours: number, minutes: number) => Promise<void>;
   setSpeed: (speed: number) => void;
   setAutoPlay: (playing: boolean) => void;
@@ -127,7 +136,6 @@ interface AppStore {
 
   // ---- Active Trade ----
   activeTrade: Trade | null;
-  processNewCandle: (candle: Candle) => Promise<void>;
   /** Move the stop-loss and/or take-profit of the active/pending trade for risk management (e.g.
    *  trail a stop, move to breakeven). `initialStopLoss` is left untouched, so R-multiple/MFE-MAE
    *  math keeps using the risk actually taken at entry, not the adjusted stop. */
@@ -293,15 +301,36 @@ const initialBacktest: BacktestState = {
   autoPlayInterval: 500,
 };
 
-// Re-entrancy guard so the autoplay interval can't kick off overlapping end-of-day rollovers.
-let advancingDay = false;
+// The move of the replay time in progress, if any. Moves load prices and save trades, so they take
+// turns: two at once could save a trade as open after the other closed it.
+let moving: Promise<void> | null = null;
 
-// Re-entrancy guard for the reveal pipeline. revealNext/revealToTime are async (they await
-// IndexedDB writes inside processNewCandle), but autoplay fires on a fixed interval and does NOT
-// await the previous call. Without this, two reveals overlap and a stale "no SL/TP hit" write from
-// the slower call can resurrect a trade the faster call just closed at its target — i.e. a hit
-// take-profit gets silently reverted and the trade exits later/worse. This serialises them.
-let revealing = false;
+/** How many times a backtest was stopped, now and when the current move began. */
+let stops = 0;
+let stopsAtMove = 0;
+const STOPPED = new Error('The backtest was stopped during a move');
+
+async function takeTurn(move: () => Promise<void>): Promise<void> {
+  while (moving) await moving.catch(() => {});   // its own caller handles the error
+  stopsAtMove = stops;
+  moving = move();
+  try {
+    await moving;
+  } catch (e) {
+    if (e !== STOPPED) throw e;
+  } finally {
+    moving = null;
+  }
+}
+
+/** Load a year during a move. Ends the move if the user stopped the backtest meanwhile. */
+async function loadYear(get: Get, year: number): Promise<void> {
+  await get().ensureYearLoaded(year);
+  if (stops !== stopsAtMove) throw STOPPED;
+}
+
+// A new trade gets its id from the database. Until then no move may pass minutes it should check.
+let placing: Promise<void> | null = null;
 
 // The context window = how many trading days of history to LOAD. It must satisfy the largest
 // timeframe currently on screen (in split view, the largest of the panes) so every pane can
@@ -401,7 +430,8 @@ export const useStore = create<AppStore>((set, get) => ({
     // dates for manually-imported symbols that have no dates.json.
     const idx = await loadDatesIndex(ticker.dataPath);
     if (idx && idx.dates.length) {
-      set({ allTradingDates: idx.dates, backtest: { ...get().backtest, availableDates: idx.dates } });
+      const dates = tradingDatesIn(idx.dates, get().loadedYears, get().displayTimezoneZone);
+      set({ allTradingDates: idx.dates, backtest: { ...get().backtest, availableDates: dates } });
     } else {
       set({ allTradingDates: [] });
     }
@@ -439,6 +469,8 @@ export const useStore = create<AppStore>((set, get) => ({
 
   // ---- Backtest State ----
   backtest: { ...initialBacktest },
+  replayTime: 0,
+  replayNotice: null,
   dayCandles: [],
   visibleCandles: [],
   previousDaysCandles: [],
@@ -468,8 +500,9 @@ export const useStore = create<AppStore>((set, get) => ({
     // A newer call (rapid timeframe/date change) may have superseded us mid-load — let it win.
     if (get().previousDayCount !== count || get().backtest.currentDate !== date) return;
 
-    const prevCandles = getPreviousDaysCandles(get().candles, availableDates, currentDateIndex, count, get().displayTimezoneZone);
-    set({ previousDaysCandles: prevCandles });
+    // Loading a year can change the date list, so read it again.
+    const { candles, backtest, displayTimezoneZone } = get();
+    set({ previousDaysCandles: getPreviousDaysCandles(candles, backtest.availableDates, backtest.currentDateIndex, count, displayTimezoneZone) });
   },
 
   // Set how many days of history a given timeframe loads & shows. Persisted; re-slices if active.
@@ -491,45 +524,19 @@ export const useStore = create<AppStore>((set, get) => ({
     get().setPreviousDayCount(contextDaysNeeded(get()));
   },
 
-  startBacktest: async () => {
-    const bt0 = get().backtest;
-    if (bt0.availableDates.length === 0) return;
-
+  startBacktest: () => takeTurn(async () => {
+    const latest = () => get().backtest.availableDates.at(-1);
+    let date = latest();
+    if (!date) return;
     // Start on the most RECENT available date (the live edge), not the oldest — the latest
     // year is already loaded, so this flips isActive immediately (no double-click).
-    let date = bt0.availableDates[bt0.availableDates.length - 1];
-
-    const year = parseInt(date.split('-')[0], 10);
-    if (!isNaN(year)) await get().ensureYearLoaded(year);   // instant if already loaded
-
-    // Re-resolve against the (possibly grown) availableDates so date/index stay consistent.
-    const bt = get().backtest;
-    let dateIndex = bt.availableDates.indexOf(date);
-    if (dateIndex < 0) { dateIndex = bt.availableDates.length - 1; date = bt.availableDates[dateIndex]; }
-
-    const { candles, previousDayCount } = get();
-    const dayCandles = getCandlesForDate(candles, date, get().displayTimezoneZone);
-    const prevCandles = getPreviousDaysCandles(candles, bt.availableDates, dateIndex, previousDayCount, get().displayTimezoneZone);
-
-    set({
-      backtest: {
-        ...get().backtest,
-        isActive: true,
-        currentDate: date,
-        currentDateIndex: dateIndex,
-        revealedCount: 0,
-        totalCandlesForDay: dayCandles.length,
-      },
-      dayCandles,
-      visibleCandles: [],
-      previousDaysCandles: prevCandles,
-      currentDayTrades: [],
-    });
-
-    get().loadTradesForDate(date);
-  },
+    await loadYear(get, Number(date.slice(0, 4)));
+    date = latest()!;   // loading can change the date list
+    await jumpToDay(get, set, date);
+  }),
 
   stopBacktest: () => {
+    stops++;
     set({
       backtest: { ...initialBacktest, availableDates: get().backtest.availableDates },
       dayCandles: [],
@@ -540,68 +547,14 @@ export const useStore = create<AppStore>((set, get) => ({
     });
   },
 
-  goToDate: async (date, keepActiveTrade = false) => {
-    // The calendar can hand us a weekend/holiday — snap to the nearest real trading date.
-    const dates0 = get().backtest.availableDates;
-    if (dates0.length === 0) return;
-    if (!dates0.includes(date)) {
-      const ni = nearestDateIndex(dates0, date);
-      if (ni < 0) return;
-      date = dates0[ni];
-    }
+  goToDate: (date) => takeTurn(() => goToDay(get, set, date)),
 
-    // An open position carried across the boundary (its backtestDate stays the entry day).
-    const carried = keepActiveTrade ? get().activeTrade : null;
-    const openCarried = carried && (carried.status === 'active' || carried.status === 'pending') ? carried : null;
-
-    // Lazy-load the target year's candle data (+ previous year for context) before slicing.
-    const year = parseInt(date.split('-')[0], 10);
-    if (!isNaN(year)) {
-      await get().ensureYearLoaded(year);
-      const { selectedTicker } = get();
-      if (selectedTicker && selectedTicker.years.includes(year - 1)) {
-        await get().ensureYearLoaded(year - 1);
-      }
-    }
-
-    const { backtest, candles, previousDayCount } = get();
-    const dateIndex = backtest.availableDates.indexOf(date);
-    if (dateIndex === -1) return;
-
-    const dayCandles = getCandlesForDate(candles, date, get().displayTimezoneZone);
-    const prevCandles = getPreviousDaysCandles(candles, backtest.availableDates, dateIndex, previousDayCount, get().displayTimezoneZone);
-
-    set({
-      backtest: {
-        ...backtest,
-        isActive: true,
-        currentDate: date,
-        currentDateIndex: dateIndex,
-        revealedCount: 0,
-        totalCandlesForDay: dayCandles.length,
-        isAutoPlaying: false,
-      },
-      dayCandles,
-      visibleCandles: [],
-      previousDaysCandles: prevCandles,
-      activeTrade: openCarried,
-      placement: { ...initialPlacement },
-    });
-
-    // Await so the new day's trades are set before we merge the carried position back in (its
-    // backtestDate is the entry day, so loadTradesForDate won't include it on its own).
-    await get().loadTradesForDate(date);
-    if (openCarried && !get().currentDayTrades.some(t => t.id === openCarried.id)) {
-      set({ currentDayTrades: [...get().currentDayTrades, openCarried] });
-    }
-  },
-
-  nextDay: async () => {
-    const { backtest } = get();
-    const nextIndex = backtest.currentDateIndex + 1;
-    if (nextIndex >= backtest.availableDates.length) return;
-    await get().goToDate(backtest.availableDates[nextIndex], true);   // carry an open trade forward
-  },
+  nextDay: () => takeTurn(async () => {
+    if (!get().backtest.isActive) return;
+    const date = await findNextWeekday(get);
+    if (date) await goToDay(get, set, date);
+    else set({ replayNotice: { text: 'There is no later day with prices.' } });
+  }),
 
   prevDay: async () => {
     const { backtest } = get();
@@ -611,144 +564,64 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   revealNext: async () => {
-    if (advancingDay) return;                 // a day rollover is mid-flight — ignore extra ticks
-    if (revealing) return;                    // a previous reveal is still processing — drop this tick
-    if (!get().backtest.isActive) return;
-
-    revealing = true;
-    try {
-      // Loop rather than a single step, for two cases. With Pre/Post filtering on, a revealed candle
-      // can be one the chart doesn't even show (e.g. post-market): keep advancing — including
-      // rolling to the next day — until landing on something visible, so
-      // one "Next" press crosses a whole hidden gap instead of requiring a click per invisible
-      // minute. And a step whose candle runs past midnight finishes it in the next day, so Next stops
-      // where the candle on the chart closes. Trades still get processed for every candle stepped
-      // through.
-      let shown = false;   // has this press put anything new on the chart?
-      for (;;) {
-        // End of day → roll over to the next trading day, then fall through to reveal its first
-        // step, so pressing Next / autoplay flows straight across the boundary (no dead press).
-        if (get().backtest.revealedCount >= get().dayCandles.length) {
-          const bt = get().backtest;
-          const nextIndex = bt.currentDateIndex + 1;
-          if (nextIndex >= bt.availableDates.length) {
-            if (bt.isAutoPlaying) set({ backtest: { ...bt, isAutoPlaying: false } });
-            return;                               // no more days
-          }
-          const wasAutoPlaying = bt.isAutoPlaying;
-          advancingDay = true;
-          try {
-            await get().goToDate(bt.availableDates[nextIndex], true);   // carry an open trade across midnight
-          } finally {
-            advancingDay = false;
-          }
-          if (wasAutoPlaying) set({ backtest: { ...get().backtest, isAutoPlaying: true } });
-          if (!get().backtest.isActive || get().dayCandles.length === 0) return;
-          continue;                               // re-check from the top of the new day
+    if (moving) return;   // still on the last step — drop this tick
+    await takeTurn(async () => {
+      if (!get().backtest.isActive) return;
+      // Step to the close of the candle that the next unseen minute belongs to, cut as the chart cuts
+      // it ('auto' = the single-chart timeframe). With Pre/Post off, minutes the chart hides don't
+      // count, so one press crosses a whole hidden stretch.
+      const next = await findAhead(get, (s) => {
+        for (let i = countEnded(s.candles, s.replayTime); i < s.candles.length; i++) {
+          if (s.showExtendedHours || isNyseRegularHours(s.candles[i].time)) return s.candles[i];
         }
-
-        // Step size: reveal up to the close of the next candle of the chosen step (1m … 4h; 'auto' =
-        // the single-chart timeframe). Boundaries match the aggregation, so candles close cleanly.
-        const { backtest, dayCandles, visibleCandles, skipInterval, mainTimeframe, showExtendedHours, symbol } = get();
-        const stepSec = skipInterval === 'auto' ? TIMEFRAME_SECONDS[mainTimeframe] : skipInterval * 60;
-        const dayStartHour = dayStartHourFor(symbol);
-        const newCount = nextRevealCount(dayCandles, backtest.revealedCount, stepSec, dayStartHour);
-
-        const newVisible = dayCandles.slice(0, newCount);
-
-        set({
-          backtest: { ...backtest, revealedCount: newCount },
-          visibleCandles: newVisible,
-        });
-
-        // Process new candles sequentially for pending/active trade
-        for (let i = visibleCandles.length; i < newVisible.length; i++) {
-          const { activeTrade } = get();
-          if (!activeTrade) break;
-          if (activeTrade.status !== 'active' && activeTrade.status !== 'pending') break;
-          await get().processNewCandle(newVisible[i]);
-        }
-
-        shown ||= newVisible.slice(visibleCandles.length).some(c => showExtendedHours || isNyseRegularHours(c.time));
-        const unfinished = newCount >= dayCandles.length
-          && candleContinues(get().candles, dayCandles[newCount - 1].time, stepSec, dayStartHour);
-        if (shown && !unfinished) return;
+        return undefined;
+      });
+      if (!next) {
+        await moveForward(get, set, Infinity);   // only hidden minutes are left, if any
+        set({ backtest: { ...get().backtest, isAutoPlaying: false } });
+        return;
       }
-    } finally {
-      revealing = false;
-    }
+      const { skipInterval, mainTimeframe, symbol } = get();
+      const stepSec = skipInterval === 'auto' ? TIMEFRAME_SECONDS[mainTimeframe] : skipInterval * 60;
+      const { end } = candleSpan(next.time, stepSec, dayStartHourFor(symbol));
+      await loadYear(get, utcYear(end - 1));
+      await moveForward(get, set, end);
+    });
   },
 
-  revealAll: async () => {
-    if (revealing) return;
-    const { backtest, dayCandles, visibleCandles } = get();
+  revealAll: () => takeTurn(async () => {
+    const { backtest, displayTimezoneZone } = get();
     if (!backtest.isActive) return;
+    const dayEnd = zoneDayStart(nextDate(backtest.currentDate), displayTimezoneZone);
+    await loadYear(get, utcYear(dayEnd - 1));
+    set({ backtest: { ...get().backtest, isAutoPlaying: false } });
+    await moveForward(get, set, dayEnd, backtest.currentDate);
+  }),
 
-    revealing = true;
-    try {
-      set({
-        backtest: { ...backtest, revealedCount: dayCandles.length, isAutoPlaying: false },
-        visibleCandles: [...dayCandles],
-      });
-
-      // Process all newly revealed candles for pending/active trade
-      for (let i = visibleCandles.length; i < dayCandles.length; i++) {
-        const { activeTrade } = get();
-        if (!activeTrade) break;
-        if (activeTrade.status !== 'active' && activeTrade.status !== 'pending') break;
-        await get().processNewCandle(dayCandles[i]);
-      }
-    } finally {
-      revealing = false;
-    }
-  },
-
-  revealToTime: async (hours, minutes) => {
-    if (revealing) return;
-    const { backtest, dayCandles, visibleCandles } = get();
-    if (!backtest.isActive || dayCandles.length === 0) return;
+  revealToTime: (hours, minutes) => takeTurn(async () => {
+    const { backtest, replayTime, displayTimezoneZone } = get();
+    if (!backtest.isActive) return;
     set({ lastRevealTime: { hours, minutes } });   // remember it for "next day @ this time"
-
-    // Find the target candle index: first candle at or after HH:MM in display timezone
-    const zone = get().displayTimezoneZone;
-    const targetIdx = dayCandles.findIndex(c => minuteOfDayIn(c.time, zone) >= hours * 60 + minutes);
-
-    if (targetIdx === -1) return; // Time not found in today's data
-    const newCount = Math.max(targetIdx + 1, backtest.revealedCount); // Don't go backwards
-    if (newCount <= backtest.revealedCount) return; // Already past that time
-
-    revealing = true;
-    try {
-      const newVisible = dayCandles.slice(0, newCount);
-
-      set({
-        backtest: { ...backtest, revealedCount: newCount, isAutoPlaying: false },
-        visibleCandles: newVisible,
-      });
-
-      // Process new candles for pending/active trade
-      for (let i = visibleCandles.length; i < newVisible.length; i++) {
-        const { activeTrade } = get();
-        if (!activeTrade) break;
-        if (activeTrade.status !== 'active' && activeTrade.status !== 'pending') break;
-        await get().processNewCandle(newVisible[i]);
-      }
-    } finally {
-      revealing = false;
+    const time = timeOnDate(backtest.currentDate, hours, minutes, displayTimezoneZone);
+    if (time <= replayTime) {
+      set({ replayNotice: { text: `Replay is already at or past ${clock(hours, minutes)} on ${backtest.currentDate}.` } });
+      return;
     }
-  },
+    await skipTo(get, set, time, `${clock(hours, minutes)} on ${backtest.currentDate}`);
+  }),
 
   lastRevealTime: null,
 
-  goToNextDayAtTime: async (hours, minutes) => {
-    const { backtest } = get();
-    if (!backtest.isActive) return;
-    const nextIndex = backtest.currentDateIndex + 1;
-    if (nextIndex >= backtest.availableDates.length) return;   // already on the last day
+  goToNextDayAtTime: (hours, minutes) => takeTurn(async () => {
+    if (!get().backtest.isActive) return;
     set({ lastRevealTime: { hours, minutes } });
-    await get().goToDate(backtest.availableDates[nextIndex], true);   // carry an open trade forward
-    await get().revealToTime(hours, minutes);
-  },
+    const date = await findNextWeekday(get);
+    if (!date) {
+      set({ replayNotice: { text: 'There is no later day with prices.' } });
+      return;
+    }
+    await skipTo(get, set, timeOnDate(date, hours, minutes, get().displayTimezoneZone), `${clock(hours, minutes)} on ${date}`, date);
+  }),
 
   setSpeed: (speed) => {
     set({ backtest: { ...get().backtest, speed } });
@@ -907,17 +780,23 @@ export const useStore = create<AppStore>((set, get) => ({
       });
     }
 
-    const id = await saveTrade(trade);
-    trade.id = id;
-    if (trade.legs.length > 0) {
-      trade.legs[0].tradeId = id;
+    // The store must hold the trade before a move goes on, so moves wait for all of this.
+    const place = async () => {
+      const id = await saveTrade(trade);
+      trade.id = id;
+      if (trade.legs.length > 0) trade.legs[0].tradeId = id;
+      set({
+        activeTrade: trade,
+        placement: { ...initialPlacement },
+        currentDayTrades: [...get().currentDayTrades, trade],
+      });
+    };
+    placing = place();
+    try {
+      await placing;
+    } finally {
+      placing = null;
     }
-
-    set({
-      activeTrade: trade,
-      placement: { ...initialPlacement },
-      currentDayTrades: [...get().currentDayTrades, trade],
-    });
 
     serverSaveTrade(trade);   // mirror the new trade to the server (fire-and-forget)
   },
@@ -929,113 +808,21 @@ export const useStore = create<AppStore>((set, get) => ({
   // ---- Active Trade ----
   activeTrade: null,
 
-  processNewCandle: async (candle) => {
-    const { activeTrade } = get();
-    if (!activeTrade || !activeTrade.id) return;
-
-    // ---- Handle PENDING orders: check if this candle fills the order ----
-    if (activeTrade.status === 'pending') {
-      // The entry price must be WITHIN the candle's high-low range
-      // i.e., the candle actually traded through the entry price
-      const filled = candle.low <= activeTrade.entryPrice && candle.high >= activeTrade.entryPrice;
-
-      if (filled) {
-        const entryLeg: TradeLeg = {
-          tradeId: activeTrade.id,
-          type: 'entry',
-          time: candle.time,
-          price: activeTrade.entryPrice,
-          size: activeTrade.initialSize,
-        };
-
-        const fillUpdates: Partial<Trade> = {
-          status: 'active',
-          entryTime: candle.time,
-          legs: [entryLeg],
-          updatedAt: new Date(),
-        };
-
-        await updateTrade(activeTrade.id, fillUpdates);
-        const filledTrade = { ...activeTrade, ...fillUpdates };
-
-        set({
-          activeTrade: filledTrade,
-          currentDayTrades: get().currentDayTrades.map(t =>
-            t.id === activeTrade.id ? filledTrade : t
-          ),
-        });
-
-        // Now check if this same candle also hits SL/TP
-        // (re-read the now-active trade)
-        await get().processNewCandle(candle);
-      }
-      return;
-    }
-
-    // ---- Handle ACTIVE trades ----
-    if (activeTrade.status !== 'active') return;
-    if (activeTrade.currentSize <= 0) return;
-
-    // Update excursions
-    const excursionUpdates = updateTradeExcursions(activeTrade, candle);
-    const updatedTrade = { ...activeTrade, ...excursionUpdates };
-
-    // Check for SL/TP hit
-    const hit = checkTradeHit(updatedTrade, candle);
-    if (hit) {
-      const exitPrice = hit === 'stop_loss' ? updatedTrade.stopLoss : updatedTrade.takeProfit!;
-      const closeUpdates = closeTrade(updatedTrade, exitPrice, candle.time, hit);
-
-      // Auto-detect exit zone tags
-      const exitZoneTags = detectZoneTags(exitPrice, candle.time, get().boxes);
-
-      // Calculate potential max RR
-      const potentialMaxRR = calculatePotentialMaxRR(updatedTrade, get().dayCandles);
-
-      const existingMeta = updatedTrade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
-      closeUpdates.metadata = {
-        ...existingMeta,
-        exitZoneTags: [...new Set([...(existingMeta.exitZoneTags || []), ...exitZoneTags])],
-      };
-      closeUpdates.potentialMaxRR = potentialMaxRR;
-
-      const finalTrade = { ...updatedTrade, ...closeUpdates };
-
-      await updateTrade(activeTrade.id, { ...excursionUpdates, ...closeUpdates });
-
-      set({
-        activeTrade: null,
-        currentDayTrades: get().currentDayTrades.map(t =>
-          t.id === activeTrade.id ? finalTrade : t
-        ),
-      });
-
-      serverSaveTrade(finalTrade);   // mirror the closed trade to the server (fire-and-forget)
-      get().captureScreenshotsForTrade(finalTrade);   // fire-and-forget (off-screen render + save)
-    } else {
-      await updateTrade(activeTrade.id, excursionUpdates);
-      set({
-        activeTrade: updatedTrade,
-        currentDayTrades: get().currentDayTrades.map(t =>
-          t.id === activeTrade.id ? updatedTrade : t
-        ),
-      });
-    }
-  },
-
+  // Each action below changes the store before it waits for the database. A move that starts meanwhile
+  // then checks the changed trade, and its own write lands after this one.
   adjustActiveTradeLevels: async (updates) => {
     const { activeTrade } = get();
     if (!activeTrade || activeTrade.id == null) return;
     if (activeTrade.status !== 'active' && activeTrade.status !== 'pending') return;
 
     const merged: Trade = { ...activeTrade, ...updates, updatedAt: new Date() };
-    await updateTrade(activeTrade.id, { ...updates, updatedAt: merged.updatedAt });
 
     set({
       activeTrade: merged,
       currentDayTrades: get().currentDayTrades.map(t => t.id === activeTrade.id ? merged : t),
     });
 
+    await updateTrade(activeTrade.id, { ...updates, updatedAt: merged.updatedAt });
     serverSaveTrade(merged);   // mirror the adjustment to the server (fire-and-forget)
   },
 
@@ -1060,8 +847,6 @@ export const useStore = create<AppStore>((set, get) => ({
 
     const finalTrade = { ...activeTrade, ...closeUpdates };
 
-    await updateTrade(activeTrade.id, closeUpdates);
-
     set({
       activeTrade: null,
       currentDayTrades: get().currentDayTrades.map(t =>
@@ -1069,6 +854,7 @@ export const useStore = create<AppStore>((set, get) => ({
       ),
     });
 
+    await updateTrade(activeTrade.id, closeUpdates);
     serverSaveTrade(finalTrade);   // mirror the closed trade to the server (fire-and-forget)
     get().captureScreenshotsForTrade(finalTrade);   // fire-and-forget (off-screen render + save)
   },
@@ -1123,8 +909,6 @@ export const useStore = create<AppStore>((set, get) => ({
     const { tradeUpdates } = createPartialExit(activeTrade, exitPrice, exitTime, size, comment);
     const updatedTrade = { ...activeTrade, ...tradeUpdates };
 
-    await updateTrade(activeTrade.id, tradeUpdates);
-
     if (updatedTrade.status === 'closed') {
       set({
         activeTrade: null,
@@ -1132,6 +916,7 @@ export const useStore = create<AppStore>((set, get) => ({
           t.id === activeTrade.id ? updatedTrade : t
         ),
       });
+      await updateTrade(activeTrade.id, tradeUpdates);
       serverSaveTrade(updatedTrade);   // mirror the closed trade to the server (fire-and-forget)
       get().captureScreenshotsForTrade(updatedTrade);   // fire-and-forget (off-screen render + save)
     } else {
@@ -1141,6 +926,7 @@ export const useStore = create<AppStore>((set, get) => ({
           t.id === activeTrade.id ? updatedTrade : t
         ),
       });
+      await updateTrade(activeTrade.id, tradeUpdates);
     }
   },
 
@@ -1153,14 +939,13 @@ export const useStore = create<AppStore>((set, get) => ({
     const { tradeUpdates } = createReentry(activeTrade, entryPrice, entryTime, size, comment);
     const updatedTrade = { ...activeTrade, ...tradeUpdates };
 
-    await updateTrade(activeTrade.id, tradeUpdates);
-
     set({
       activeTrade: updatedTrade,
       currentDayTrades: get().currentDayTrades.map(t =>
         t.id === activeTrade.id ? updatedTrade : t
       ),
     });
+    await updateTrade(activeTrade.id, tradeUpdates);
   },
 
   // ---- Trades ----
@@ -1776,17 +1561,14 @@ export const useStore = create<AppStore>((set, get) => ({
   setDisplayTimezone: (name, ianaZone) => {
     set({ displayTimezoneName: name, displayTimezoneZone: ianaZone });
 
-    // Keep the full date index when present (don't shrink to loaded years); otherwise
-    // rebuild trading dates from whatever candles are loaded.
-    const { candles, allTradingDates } = get();
+    const { candles, allTradingDates, loadedYears } = get();
     if (allTradingDates.length > 0 || candles.length > 0) {
-      const dates = allTradingDates.length > 0 ? allTradingDates : extractTradingDates(candles, ianaZone);
+      const dates = allTradingDates.length > 0
+        ? tradingDatesIn(allTradingDates, loadedYears, ianaZone)
+        : extractTradingDates(candles, ianaZone);
       set({ backtest: { ...get().backtest, availableDates: dates } });
-      // Day boundaries shifted — re-sync the active day's window
-      const { backtest } = get();
-      if (backtest.isActive && dates.includes(backtest.currentDate)) {
-        get().goToDate(backtest.currentDate);
-      }
+      // Days start at other times now. The replay time, the trades and the last candle shown stay.
+      if (get().backtest.isActive) set(viewAt(get(), get().replayTime));
     }
     // Persist preference — the zone id, not an hour offset, which would depend on the date.
     dbSaveSetting('displayTimezone', { name, ianaZone });
@@ -1846,7 +1628,8 @@ function mergeLoadedYears(
   // Prefer the full date index (whole calendar stays navigable); fall back to candle-derived
   // dates only for manually-imported symbols with no dates.json.
   const full = get().allTradingDates;
-  const dates = full.length ? full : extractTradingDates(all, get().displayTimezoneZone);
+  const zone = get().displayTimezoneZone;
+  const dates = full.length ? tradingDatesIn(full, merged, zone) : extractTradingDates(all, zone);
   const bt = get().backtest;
   const idx = bt.currentDate ? dates.indexOf(bt.currentDate) : bt.currentDateIndex;
   set({
@@ -1855,6 +1638,194 @@ function mergeLoadedYears(
     dataLoaded: true,
     backtest: { ...bt, availableDates: dates, currentDateIndex: idx >= 0 ? idx : bt.currentDateIndex },
   });
+}
+
+type Get = () => AppStore;
+type Set = (partial: Partial<AppStore>) => void;
+
+const utcYear = (timeSec: number) => new Date(timeSec * 1000).getUTCFullYear();
+const clock = (hours: number, minutes: number) => `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+
+/** The instant a zone's clock shows HH:MM on a date. */
+function timeOnDate(date: string, hours: number, minutes: number, ianaZone: string): number {
+  return fromZoneTime(Date.parse(`${date}T00:00:00Z`) / 1000 + hours * 3600 + minutes * 60, ianaZone);
+}
+
+/** The trade or waiting order that passing minutes must be checked against. */
+function openTrade(state: AppStore): Trade | null {
+  const { activeTrade } = state;
+  return activeTrade && (activeTrade.status === 'active' || activeTrade.status === 'pending') ? activeTrade : null;
+}
+
+/**
+ * Find a candle after the replay time. Years load lazily and in any order, so the candles in memory
+ * can have a hole; this loads the years in order, and never finds one beyond a hole.
+ */
+async function findAhead(get: Get, find: (state: AppStore) => Candle | undefined): Promise<Candle | undefined> {
+  const lastYear = Math.max(...(get().selectedTicker?.years ?? []), -Infinity);
+  for (let year = utcYear(get().replayTime); ; year++) {
+    await loadYear(get, year);
+    const found = find(get());
+    if (year >= lastYear || (found && utcYear(found.time) <= year)) return found;
+  }
+}
+
+/** Load a day in the chart's time zone, and the year before it for the history shown. */
+async function loadDay(get: Get, date: string): Promise<void> {
+  const dayEnd = zoneDayStart(nextDate(date), get().displayTimezoneZone);
+  const year = Number(date.slice(0, 4));
+  for (const y of new Set([year - 1, year, utcYear(dayEnd - 1)])) await loadYear(get, y);
+}
+
+/** The next Monday-to-Friday date with prices. Dates in a year not yet loaded are a best guess, so
+ *  load the day and look again until the answer holds. */
+async function findNextWeekday(get: Get): Promise<string | undefined> {
+  const next = () => nextTradingWeekday(get().backtest.availableDates, get().backtest.currentDate);
+  for (let date = next(); ; ) {
+    if (!date) return undefined;
+    await loadDay(get, date);
+    const checked = next();
+    if (checked === date) return date;
+    date = checked;
+  }
+}
+
+/**
+ * What the charts and day controls show at a replay time. The day is the one the last shown candle
+ * falls on, unless `date` names a day none of whose candles are shown yet.
+ */
+function viewAt(state: AppStore, replayTime: number, date?: string): Partial<AppStore> {
+  const { candles, backtest, previousDayCount, displayTimezoneZone: zone } = state;
+  if (candles.length === 0) return {};
+  const lastShown = candles[countEnded(candles, replayTime) - 1] ?? candles[0];
+  const currentDate = date ?? zoneDateOf(lastShown.time, zone);
+  const currentDateIndex = backtest.availableDates.indexOf(currentDate);
+  const dayCandles = getCandlesForDate(candles, currentDate, zone);
+  const visibleCandles = dayCandles.slice(0, countEnded(dayCandles, replayTime));
+  return {
+    replayTime,
+    backtest: {
+      ...backtest, isActive: true, currentDate, currentDateIndex,
+      revealedCount: visibleCandles.length, totalCandlesForDay: dayCandles.length,
+    },
+    dayCandles,
+    visibleCandles,
+    previousDaysCandles: getPreviousDaysCandles(candles, backtest.availableDates, currentDateIndex, previousDayCount, zone),
+  };
+}
+
+/** Show the current day's trades, plus any in `keep` that began on another day. */
+async function showDayTrades(get: Get, set: Set, keep: Trade | null): Promise<void> {
+  await get().loadTradesForDate(get().backtest.currentDate);
+  // One may have been placed while the others loaded.
+  for (const trade of [keep, get().activeTrade]) {
+    const shown = get().currentDayTrades;
+    if (trade && !shown.some(t => t.id === trade.id)) set({ currentDayTrades: [...shown, trade] });
+  }
+}
+
+/** Open a day at its start, leaving any open trade behind. */
+async function jumpToDay(get: Get, set: Set, date: string): Promise<void> {
+  const { candles, displayTimezoneZone } = get();
+  const dayStart = zoneDayStart(date, displayTimezoneZone);
+  const before = candles[lowerBoundByTime(candles, dayStart) - 1];
+  set({ backtest: { ...get().backtest, isAutoPlaying: false } });
+  set({
+    ...viewAt(get(), before ? candleEnd(before) : dayStart, date),
+    activeTrade: null, currentDayTrades: [], placement: { ...initialPlacement },
+  });
+  await showDayTrades(get, set, null);
+}
+
+async function goToDay(get: Get, set: Set, date: string): Promise<void> {
+  // The calendar can hand us a weekend or holiday — use the nearest date with prices. Look again once
+  // the year is loaded, because its dates are only certain then.
+  const nearest = (to: string): string | undefined => get().backtest.availableDates[nearestDateIndex(get().backtest.availableDates, to)];
+  const wanted = nearest(date);
+  if (!wanted) return;
+  await loadDay(get, wanted);
+  const target = nearest(wanted)!;
+  await placing?.catch(() => {});
+  const dayStart = zoneDayStart(target, get().displayTimezoneZone);
+
+  if (!get().backtest.isActive || dayStart < get().replayTime || !openTrade(get())) {
+    await jumpToDay(get, set, target);
+    return;
+  }
+  for (let year = utcYear(get().replayTime); year <= utcYear(dayStart); year++) await loadYear(get, year);
+  set({ placement: { ...initialPlacement }, backtest: { ...get().backtest, isAutoPlaying: false } });
+  await moveForward(get, set, dayStart, target);
+}
+
+/** Skip forward to an instant, or say that no price is left there. `date` is the later day it is on. */
+async function skipTo(get: Get, set: Set, time: number, label: string, date?: string): Promise<void> {
+  await findAhead(get, (s) => firstEndingFrom(s.candles, time));
+  const target = skipTarget(get().candles, get().replayTime, time);
+  if (target === null) {
+    set({ replayNotice: { text: `There are no prices at or after ${label}.` } });
+    return;
+  }
+  set({ backtest: { ...get().backtest, isAutoPlaying: false } });
+  // At midnight the last candle shown is still the day before's, so name the day.
+  const atDayStart = date !== undefined && target <= zoneDayStart(date, get().displayTimezoneZone);
+  await moveForward(get, set, target, atDayStart ? date : undefined);
+}
+
+/**
+ * Move replay forward to `until`, checking the open trade at every minute on the way and stopping at
+ * the minute that closes it. The years in between must be loaded. `date` is the day to open when
+ * replay gets all the way; see viewAt.
+ */
+async function moveForward(get: Get, set: Set, until: number, date?: string): Promise<void> {
+  await placing?.catch(() => {});
+  // Nothing is awaited from here until the new state is set, so the trade cannot change under the check.
+  const state = get();
+  const { candles, displayTimezoneZone: zone } = state;
+  const from = countEnded(candles, state.replayTime);
+  const to = Math.max(from, countEnded(candles, until));
+
+  const before = openTrade(state);
+  const passed = before && passMinutes(before, candles, from, to);
+  let trade = passed ? passed.trade : null;
+  const end = passed ? passed.end : to;
+  const closed = trade?.status === 'closed';
+  if (trade && closed) trade = withExitDetails(trade, state.boxes, getCandlesForDate(candles, zoneDateOf(trade.exitTime!, zone), zone));
+
+  const view = viewAt(state, end > from ? candleEnd(candles[end - 1]) : state.replayTime, closed ? undefined : date);
+  const newDay = view.backtest?.currentDate !== state.backtest.currentDate;
+  // The charts re-fit when the history changes, so keep the same array within a day.
+  if (!newDay) delete view.previousDaysCandles;
+  if (closed && view.backtest) view.backtest.isAutoPlaying = false;
+  set({
+    ...view,
+    ...(newDay && { placement: { ...initialPlacement } }),
+    ...(trade && {
+      activeTrade: closed ? null : trade,
+      currentDayTrades: state.currentDayTrades.map(t => t.id === trade.id ? trade : t),
+    }),
+  });
+
+  if (before && trade && trade !== before) {
+    const changes = Object.entries(trade).filter(([key, value]) => value !== before[key as keyof Trade]);
+    await updateTrade(trade.id!, Object.fromEntries(changes));
+    if (closed) {
+      serverSaveTrade(trade);   // mirror the closed trade to the server (fire-and-forget)
+      get().captureScreenshotsForTrade(trade);   // fire-and-forget (off-screen render + save)
+    }
+  }
+  if (newDay) await showDayTrades(get, set, trade);
+}
+
+/** Add what is only known once a trade has closed: the drawn zones its exit fell in, and the most it
+ *  could have made on that day. */
+function withExitDetails(trade: Trade, boxes: ChartBox[], dayCandles: Candle[]): Trade {
+  const metadata = trade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
+  const zoneTags = detectZoneTags(trade.exitPrice!, trade.exitTime!, boxes);
+  return {
+    ...trade,
+    metadata: { ...metadata, exitZoneTags: [...new Set([...(metadata.exitZoneTags || []), ...zoneTags])] },
+    potentialMaxRR: calculatePotentialMaxRR(trade, dayCandles),
+  };
 }
 
 /** Index of the trading date nearest `target` in a sorted (ascending) date list. -1 if empty.

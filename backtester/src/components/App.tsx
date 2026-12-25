@@ -10,7 +10,7 @@ import DrawingToolbar from './Controls/DrawingToolbar';
 import AiPanel from './Ai/AiPanel';
 import { useStore } from '../store/useStore';
 import { dbLoadSetting } from '../db/database';
-import { TIMEZONE_OPTIONS, formatUtcOffset } from '../utils/timezone';
+import { TIMEZONE_OPTIONS, formatInZone, formatUtcOffset } from '../utils/timezone';
 
 // ============================================================
 // Constants
@@ -65,6 +65,9 @@ export default function App() {
   const [isDragging, setIsDragging] = useState(false);
   const isDraggingRef = useRef(false);
 
+  // ---- Time to skip to, as typed. Kept until the user asks for the skip. ----
+  const [skipTime, setSkipTime] = useState('');
+
   // ---- Trade close notification ----
   const [notification, setNotification] = useState<{
     message: string;
@@ -95,11 +98,10 @@ export default function App() {
   const previousDayCount = useStore((s) => s.previousDayCount);
   const setPreviousDayCount = useStore((s) => s.setPreviousDayCount);
   const displayTimezoneName = useStore((s) => s.displayTimezoneName);
-  // The offset at the replay time, or at the day's first candle before anything is revealed.
-  const utcOffset = useStore((s) => {
-    const at = s.visibleCandles.at(-1) ?? s.dayCandles[0];
-    return s.backtest.isActive && at ? formatUtcOffset(at.time, s.displayTimezoneZone) : null;
-  });
+  // The replay time in the chart's zone, with the zone's offset at that time.
+  const replayClock = useStore((s) => s.backtest.isActive ? formatInZone(s.replayTime, s.displayTimezoneZone) : null);
+  const utcOffset = useStore((s) => s.backtest.isActive ? formatUtcOffset(s.replayTime, s.displayTimezoneZone) : null);
+  const replayNotice = useStore((s) => s.replayNotice);
   const setDisplayTimezone = useStore((s) => s.setDisplayTimezone);
   const prevDay = useStore((s) => s.prevDay);
   const nextDay = useStore((s) => s.nextDay);
@@ -269,12 +271,11 @@ export default function App() {
     const prevTrade = prevActiveTradeRef.current;
     prevActiveTradeRef.current = activeTrade;
 
-    // Detect transition from non-null to null (trade just closed)
-    if (prevTrade && prevTrade.status === 'active' && activeTrade === null) {
-      // Find the most recently closed trade in currentDayTrades
-      const closedTrades = currentDayTrades.filter((t) => t.status === 'closed');
-      if (closedTrades.length > 0) {
-        const lastClosed = closedTrades[closedTrades.length - 1];
+    // Detect transition from non-null to null (trade just closed). One skip can both fill a waiting
+    // order and close it; an order the user closes by hand never traded, so it says nothing.
+    if (prevTrade && activeTrade === null) {
+      const lastClosed = currentDayTrades.find((t) => t.id === prevTrade.id && t.status === 'closed');
+      if (lastClosed && (prevTrade.status === 'active' || lastClosed.closeReason !== 'manual')) {
         const pnlPts = lastClosed.pnl ?? 0;
         const rMult = lastClosed.rMultiple ?? 0;
         const isWin = pnlPts >= 0;
@@ -301,6 +302,17 @@ export default function App() {
       }
     }
   }, [activeTrade, currentDayTrades]);
+
+  // ---- Why replay did not move ----
+  useEffect(() => {
+    if (!replayNotice) return;
+    if (notificationTimerRef.current) clearTimeout(notificationTimerRef.current);
+    setNotification({ message: replayNotice.text, type: 'info', visible: true });
+    notificationTimerRef.current = setTimeout(() => {
+      setNotification(null);
+      notificationTimerRef.current = null;
+    }, 4000);
+  }, [replayNotice]);
 
   // Cleanup notification timer on unmount
   useEffect(() => {
@@ -331,6 +343,16 @@ export default function App() {
   const canGoNext = isActive && currentDateIndex < availableDates.length - 1;
   const minDate = availableDates.length > 0 ? availableDates[0] : undefined;
   const maxDate = availableDates.length > 0 ? availableDates[availableDates.length - 1] : undefined;
+
+  // The time box, or the last time used while the box is empty.
+  const skipLabel = skipTime || (lastRevealTime
+    ? `${String(lastRevealTime.hours).padStart(2, '0')}:${String(lastRevealTime.minutes).padStart(2, '0')}`
+    : '');
+  const skipWith = (skip: (hours: number, minutes: number) => void) => {
+    if (!skipLabel) return;
+    const [h, m] = skipLabel.split(':').map(Number);
+    skip(h, m);
+  };
 
   // ---- Handlers ----
   const handleToggleBacktest = useCallback(() => {
@@ -494,19 +516,12 @@ export default function App() {
             {timePresets.map((p) => (
               <button
                 key={p.label}
-                onClick={() => revealToTime(p.hours, p.minutes)}
+                onClick={() => { setSkipTime(''); revealToTime(p.hours, p.minutes); }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   if (confirm(`Remove preset "${p.label}"?`)) removeTimePreset(p.label);
                 }}
-                disabled={allRevealed}
-                style={{
-                  ...styles.tbBtn,
-                  background: C.border,
-                  padding: '2px 6px',
-                  opacity: allRevealed ? 0.4 : 1,
-                  cursor: allRevealed ? 'not-allowed' : 'pointer',
-                }}
+                style={{ ...styles.tbBtn, background: C.border, padding: '2px 6px' }}
                 title={`Skip to ${p.label} (right-click to remove)`}
               >
                 {p.label}
@@ -516,20 +531,26 @@ export default function App() {
             {/* Skip to custom time */}
             <input
               type="time"
-              disabled={allRevealed}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (!val) return;
-                const [h, m] = val.split(':').map(Number);
-                if (!isNaN(h) && !isNaN(m)) revealToTime(h, m);
-              }}
-              style={{
-                ...styles.dateInput,
-                width: 70,
-                opacity: allRevealed ? 0.4 : 1,
-              }}
-              title="Skip to time"
+              value={skipTime}
+              onChange={(e) => setSkipTime(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') skipWith(revealToTime); }}
+              style={{ ...styles.dateInput, width: 96 }}
+              title="Time to skip to. Enter skips to it today"
             />
+            <button
+              onClick={() => skipWith(revealToTime)}
+              disabled={!skipLabel}
+              style={{
+                ...styles.tbBtn,
+                background: C.border,
+                padding: '2px 6px',
+                opacity: skipLabel ? 1 : 0.4,
+                cursor: skipLabel ? 'pointer' : 'not-allowed',
+              }}
+              title={skipLabel ? `Skip to ${skipLabel} today` : 'Pick a time first'}
+            >
+              Today
+            </button>
 
             {/* Save time as preset */}
             <button
@@ -559,22 +580,20 @@ export default function App() {
 
             {/* Skip to the SAME time on the NEXT day — step day-by-day at a set time */}
             <button
-              onClick={() => { if (lastRevealTime) goToNextDayAtTime(lastRevealTime.hours, lastRevealTime.minutes); }}
-              disabled={!canGoNext || !lastRevealTime}
+              onClick={() => skipWith(goToNextDayAtTime)}
+              disabled={!canGoNext || !skipLabel}
               style={{
                 ...styles.tbBtn,
                 background: C.border,
                 padding: '2px 8px',
-                opacity: (!canGoNext || !lastRevealTime) ? 0.4 : 1,
-                cursor: (!canGoNext || !lastRevealTime) ? 'not-allowed' : 'pointer',
+                opacity: (!canGoNext || !skipLabel) ? 0.4 : 1,
+                cursor: (!canGoNext || !skipLabel) ? 'not-allowed' : 'pointer',
               }}
-              title={lastRevealTime
-                ? `Skip to the next day at ${String(lastRevealTime.hours).padStart(2, '0')}:${String(lastRevealTime.minutes).padStart(2, '0')}`
+              title={skipLabel
+                ? `Skip to ${skipLabel} on the next day, Monday to Friday`
                 : 'Pick a time first (a preset or the time box), then jump to that same time on the next day'}
             >
-              {lastRevealTime
-                ? `⏭ Day @ ${String(lastRevealTime.hours).padStart(2, '0')}:${String(lastRevealTime.minutes).padStart(2, '0')}`
-                : '⏭ Day @ time'}
+              {skipLabel ? `⏭ Day @ ${skipLabel}` : '⏭ Day @ time'}
             </button>
 
             <div style={styles.tbDivider} />
@@ -686,6 +705,9 @@ export default function App() {
               <option key={tz.name} value={tz.name}>{tz.label}</option>
             ))}
           </select>
+          {replayClock && (
+            <span style={{ ...styles.tbMuted, fontVariantNumeric: 'tabular-nums' }} title="Replay time">{replayClock}</span>
+          )}
           {utcOffset && (
             <span style={styles.tbMuted} title="UTC offset at the replay time">{utcOffset}</span>
           )}

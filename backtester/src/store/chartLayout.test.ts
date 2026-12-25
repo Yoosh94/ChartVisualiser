@@ -44,14 +44,9 @@ describe('reveal step', () => {
   });
 
   it("Next reveals up to the close of the chosen step's candle", async () => {
-    const day = minutes('2026-11-25T00:00:00Z', 600);
-    useStore.setState({
-      dayCandles: day, visibleCandles: [], skipInterval: 240,
-      backtest: {
-        ...useStore.getState().backtest, isActive: true, currentDate: '2026-11-25',
-        availableDates: ['2026-11-25'], currentDateIndex: 0, revealedCount: 0, totalCandlesForDay: day.length,
-      },
-    });
+    useStore.setState({ displayTimezoneName: 'UTC', displayTimezoneZone: 'UTC', skipInterval: 240 });
+    useStore.getState().loadData(minutes('2026-11-25T00:00:00Z', 600), 'EURUSD_DUKA');
+    await useStore.getState().goToDate('2026-11-25');
 
     await useStore.getState().revealNext();
 

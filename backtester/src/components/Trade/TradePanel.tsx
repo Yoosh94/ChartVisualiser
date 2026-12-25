@@ -335,10 +335,10 @@ function TradePanel() {
     const prev = prevActiveTradeRef.current;
     prevActiveTradeRef.current = activeTrade;
 
-    if (prev && prev.status === 'active' && activeTrade === null) {
-      const closedTrades = currentDayTrades.filter(t => t.status === 'closed');
-      if (closedTrades.length > 0) {
-        const lastClosed = closedTrades[closedTrades.length - 1];
+    // One skip can both fill a waiting order and close it. An order closed by hand never traded.
+    if (prev && activeTrade === null) {
+      const lastClosed = currentDayTrades.find(t => t.id === prev.id && t.status === 'closed');
+      if (lastClosed && (prev.status === 'active' || lastClosed.closeReason !== 'manual')) {
         setLastClosedTrade(lastClosed);
         setClosedTradeCountdown(5);
       }
