@@ -7,7 +7,7 @@ import type {
   EMAConfig,
 } from '../types';
 import {
-  saveTrade, updateTrade, deleteTrade, getTradesByDate,
+  saveTrade, updateTrade, deleteTrade, getTradesOnDay,
   getAllTrades, savePlaybook, updatePlaybook, deletePlaybook, getAllPlaybooks,
   saveTagCategory as dbSaveTagCategory,
   deleteTagCategory as dbDeleteTagCategory,
@@ -156,6 +156,7 @@ interface AppStore {
   trades: Trade[];
   currentDayTrades: Trade[];
   loadTrades: () => Promise<void>;
+  /** Load the trades placed or held on a day, in the chart's time zone. */
   loadTradesForDate: (date: string) => Promise<void>;
   removeTradeById: (id: number) => Promise<void>;
   editTradeById: (id: number, updates: Partial<Trade>) => Promise<void>;
@@ -987,9 +988,9 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   loadTradesForDate: async (date) => {
-    const { symbol } = get();
+    const { symbol, displayTimezoneZone: zone } = get();
     if (!symbol) return;
-    const trades = await getTradesByDate(symbol, date);
+    const trades = await getTradesOnDay(symbol, date, zoneDayStart(date, zone), zoneDayStart(nextDate(date), zone));
     set({ currentDayTrades: trades });
   },
 

@@ -384,6 +384,23 @@ describe('going back', () => {
     expect(s().currentDayTrades).toMatchObject([{ status: 'closed', exitTime: at('2024-11-04T13:05:00Z') }]);
   });
 
+  it('still shows an overnight trade on the day it closed after going back and forward', async () => {
+    await open(dip(week, '2024-11-04T13:05:00Z', 90), '2024-11-04', 23);
+    await buy(100, 95, 120);
+    await s().goToNextDayAtTime(14, 0);
+    s().setSkipInterval(60);
+    await s().goBack();
+    await s().revealNext();
+    await s().revealNext();
+    expect(s().backtest.currentDate).toBe('2024-11-05');
+    expect(s().currentDayTrades).toMatchObject([{ status: 'closed', exitTime: at('2024-11-04T13:05:00Z') }]);
+    // It was over before the next day, and not begun the day before.
+    for (const date of ['2024-11-06', '2024-11-02']) {
+      await s().goToDate(date);
+      expect(s().currentDayTrades).toEqual([]);
+    }
+  });
+
   it("shows the earlier day's trades on going back into it", async () => {
     await open(dip(week, '2024-11-04T03:30:00Z', 90), '2024-11-04', 14);
     await buy(100, 95, 120);

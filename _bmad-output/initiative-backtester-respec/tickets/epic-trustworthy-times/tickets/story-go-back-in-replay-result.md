@@ -42,3 +42,7 @@ Level: medium. One independent reviewer. One finding, fixed with a test that fai
 1. With Pre/Post off and a 4h step on gold, one Back press changed only the clock, not the candles.
 
 Rejected findings: none. The reviewer could not judge the chart view after candles are removed; the live screenshots cover it.
+
+Fixed afterwards, at the user's request (2026-12-25), in its own commit, checked by the author only:
+
+- An overnight trade was missing from the chart on the day it closed, after going back to the day it began and forward again. A day now loads the trades placed on it and the closed trades held during any of it (`getTradesOnDay` in `db/database.ts`). The test in `store/replay.test.ts` failed before the fix, and a live gold run showed the entry and exit again. Final run: 340 tests passed, `npx tsc -b` exit 0, lint 13 problems.

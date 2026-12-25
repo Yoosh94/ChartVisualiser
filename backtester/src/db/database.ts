@@ -154,9 +154,13 @@ export async function deleteTrade(id: number): Promise<void> {
   await db.trades.delete(id);
 }
 
-export async function getTradesByDate(symbol: string, date: string): Promise<Trade[]> {
+/** The trades placed on a day, and the closed ones held during any of it. `dayStart` and `dayEnd` are
+ *  the day's UTC bounds, end exclusive. */
+export async function getTradesOnDay(symbol: string, date: string, dayStart: number, dayEnd: number): Promise<Trade[]> {
   return db.trades
-    .where({ symbol, backtestDate: date })
+    .where({ symbol })
+    .filter(t => t.backtestDate === date
+      || (t.status === 'closed' && t.exitTime !== undefined && t.exitTime >= dayStart && t.entryTime < dayEnd))
     .toArray();
 }
 
