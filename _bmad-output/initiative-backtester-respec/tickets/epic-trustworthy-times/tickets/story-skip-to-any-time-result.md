@@ -61,6 +61,9 @@ Fixed:
 Not changed:
 
 - Changing zone at an untouched day start selects another day: see the last ruling.
-- `potentialMaxRR` scans only the exit day, so it is too low for trades held overnight. The baseline does the same. Reported to the user as a separate issue.
+
+Fixed afterwards, at the user's request (2026-12-25), in its own commit with no further review:
+
+- `potentialMaxRR` scanned only the exit day, so it was wrong for trades held overnight. It now scans from entry to the end of the exit day, for stops, targets and manual closes. Two tests in `store/replay.test.ts` failed before the fix. Final run: 314 tests passed, `npx tsc -b` exit 0, lint 13 problems.
 
 Coverage gap: the reviewer did not click through the UI. The author's live checks covered it.

@@ -207,6 +207,27 @@ describe('an open trade while replay moves', () => {
   });
 });
 
+describe('the most a trade held overnight could have made', () => {
+  // Bought at 100 with a 5-point stop. Monday reaches 115, which is 3R; Tuesday falls to 90.
+  const candles = dip(week, '2024-11-04T16:45:00Z', 90)
+    .map(c => c.time === at('2024-11-04T05:00:00Z') ? { ...c, high: 115 } : c);
+
+  it('counts every day held when the stop is hit', async () => {
+    await open(candles, '2024-11-04', 14);
+    await buy(100, 95, 130);
+    await s().goToNextDayAtTime(14, 0);
+    expect(await savedTrade()).toMatchObject({ closeReason: 'stop_loss', maxRR: 3, potentialMaxRR: 3 });
+  });
+
+  it('counts every day held when closed by hand', async () => {
+    await open(candles, '2024-11-04', 14);
+    await buy(100, 95, 130);
+    await s().goToNextDayAtTime(1, 0);
+    await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
+    expect(await savedTrade()).toMatchObject({ closeReason: 'manual', potentialMaxRR: 3 });
+  });
+});
+
 describe('acting on a trade as a move starts', () => {
   const trading = async (low: number) => {
     await open(dip(week, '2024-11-01T04:17:00Z', low), '2024-11-01', 14);

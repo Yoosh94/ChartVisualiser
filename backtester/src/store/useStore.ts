@@ -827,7 +827,7 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   manualCloseTrade: async (exitPrice, exitTime) => {
-    const { activeTrade, boxes, dayCandles } = get();
+    const { activeTrade, boxes, candles, displayTimezoneZone } = get();
     if (!activeTrade || !activeTrade.id) return;
 
     const closeUpdates = closeTrade(activeTrade, exitPrice, exitTime, 'manual');
@@ -836,7 +836,7 @@ export const useStore = create<AppStore>((set, get) => ({
     const exitZoneTags = detectZoneTags(exitPrice, exitTime, boxes);
 
     // Calculate potential max RR (how far trade could have gone)
-    const potentialMaxRR = calculatePotentialMaxRR(activeTrade, dayCandles);
+    const potentialMaxRR = calculatePotentialMaxRR(activeTrade, candlesWhileHeld(candles, activeTrade, exitTime, displayTimezoneZone));
 
     const existingMeta = activeTrade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
     closeUpdates.metadata = {
@@ -1789,7 +1789,7 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
   let trade = passed ? passed.trade : null;
   const end = passed ? passed.end : to;
   const closed = trade?.status === 'closed';
-  if (trade && closed) trade = withExitDetails(trade, state.boxes, getCandlesForDate(candles, zoneDateOf(trade.exitTime!, zone), zone));
+  if (trade && closed) trade = withExitDetails(trade, state.boxes, candlesWhileHeld(candles, trade, trade.exitTime!, zone));
 
   const view = viewAt(state, end > from ? candleEnd(candles[end - 1]) : state.replayTime, closed ? undefined : date);
   const newDay = view.backtest?.currentDate !== state.backtest.currentDate;
@@ -1816,15 +1816,21 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
   if (newDay) await showDayTrades(get, set, trade);
 }
 
+/** The candles from a trade's entry to the end of the day it closes on. */
+function candlesWhileHeld(candles: Candle[], trade: Trade, exitTime: number, ianaZone: string): Candle[] {
+  const dayEnd = zoneDayStart(nextDate(zoneDateOf(exitTime, ianaZone)), ianaZone);
+  return candles.slice(lowerBoundByTime(candles, trade.entryTime), lowerBoundByTime(candles, dayEnd));
+}
+
 /** Add what is only known once a trade has closed: the drawn zones its exit fell in, and the most it
- *  could have made on that day. */
-function withExitDetails(trade: Trade, boxes: ChartBox[], dayCandles: Candle[]): Trade {
+ *  could have made by the end of that day. */
+function withExitDetails(trade: Trade, boxes: ChartBox[], heldCandles: Candle[]): Trade {
   const metadata = trade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
   const zoneTags = detectZoneTags(trade.exitPrice!, trade.exitTime!, boxes);
   return {
     ...trade,
     metadata: { ...metadata, exitZoneTags: [...new Set([...(metadata.exitZoneTags || []), ...zoneTags])] },
-    potentialMaxRR: calculatePotentialMaxRR(trade, dayCandles),
+    potentialMaxRR: calculatePotentialMaxRR(trade, heldCandles),
   };
 }
 
