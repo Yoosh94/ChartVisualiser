@@ -29,6 +29,7 @@ const STEP_OPTIONS: { minutes: number; label: string }[] = [
 
 const SHORTCUT_HELP = [
   { keys: ['→', 'Space'], action: 'Reveal next candle' },
+  { keys: ['←'], action: 'Go back one step' },
   { keys: ['Shift + →'], action: 'Next day' },
   { keys: ['Shift + ←'], action: 'Previous day' },
   { keys: ['Shift + Space'], action: 'Toggle auto-play' },
@@ -84,6 +85,7 @@ export default function App() {
   const stopBacktest = useStore((s) => s.stopBacktest);
   const goToDate = useStore((s) => s.goToDate);
   const revealNext = useStore((s) => s.revealNext);
+  const goBack = useStore((s) => s.goBack);
   const revealAll = useStore((s) => s.revealAll);
   const revealToTime = useStore((s) => s.revealToTime);
   const lastRevealTime = useStore((s) => s.lastRevealTime);
@@ -195,6 +197,12 @@ export default function App() {
         return;
       }
 
+      if (e.key === 'ArrowLeft' && !e.shiftKey && backtest.isActive) {
+        e.preventDefault();
+        goBack();
+        return;
+      }
+
       if (e.key === 'l' || e.key === 'L') {
         startPlacement('long');
         return;
@@ -209,6 +217,7 @@ export default function App() {
       backtest.isActive,
       backtest.isAutoPlaying,
       revealNext,
+      goBack,
       prevDay,
       nextDay,
       setAutoPlay,
@@ -484,6 +493,13 @@ export default function App() {
           <div style={styles.tbSection}>
             <div style={styles.tbDivider} />
             <button
+              onClick={goBack}
+              style={{ ...styles.tbBtn, padding: '2px 8px' }}
+              title="Back to the previous candle close of the step size (Left)"
+            >
+              ◀ Back
+            </button>
+            <button
               onClick={() => revealNext()}
               disabled={allRevealed && !canGoNext}
               style={{
@@ -604,7 +620,7 @@ export default function App() {
                 <button
                   key={minutes}
                   onClick={() => setSkipInterval(minutes)}
-                  title={`Next reveals up to the close of the next ${label} candle`}
+                  title={`Next reveals up to the close of the next ${label} candle. Back goes to the close before`}
                   style={{
                     ...styles.speedBtn,
                     background: skipInterval === minutes ? C.blue : C.inputBg,

@@ -135,6 +135,16 @@ describe('replay across a new year', () => {
     expect(s().replayNotice).toBeNull();
   });
 
+  it('goes back into a year that is not in memory, not the earlier one that is', async () => {
+    await s().goToDate('2026-01-02');
+    await s().revealToTime(11, 0);
+    useStore.setState({ loadedYears: { 2024: s().loadedYears[2024], 2026: s().loadedYears[2026] }, candles: [...s().loadedYears[2024], ...s().loadedYears[2026]] });
+    s().setSkipInterval(240);
+    const stops: string[] = [];
+    for (let i = 0; i < 2; i++) { await s().goBack(); stops.push(now()); }
+    expect(stops).toEqual(['2025-01-02T22:00', '2025-01-02T18:00']);
+  });
+
   it('steps into the next year, not the later one in memory', async () => {
     s().setSkipInterval(240);
     const stops: string[] = [];
@@ -290,6 +300,147 @@ describe('changing the time zone', () => {
     expect(s().activeTrade).toEqual(trade);
     expect(s().currentDayTrades).toHaveLength(1);
     expect(now()).toBe('2024-11-04T03:00');
+  });
+});
+
+describe('going back', () => {
+  const lastShown = () => iso(s().visibleCandles.at(-1)!.time);
+
+  it('takes the last minute off with a one-minute step', async () => {
+    await open(week, '2024-11-01', 10);
+    await s().goBack();
+    expect(lastShown()).toBe('2024-10-31T22:58');   // 09:58 in Sydney
+    expect(now()).toBe('2024-10-31T22:59');
+  });
+
+  it('goes to the closes of the step size', async () => {
+    await open(week, '2024-11-01');
+    await s().revealToTime(11, 20);
+    s().setSkipInterval(60);
+    await s().goBack();
+    expect(now()).toBe('2024-11-01T00:00');   // 11:00 in Sydney
+    await s().goBack();
+    expect(now()).toBe('2024-10-31T23:00');
+  });
+
+  it("goes from Monday's first minute to Saturday's last candle", async () => {
+    await open(week, '2024-11-04');
+    await s().revealNext();
+    expect(lastShown()).toBe('2024-11-03T23:00');
+    await s().goBack();
+    expect(lastShown()).toBe('2024-11-01T20:59');
+    expect(s().backtest.currentDate).toBe('2024-11-02');
+  });
+
+  it("goes from a day's first minute to the day before's last minute", async () => {
+    await open(week, '2024-11-05');
+    await s().revealNext();
+    expect(lastShown()).toBe('2024-11-04T13:00');   // midnight in Sydney
+    await s().goBack();
+    expect(lastShown()).toBe('2024-11-04T12:59');
+    expect(s().backtest.currentDate).toBe('2024-11-04');
+  });
+
+  it('undoes Next, including across the weekend', async () => {
+    s().setSkipInterval(240);
+    await open(week, '2024-11-01', 14);
+    const forward: string[] = [];
+    for (let i = 0; i < 8; i++) { await s().revealNext(); forward.push(now()); }
+    const back = [now()];
+    for (let i = 0; i < 7; i++) { await s().goBack(); back.push(now()); }
+    expect(back.reverse()).toEqual(forward);
+  });
+
+  it('stays at the first price, and says so', async () => {
+    await open(week, '2024-11-01', 9);   // the first minute of the data
+    expect(s().replayNotice).toBeNull();
+    await s().goBack();
+    expect(now()).toBe('2024-10-31T22:01');
+    expect(s().replayNotice?.text).toContain('no earlier prices');
+  });
+
+  it('keeps a closed trade and its result, back to before it', async () => {
+    await open(dip(week, '2024-11-01T00:00:00Z', 90), '2024-11-01', 10);
+    await buy(100, 95, 120);
+    await s().revealToTime(12, 0);
+    const closed = await savedTrade();
+    expect(closed.status).toBe('closed');
+
+    s().setSkipInterval(30);
+    for (let i = 0; i < 4; i++) await s().goBack();
+    expect(now()).toBe('2024-10-31T22:30');
+    expect(await savedTrade()).toEqual(closed);
+    expect(s().currentDayTrades).toHaveLength(1);
+  });
+
+  it('shows an overnight trade again on the day it began', async () => {
+    await open(dip(week, '2024-11-04T13:05:00Z', 90), '2024-11-04', 23);
+    await buy(100, 95, 120);
+    await s().goToNextDayAtTime(14, 0);
+    expect(s().backtest.currentDate).toBe('2024-11-05');
+    s().setSkipInterval(60);
+    await s().goBack();
+    expect(s().backtest.currentDate).toBe('2024-11-04');
+    expect(s().currentDayTrades).toMatchObject([{ status: 'closed', exitTime: at('2024-11-04T13:05:00Z') }]);
+  });
+
+  it("shows the earlier day's trades on going back into it", async () => {
+    await open(dip(week, '2024-11-04T03:30:00Z', 90), '2024-11-04', 14);
+    await buy(100, 95, 120);
+    await s().revealToTime(20, 0);
+    await s().goToDate('2024-11-05');
+    await s().revealNext();
+    expect(s().currentDayTrades).toEqual([]);
+    await s().goBack();
+    expect(s().currentDayTrades).toMatchObject([{ status: 'closed', exitTime: at('2024-11-04T03:30:00Z') }]);
+  });
+
+  it('drops a trade that is still being placed', async () => {
+    await open(week, '2024-11-01', 14);
+    s().startMarketPlacement('long');
+    await s().goBack();
+    expect(s().placement.step).toBe('idle');
+  });
+
+  const waysBack: [string, () => Promise<void>][] = [
+    ['Back', () => s().goBack()],
+    ['the previous-day button', () => s().prevDay()],
+    ['an earlier date', () => s().goToDate('2024-11-01')],
+    ['the current date again', () => s().goToDate('2024-11-04')],
+  ];
+
+  it.each(waysBack)('is refused with an open trade or a waiting order: %s', async (_name, move) => {
+    for (const [entry, status, reason] of [[100, 'active', 'open trade'], [98, 'pending', 'waiting order']] as const) {
+      useStore.setState({ ...initial, autoScreenshotOnClose: false }, true);
+      await open(week, '2024-11-04', 14);
+      await buy(entry, 95, 120);
+      expect(s().activeTrade!.status).toBe(status);
+      const [trade, view] = [s().activeTrade, s().visibleCandles];
+      s().setAutoPlay(true);
+      await move();
+      expect(now()).toBe('2024-11-04T03:00');
+      expect(s().visibleCandles).toEqual(view);
+      expect(s().activeTrade).toEqual(trade);
+      expect(s().replayNotice?.text).toContain(reason);
+      expect(s().backtest.isAutoPlaying).toBe(false);
+    }
+  });
+
+  it.each(waysBack)('is refused while a trade is still being saved: %s', async (_name, move) => {
+    await open(week, '2024-11-04', 14);
+    await Promise.all([buy(100, 95, 120), move()]);
+    expect(now()).toBe('2024-11-04T03:00');
+    expect(s().activeTrade?.status).toBe('active');
+  });
+
+  it('works again once the trade is closed', async () => {
+    await open(week, '2024-11-04', 14);
+    await buy(100, 95, 120);
+    await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
+    await s().goBack();
+    expect(now()).toBe('2024-11-04T02:59');
+    await s().prevDay();
+    expect(s().backtest.currentDate).toBe('2024-11-02');
   });
 });
 

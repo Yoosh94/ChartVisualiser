@@ -36,7 +36,7 @@ import {
 import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../utils/dataLoader';
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
 import { lowerBoundByTime } from '../utils/reveal';
-import { candleEnd, countEnded, firstEndingFrom, skipTarget } from '../utils/replay';
+import { candleEnd, countEnded, firstEndingFrom, previousClose, skipTarget } from '../utils/replay';
 import { passMinutes } from '../utils/tradeStep';
 import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
 import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
@@ -93,12 +93,15 @@ interface AppStore {
   startBacktest: () => Promise<void>;
   stopBacktest: () => void;
   /** Go to the start of a day. Going forward checks an open trade against every minute passed, and
-   *  stops where it closes. */
+   *  stops where it closes. Going back is refused while a trade is open or an order is waiting. */
   goToDate: (date: string) => Promise<void>;
   /** Go to the start of the next Monday-to-Friday date with prices. */
   nextDay: () => Promise<void>;
   prevDay: () => Promise<void>;
   revealNext: () => Promise<void>;
+  /** Go back to the previous candle close of the step size, into an earlier day if need be. Refused
+   *  while a trade is open or an order is waiting. Closed trades stay. */
+  goBack: () => Promise<void>;
   revealAll: () => Promise<void>;
   /** Skip forward to HH:MM on the current day, in the chart's time zone. */
   revealToTime: (hours: number, minutes: number) => Promise<void>;
@@ -572,7 +575,7 @@ export const useStore = create<AppStore>((set, get) => ({
       // count, so one press crosses a whole hidden stretch.
       const next = await findAhead(get, (s) => {
         for (let i = countEnded(s.candles, s.replayTime); i < s.candles.length; i++) {
-          if (s.showExtendedHours || isNyseRegularHours(s.candles[i].time)) return s.candles[i];
+          if (isOnChart(s, s.candles[i])) return s.candles[i];
         }
         return undefined;
       });
@@ -581,11 +584,37 @@ export const useStore = create<AppStore>((set, get) => ({
         set({ backtest: { ...get().backtest, isAutoPlaying: false } });
         return;
       }
-      const { skipInterval, mainTimeframe, symbol } = get();
-      const stepSec = skipInterval === 'auto' ? TIMEFRAME_SECONDS[mainTimeframe] : skipInterval * 60;
-      const { end } = candleSpan(next.time, stepSec, dayStartHourFor(symbol));
+      const { end } = stepSpan(get(), next.time);
       await loadYear(get, utcYear(end - 1));
       await moveForward(get, set, end);
+    });
+  },
+
+  goBack: async () => {
+    const { isActive, isAutoPlaying } = get().backtest;
+    if (!isActive) return;
+    // Still on the last step — drop this press, as Next does. An auto-play step is not the user's, so
+    // wait for that one instead.
+    if (moving && !isAutoPlaying) return;
+    set({ backtest: { ...get().backtest, isAutoPlaying: false } });
+    await takeTurn(async () => {
+      if (!get().backtest.isActive) return;
+      const target = await findPreviousClose(get);
+      if (target !== null) await loadDay(get, zoneDateOf(target - 1, get().displayTimezoneZone));
+      await placing?.catch(() => {});
+      if (refuseToGoBack(get, set)) return;
+      if (target === null) {
+        set({ replayNotice: { text: 'There are no earlier prices.' } });
+        return;
+      }
+      const { currentDate } = get().backtest;
+      const view = viewAt(get(), target);
+      const newDay = view.backtest?.currentDate !== currentDate;
+      // The charts re-fit when the history changes, so keep the same array within a day.
+      if (!newDay) delete view.previousDaysCandles;
+      // A trade being placed can hold a price that is now in the future.
+      set({ ...view, placement: { ...initialPlacement } });
+      if (newDay) await showDayTrades(get, set, null);
     });
   },
 
@@ -1657,6 +1686,40 @@ function openTrade(state: AppStore): Trade | null {
   return activeTrade && (activeTrade.status === 'active' || activeTrade.status === 'pending') ? activeTrade : null;
 }
 
+/** Whether the charts show this one-minute candle once it has ended. */
+function isOnChart(state: AppStore, candle: Candle): boolean {
+  return state.showExtendedHours || isNyseRegularHours(candle.time);
+}
+
+/** The candle of the selected step size that a time falls in, cut as the chart cuts it. */
+function stepSpan(state: AppStore, time: number) {
+  const { skipInterval, mainTimeframe, symbol } = state;
+  const stepSec = skipInterval === 'auto' ? TIMEFRAME_SECONDS[mainTimeframe] : skipInterval * 60;
+  return candleSpan(time, stepSec, dayStartHourFor(symbol));
+}
+
+/** Going back would leave an open trade that starts after the replay time, so say why it can't. */
+function refuseToGoBack(get: Get, set: Set): boolean {
+  const trade = openTrade(get());
+  if (!trade) return false;
+  const text = trade.status === 'pending'
+    ? 'Cancel the waiting order before going back.'
+    : 'Close the open trade before going back.';
+  set({ replayNotice: { text }, backtest: { ...get().backtest, isAutoPlaying: false } });
+  return true;
+}
+
+/** Where one step back goes, or null at the first price. Loads the years in order, as findAhead does. */
+async function findPreviousClose(get: Get): Promise<number | null> {
+  const firstYear = Math.min(...(get().selectedTicker?.years ?? []), Infinity);
+  for (let year = utcYear(get().replayTime - 1); ; year--) {
+    await loadYear(get, year);
+    const state = get();
+    const found = previousClose(state.candles, state.replayTime, t => stepSpan(state, t), c => isOnChart(state, c));
+    if (year <= firstYear || (found !== null && utcYear(found - 1) >= year)) return found;
+  }
+}
+
 /**
  * Find a candle after the replay time. Years load lazily and in any order, so the candles in memory
  * can have a hole; this loads the years in order, and never finds one beyond a hole.
@@ -1724,7 +1787,7 @@ async function showDayTrades(get: Get, set: Set, keep: Trade | null): Promise<vo
   }
 }
 
-/** Open a day at its start, leaving any open trade behind. */
+/** Open a day at its start. No trade may be open. */
 async function jumpToDay(get: Get, set: Set, date: string): Promise<void> {
   const { candles, displayTimezoneZone } = get();
   const dayStart = zoneDayStart(date, displayTimezoneZone);
@@ -1748,7 +1811,8 @@ async function goToDay(get: Get, set: Set, date: string): Promise<void> {
   await placing?.catch(() => {});
   const dayStart = zoneDayStart(target, get().displayTimezoneZone);
 
-  if (!get().backtest.isActive || dayStart < get().replayTime || !openTrade(get())) {
+  if (get().backtest.isActive && dayStart < get().replayTime && refuseToGoBack(get, set)) return;
+  if (!get().backtest.isActive || !openTrade(get())) {
     await jumpToDay(get, set, target);
     return;
   }

@@ -3,6 +3,7 @@
 
 import type { Candle } from '../types';
 import { lowerBoundByTime } from './reveal';
+import type { TimeSpan } from './tradingDay';
 
 const MINUTE = 60;
 
@@ -37,4 +38,29 @@ export function skipTarget(candles: Candle[], replayTime: number, time: number):
   const oddMinuteMissing = candleEnd(next) > time && previous !== undefined
     && candleEnd(previous) > replayTime && next.time - previous.time < BREAK_SECONDS;
   return candleEnd(oddMinuteMissing ? previous : next);
+}
+
+/**
+ * Where going back one step puts the replay time: the last close before it of a candle cut by
+ * `spanOf`. Minutes that `isShown` rejects don't count, as when stepping forward. Null when no
+ * earlier price is left.
+ */
+export function previousClose(
+  candles: Candle[],
+  replayTime: number,
+  spanOf: (time: number) => TimeSpan,
+  isShown: (candle: Candle) => boolean,
+): number | null {
+  const lastShownBefore = (time: number): Candle | undefined => {
+    let i = countEnded(candles, time) - 1;
+    while (i >= 0 && !isShown(candles[i])) i--;
+    return candles[i];
+  };
+  const last = lastShownBefore(replayTime);
+  if (!last) return null;
+  const { start, end } = spanOf(last.time);
+  // Replay can be past the last close already, when only hidden minutes follow it.
+  if (end < replayTime) return candleEnd(last);
+  const previous = lastShownBefore(start);
+  return previous ? candleEnd(previous) : null;
 }

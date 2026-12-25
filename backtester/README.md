@@ -59,6 +59,7 @@ Supported date formats:
 | Action | How |
 |--------|-----|
 | Next candle | Click **Next** button, press `Space` or `Right Arrow` |
+| Go back one step | Click **Back** button or press `Left Arrow`. Close the open trade or cancel the waiting order first |
 | Reveal all | Click **All** button |
 | Auto-play | Click **Auto** button or press `Shift+Space` |
 | Change speed | Click `[1] [5] [15]` to reveal 1, 5, or 15 candles per click |
@@ -132,6 +133,7 @@ Click **Playbook** in the toolbar to open the playbook manager:
 | Key | Action |
 |-----|--------|
 | `Right Arrow` or `Space` | Reveal next candle |
+| `Left Arrow` | Go back one step |
 | `Shift + Right Arrow` | Next day |
 | `Shift + Left Arrow` | Previous day |
 | `Shift + Space` | Toggle auto-play |
