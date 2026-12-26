@@ -1,7 +1,7 @@
 ---
 title: "Candles show the right time"
 ticket: 1
-status: built
+status: done
 interactive: true
 review: medium
 baseline_revision: "5adecce8822a4d6041382e871170de655bef68d5"

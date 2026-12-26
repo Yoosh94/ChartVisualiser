@@ -1,7 +1,7 @@
 ---
 title: "See the trading sessions"
 ticket: 4
-status: built
+status: done
 interactive: true
 review: medium
 baseline_revision: "35086806879f935d02428f99a2d75711949a7b42"
