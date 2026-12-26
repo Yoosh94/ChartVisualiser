@@ -948,7 +948,7 @@ export const useStore = create<AppStore>((set, get) => ({
     if (!activeTrade || !activeTrade.id || activeTrade.status !== 'active') return;
 
     const { tradeUpdates } = createPartialExit(activeTrade, exitPrice, exitTime, size, comment);
-    const updatedTrade = { ...activeTrade, ...tradeUpdates };
+    const updatedTrade = { ...activeTrade, ...tradeUpdates, updatedAt: new Date() };
 
     if (updatedTrade.status === 'closed') {
       set({
@@ -968,6 +968,7 @@ export const useStore = create<AppStore>((set, get) => ({
         ),
       });
       await updateTrade(activeTrade.id, tradeUpdates);
+      serverSaveTrade(updatedTrade);   // mirror the partial close to the server (fire-and-forget)
     }
   },
 
@@ -978,7 +979,7 @@ export const useStore = create<AppStore>((set, get) => ({
     if (activeTrade.status !== 'active') return;
 
     const { tradeUpdates } = createReentry(activeTrade, entryPrice, entryTime, size, comment);
-    const updatedTrade = { ...activeTrade, ...tradeUpdates };
+    const updatedTrade = { ...activeTrade, ...tradeUpdates, updatedAt: new Date() };
 
     set({
       activeTrade: updatedTrade,
@@ -987,6 +988,7 @@ export const useStore = create<AppStore>((set, get) => ({
       ),
     });
     await updateTrade(activeTrade.id, tradeUpdates);
+    serverSaveTrade(updatedTrade);   // mirror the re-entry to the server (fire-and-forget)
   },
 
   // ---- Trades ----

@@ -193,6 +193,7 @@ export interface PlaybookStats {
   wins: number;
   losses: number;
   breakeven: number;
+  /** 0 to 100 */
   winRate: number;
   avgWin: number;
   avgLoss: number;

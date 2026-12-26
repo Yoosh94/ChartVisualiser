@@ -36,7 +36,7 @@ export function gatherContext(): AnalyzeContext {
     : null;
   const st = s.playbookStats?.[0];
   const stats = st
-    ? `${st.totalTrades} trades, win rate ${(st.winRate * 100).toFixed(0)}%, expectancy ${st.expectancy?.toFixed(2)}R`
+    ? `${st.totalTrades} trades, win rate ${st.winRate.toFixed(0)}%, expectancy ${st.expectancy?.toFixed(2)}R`
     : null;
 
   return {

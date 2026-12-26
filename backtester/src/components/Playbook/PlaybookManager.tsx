@@ -24,7 +24,7 @@ function fmt(n: number | undefined, decimals = 2): string {
 
 function pct(n: number | undefined): string {
   if (n === undefined || n === null || !isFinite(n)) return '—';
-  return `${(n * 100).toFixed(1)}%`;
+  return `${n.toFixed(1)}%`;
 }
 
 // ============================================================
