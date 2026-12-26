@@ -2,7 +2,7 @@ import { useStore } from './useStore';
 import { db } from '../db/database';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import type { Candle, BacktestState, TradePlacement } from '../types';
-import { drawTrade, placeTrade } from '../test/trades';
+import { drawTrade, placeTrade, addToTrade } from '../test/trades';
 import { fillOrder } from '../utils/tradeCalculations';
 
 // ---------------------------------------------------------------------------
@@ -517,19 +517,21 @@ describe('partialExitTrade', () => {
 });
 
 // ===========================================================================
-// 11. reenterTrade
+// 11. adding to a trade
 // ===========================================================================
 
-describe('reenterTrade', () => {
+describe('adding to a trade', () => {
   it('re-entry increases currentSize and adds a reentry leg', async () => {
     await placeTestTrade();
+
+    await useStore.getState().revealNext();   // an addition needs a price shown
 
     // Partially exit first
     await useStore.getState().partialExitTrade(108, day1Start + 600, 0.5);
     expect(useStore.getState().activeTrade!.currentSize).toBe(0.5);
 
     // Re-enter
-    await useStore.getState().reenterTrade(105, day1Start + 900, 0.3, 'Re-add');
+    await addToTrade(105, 0.3, 'Re-add');
 
     const updated = useStore.getState().activeTrade!;
     expect(updated.currentSize).toBeCloseTo(0.8);
@@ -542,11 +544,13 @@ describe('reenterTrade', () => {
   it('updates weighted entry price after re-entry', async () => {
     await placeTestTrade({ entry: 100, sl: 95 });
 
+    await useStore.getState().revealNext();
+
     // Partial exit
     await useStore.getState().partialExitTrade(108, day1Start + 600, 0.5);
 
     // Re-enter at different price
-    await useStore.getState().reenterTrade(105, day1Start + 900, 0.5);
+    await addToTrade(105, 0.5);
 
     const updated = useStore.getState().activeTrade!;
     // Open: 0.5 at 100 and 0.5 at 105. The half already closed no longer counts.
@@ -554,7 +558,7 @@ describe('reenterTrade', () => {
   });
 
   it('does nothing without an active trade', async () => {
-    await useStore.getState().reenterTrade(105, day1Start + 900, 0.5);
+    await addToTrade(105, 0.5);
     expect(useStore.getState().activeTrade).toBeNull();
   });
 });

@@ -11,7 +11,7 @@ import { resetEmaStore } from '../utils/emaStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved, watchServer } from '../utils/serverStore';
 import { useStore } from './useStore';
-import { placeTrade } from '../test/trades';
+import { placeTrade, addToTrade } from '../test/trades';
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);
@@ -181,7 +181,7 @@ describe('opening it again', () => {
     const act = () => s().visibleCandles.at(-1)!.time;
     await s().adjustActiveTradeLevels({ stopLoss: 96 });
     await s().partialExitTrade(101, act(), 0.5);
-    await s().reenterTrade(100, act(), 0.25);
+    await addToTrade(100, 0.25);
     await s().revealToTime(14, 30);
     const open = plain(s().activeTrade!);
     expect(open).toMatchObject({ status: 'active', stopLoss: 96, currentSize: 0.75, maxFavorableExcursion: 4, maxAdverseExcursion: 3 });

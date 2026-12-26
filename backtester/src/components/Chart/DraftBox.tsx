@@ -8,6 +8,9 @@ import { pricePrecision } from '../../utils/pips';
 import { lastEnded } from '../../utils/replay';
 import { atLastPrice, draftFigures, roundPrice, shiftLevels } from '../../utils/tradeDraft';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
+import EntryChoice from '../Trade/EntryChoice';
+import { useTradeName } from '../Trade/useTradeName';
+import { addCandidates } from '../../utils/tradeEntries';
 import { dragPrice, useSpot, type ChartRefs } from './levelDrag';
 
 const GREEN = '#4ade80';
@@ -71,6 +74,8 @@ export default function DraftBox(props: Props) {
   const prices = entryPrice === undefined || stopLoss === undefined || takeProfit === undefined
     ? [] : [entryPrice, stopLoss, takeProfit];
   const spot = useSpot(props, prices);
+  const trades = useStore(s => s.trades);
+  const nameOf = useTradeName();
 
   useEffect(() => { void ensureRate(); }, [ensureRate, symbol, replayYear]);
 
@@ -94,7 +99,11 @@ export default function DraftBox(props: Props) {
   const zone = (from: number, to: number, color: string, name: string) => (
     <div
       data-draft={name} title="Drag to move the whole trade"
-      onMouseDown={e => drag(e, (price, start) => updateDraft(shiftLevels(levels, price - start, symbol)))}
+      onMouseDown={e => drag(e, (price, start) => {
+        const moved = shiftLevels(levels, price - start, symbol);
+        // An addition's target is the whole trade's, so dragging the addition leaves it.
+        updateDraft(adding ? { ...moved, takeProfit } : moved);
+      })}
       style={{
         position: 'absolute', left, width: BOX_WIDTH, top: Math.min(from, to), height: Math.abs(to - from),
         background: color, cursor: 'move', pointerEvents: 'auto',
@@ -114,6 +123,10 @@ export default function DraftBox(props: Props) {
   const atLast = lastPrice !== undefined && atLastPrice(entryPrice, lastPrice, symbol);
   const verb = direction === 'long' ? 'Buy' : 'Sell';
   const color = direction === 'long' ? GREEN : RED;
+  // Adding to a trade: it happens now, at the draft's entry, in the trade's playbook and to its target.
+  const candidates = addCandidates(trades, direction);
+  const adding = candidates.find(t => t.uid === placement.addTo);
+  const isNew = placement.addTo === null && candidates.length > 0;
 
   return (
     <>
@@ -142,10 +155,12 @@ export default function DraftBox(props: Props) {
           style={{
             ...panel, left: cardLeft, width: CARD_WIDTH, padding: 8, boxSizing: 'border-box',
             // Held inside the pane, and scrolled when the pane is too short for it.
-            top: Math.max(4, Math.min(entryY - 120, spot.height - 270)), maxHeight: Math.max(0, spot.height - 32), overflowY: 'auto',
+            top: Math.max(4, Math.min(entryY - 120, spot.height - (candidates.length ? 340 : 270))), maxHeight: Math.max(0, spot.height - 32), overflowY: 'auto',
           }}
         >
-          <div style={{ fontWeight: 700, color, marginBottom: 4 }}>{direction.toUpperCase()} draft</div>
+          <div style={{ fontWeight: 700, color, marginBottom: 4 }}>{direction.toUpperCase()} {adding ? 'addition' : 'draft'}</div>
+          <EntryChoice />
+          {adding && <div style={{ marginBottom: 6 }}>The target is the whole trade's.</div>}
           <div style={{ marginBottom: 6, lineHeight: 1.4 }}>{summary}</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4, marginBottom: 4 }}>
             <NumberField label="Entry" step="any" value={String(entryPrice)} onValue={v => updateDraft({ entryPrice: v })} />
@@ -160,20 +175,30 @@ export default function DraftBox(props: Props) {
               onValue={v => updateDraft({ size: v })} />
             {!riskAmount && <SetRiskAmount onSet={setRiskAmount} />}
           </div>
-          <PlaybookSelect value={placement.playbookUid} onChange={playbookUid => updateDraft({ playbookUid })}
-            style={{ ...field, marginBottom: 6, ...(placement.problem && { border: `1px solid ${RED}` }) }} />
+          {!adding && (
+            <PlaybookSelect value={placement.playbookUid} onChange={playbookUid => updateDraft({ playbookUid })}
+              style={{ ...field, marginBottom: 6, ...(placement.problem && { border: `1px solid ${RED}` }) }} />
+          )}
           {placement.problem && <div role="alert" style={{ color: RED, marginBottom: 6 }}>{placement.problem}</div>}
           <div style={{ display: 'flex', gap: 4 }}>
-            {/* Each keeps its place, so that neither moves under the pointer as the price changes. */}
-            <button onClick={() => void confirmPlacement({ atMarket: true })}
-              title={lastPrice === undefined ? undefined : `Fill at ${lastPrice}`}
-              style={{ ...button, background: color, color: '#000' }}>
-              {verb} now
-            </button>
-            <button onClick={() => void confirmPlacement()}
-              style={{ ...button, background: 'transparent', color, border: `1px solid ${color}`, ...(atLast && { visibility: 'hidden' }) }}>
-              Place order
-            </button>
+            {adding ? (
+              <button onClick={() => void confirmPlacement()} style={{ ...button, flex: 3, background: color, color: '#000' }}>
+                Add to {nameOf(adding)}
+              </button>
+            ) : (
+              <>
+                {/* Each keeps its place, so that neither moves under the pointer as the price changes. */}
+                <button onClick={() => void confirmPlacement({ atMarket: true })}
+                  title={lastPrice === undefined ? undefined : `Fill at ${lastPrice}`}
+                  style={{ ...button, background: color, color: '#000' }}>
+                  {verb} now{isNew && ' (new trade)'}
+                </button>
+                <button onClick={() => void confirmPlacement()}
+                  style={{ ...button, background: 'transparent', color, border: `1px solid ${color}`, ...(atLast && { visibility: 'hidden' }) }}>
+                  Place order{isNew && ' (new trade)'}
+                </button>
+              </>
+            )}
             <button onClick={cancelPlacement} style={{ ...button, background: '#222', color: '#ddd' }}>Cancel</button>
           </div>
         </div>

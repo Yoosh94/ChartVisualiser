@@ -1,5 +1,5 @@
 import type { Trade, TradeAction, TradeLeg, Candle, PlaybookStats, TradeDirection, ChartBox } from '../types';
-import { MAX_RR_CAP, convertTrade, partsOf, riskOfEntry, withResults } from '../../server/tradeResults.mjs';
+import { MAX_RR_CAP, convertTrade, hasOwnStops, partsOf, riskOfEntry, withResults } from '../../server/tradeResults.mjs';
 import { SESSIONS, sessionsAt } from './sessions';
 import { toZoneTime } from './timezone';
 
@@ -93,9 +93,9 @@ export function calculatePnL(
 // ============================================================
 
 /** A trade from before lists of actions gets one first. */
-function withAction(trade: Trade, action: TradeAction): Trade {
+function withAction(trade: Trade, ...actions: TradeAction[]): Trade {
   const base = convertTrade(trade);
-  return withResults({ ...base, actions: [...base.actions!, action] });
+  return withResults({ ...base, actions: [...base.actions!, ...actions] });
 }
 
 const note = (comment?: string) => (comment === undefined ? {} : { comment });
@@ -171,32 +171,72 @@ export function createPartialExit(
   exitPrice: number,
   exitTime: number,
   size: number,
-  comment?: string
+  comment?: string,
+  /** The entries to take it from, counted from 0, the oldest of them first. All, when left out. */
+  entries?: number[],
 ): { leg: TradeLeg; tradeUpdates: Partial<Trade> } {
   const isFinalExit = (trade.currentSize - size) <= 0.001; // Float tolerance
   if (isFinalExit) size = trade.currentSize;
-  const updated = withAction(trade, {
-    type: isFinalExit ? 'closed' : 'partlyClosed', time: exitTime, price: exitPrice, size, ...note(comment),
-  });
+  const exit = { time: exitTime, price: exitPrice, ...note(comment) };
+  let actions: TradeAction[] = [{ type: isFinalExit ? 'closed' : 'partlyClosed', size, ...exit }];
+  if (entries?.length) {
+    // One exit for each entry it comes out of.
+    const parts = partsOf(convertTrade(trade)).entries;
+    let left = size;
+    actions = [...entries].sort((a, b) => a - b).flatMap((entry) => {
+      const take = Math.round(Math.min(left, parts[entry]?.open ?? 0) * 1e8) / 1e8;
+      if (take <= 0) return [];
+      left -= take;
+      return [{ type: 'partlyClosed' as const, size: take, entry, ...exit }];
+    });
+    if (isFinalExit) actions[actions.length - 1].type = 'closed';
+  }
+  const updated = withAction(trade, ...actions);
   const tradeUpdates: Partial<Trade> = { ...updated, updatedAt: new Date() };
   if (isFinalExit) tradeUpdates.closeReason = 'manual';
   return { leg: updated.legs[updated.legs.length - 1], tradeUpdates };
 }
 
-/** Add to an open trade. */
+/**
+ * The moves that give each open entry the stop it has, before one entry first gets a stop of its own. Until
+ * then the trade's stop is every entry's, which its list need not say of a trade converted from before.
+ */
+function pinnedStops(trade: Trade, time: number): TradeAction[] {
+  if (hasOwnStops(trade)) return [];
+  return partsOf(trade, true).entries.flatMap((e, entry) =>
+    (e.open > 0 && e.liveStop !== trade.stopLoss ? [{ type: 'stopMoved' as const, time, price: trade.stopLoss, entry }] : []));
+}
+
+/** Move the stop of one entry, counted from 0, and no other. Returns the trade itself when nothing changes. */
+export function moveEntryStop(trade: Trade, entry: number, price: number, time: number): Trade {
+  const base = convertTrade(trade);
+  const part = partsOf(base).entries[entry];
+  if (!part || part.open <= 0 || part.liveStop === price) return trade;
+  return withAction(base, ...pinnedStops(base, time), { type: 'stopMoved', time, price, entry });
+}
+
+/**
+ * Add to an open trade. With `own`, the entry has its own stop and risks what is given, and `target` is the
+ * trade's from now on. Without, it takes the trade's stop and risks in proportion to what it can lose.
+ */
 export function createReentry(
   trade: Trade,
   entryPrice: number,
   entryTime: number,
   size: number,
-  comment?: string
+  comment?: string,
+  own?: { stop: number; risk: number; target?: number },
 ): { leg: TradeLeg; tradeUpdates: Partial<Trade> } {
   const base = convertTrade(trade);
-  const stop = entryStop(base, entryPrice);
-  const updated = withAction(base, {
+  const stop = own?.stop ?? entryStop(base, entryPrice);
+  const target = own?.target !== undefined && own.target !== base.takeProfit ? own.target : undefined;
+  const actions: TradeAction[] = own ? pinnedStops(base, entryTime) : [];
+  if (target !== undefined) actions.push({ type: 'targetMoved', time: entryTime, price: target });
+  actions.push({
     type: 'added', time: entryTime, price: entryPrice, size, stop,
-    risk: riskOfEntry(base, entryPrice, stop, size), ...note(comment),
+    risk: own?.risk ?? riskOfEntry(base, entryPrice, stop, size), ...(own && { own: true }), ...note(comment),
   });
+  const updated = { ...withAction(base, ...actions), ...(target !== undefined && { takeProfit: target }) };
   return { leg: updated.legs[updated.legs.length - 1], tradeUpdates: { ...updated, updatedAt: new Date() } };
 }
 
@@ -243,25 +283,57 @@ export function updateTradeExcursions(
   };
 }
 
+/** Each open entry's size and the stop it has now. A trade with no list of actions is one entry. */
+function heldEntries(trade: Trade): { entry: number; open: number; stop: number }[] {
+  const entries = partsOf(trade).entries;
+  if (!entries.length) return [{ entry: 0, open: trade.currentSize, stop: trade.stopLoss }];
+  return entries.flatMap((e, entry) => (e.open > 0 ? [{ entry, open: e.open, stop: e.liveStop }] : []));
+}
+
+const reaches = (trade: Trade, candle: Candle, stop: number) =>
+  (trade.direction === 'long' ? candle.low <= stop : candle.high >= stop);
+
 /**
- * Check if a candle triggers stop loss or take profit.
- * For partial positions, SL closes the entire remaining position.
- * TP closes the entire remaining position.
+ * Check if a candle triggers a stop or the take profit: the stop of any open entry, else the trade's
+ * target. A stop is taken to come first.
  */
 export function checkTradeHit(
   trade: Trade,
   candle: Candle
 ): 'stop_loss' | 'take_profit' | null {
   if (trade.currentSize <= 0) return null;
-
-  if (trade.direction === 'long') {
-    if (candle.low <= trade.stopLoss) return 'stop_loss';
-    if (trade.takeProfit && candle.high >= trade.takeProfit) return 'take_profit';
-  } else {
-    if (candle.high >= trade.stopLoss) return 'stop_loss';
-    if (trade.takeProfit && candle.low <= trade.takeProfit) return 'take_profit';
-  }
+  if (heldEntries(trade).some((e) => reaches(trade, candle, e.stop))) return 'stop_loss';
+  const long = trade.direction === 'long';
+  if (trade.takeProfit && (long ? candle.high >= trade.takeProfit : candle.low <= trade.takeProfit)) return 'take_profit';
   return null;
+}
+
+/**
+ * The trade after a candle: each entry whose stop it reaches is closed at that stop, and then what is left
+ * at the target, if it reaches that. Returns the trade itself when it reaches neither.
+ */
+export function closeHits(trade: Trade, candle: Candle): Trade {
+  const hit = checkTradeHit(trade, candle);
+  if (!hit) return trade;
+  if (hit === 'take_profit') return { ...trade, ...closeTrade(trade, trade.takeProfit!, candle.time, hit) };
+
+  const held = heldEntries(trade);
+  const stopped = held.filter((e) => reaches(trade, candle, e.stop));
+  // Entries that share a stop close as one.
+  if (stopped.length === held.length && stopped.every((e) => e.stop === stopped[0].stop)) {
+    return { ...trade, ...closeTrade(trade, stopped[0].stop, candle.time, 'stop_loss') };
+  }
+  let open = trade;
+  for (const e of stopped) {
+    open = open.currentSize - e.open <= 0.001
+      ? { ...open, ...closeTrade(open, e.stop, candle.time, 'stop_loss') }
+      : { ...open, ...createPartialExit(open, e.stop, candle.time, e.open, undefined, [e.entry]).tradeUpdates };
+  }
+  const long = trade.direction === 'long';
+  if (open.currentSize > 0 && open.takeProfit && (long ? candle.high >= open.takeProfit : candle.low <= open.takeProfit)) {
+    open = { ...open, ...closeTrade(open, open.takeProfit, candle.time, 'take_profit') };
+  }
+  return open;
 }
 
 /**

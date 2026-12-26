@@ -10,7 +10,7 @@
 export const MAX_RR_CAP = 20;
 
 /** Sent with every save of trades, so that the server can refuse a page that does not keep their actions. */
-export const TRADE_FORMAT = 2;
+export const TRADE_FORMAT = 3;
 
 /** Sizes, points and R are rounded here, so that adding up parts leaves no float dust behind. */
 const round = (x) => Math.round(x * 1e8) / 1e8;
@@ -32,16 +32,25 @@ function rPerPointOf(entry, first, direction) {
 }
 
 /**
- * A trade's entries, each with what is still `open` of it, and its exits, each with its profit in points
- * and its R. An exit takes from the entry it names (its place among the entries), else from the oldest.
+ * Whether any entry has a stop of its own: an addition made with one, or a move of one entry's stop. Without
+ * either, the trade's `stopLoss` is the stop of every entry, also where a converted trade's list does not
+ * hold the move that put it there.
  */
-export function partsOf(trade) {
+export const hasOwnStops = (trade) =>
+  (trade.actions ?? []).some((a) => a.own || (a.type === 'stopMoved' && a.entry !== undefined));
+
+/**
+ * A trade's entries, each with what is still `open` of it and the stop it has now (`liveStop`), and its
+ * exits, each with its profit in points and its R. An exit takes from the entry it names (its place among
+ * the entries), else from the oldest. `own` false gives every entry the trade's stop.
+ */
+export function partsOf(trade, own = hasOwnStops(trade)) {
   const { direction } = trade;
   const entries = [];
   const exits = [];
   for (const action of trade.actions ?? []) {
     if (isEntry(action)) {
-      const entry = { ...action, open: action.size };
+      const entry = { ...action, open: action.size, liveStop: action.stop };
       entry.rPerPoint = rPerPointOf(entry, entries[0] ?? entry, direction);
       entries.push(entry);
     } else if (isExit(action)) {
@@ -58,8 +67,14 @@ export function partsOf(trade) {
         left = round(left - size);
       }
       exits.push({ ...action, pnl: round(pnl), r: round(r) });
+    } else if (action.type === 'stopMoved') {
+      // Without a name it moves the stop of every entry there is by then.
+      for (const entry of action.entry === undefined ? entries : [entries[action.entry]]) {
+        if (entry) entry.liveStop = action.price;
+      }
     }
   }
+  if (!own) for (const entry of entries) entry.liveStop = trade.stopLoss;
   return { entries, exits };
 }
 
@@ -143,6 +158,9 @@ export function withResults(trade) {
     // What is open, or for a closed trade all it ever held.
     weightedEntryPrice: average(entries, (e) => (currentSize > 0 ? e.open : e.size)) ?? first.price,
   });
+  // With stops of their own, the trade's stop is that of the oldest entry still open.
+  const oldest = entries.find((e) => e.open > 0);
+  if (oldest && hasOwnStops(trade)) out.stopLoss = oldest.liveStop;
   const maxRR = maxRROf(entries, trade.direction);
   if (maxRR !== undefined) out.maxRR = maxRR;
 

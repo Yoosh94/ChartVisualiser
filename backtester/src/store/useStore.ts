@@ -23,7 +23,7 @@ import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
 import { DEFAULT_TIMEZONE, isNyseRegularHours, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
 import { dayStartHourFor } from '../utils/tradingDay';
 import {
-  closeTrade, calculatePlaybookStats, cancelOrder, moveLevels, placeTrade,
+  calculateTakeProfit, closeTrade, calculatePlaybookStats, cancelOrder, moveEntryStop, moveLevels, placeTrade,
   createPartialExit, createReentry,
   detectZoneTags,
 } from '../utils/tradeCalculations';
@@ -32,7 +32,8 @@ import type { TickerInfo, Manifest } from '../utils/dataLoader';
 import { lowerBoundByTime } from '../utils/reveal';
 import { changedLevels, levelMoveProblem, type TradeLevels } from '../utils/tradeLevels';
 import { candleEnd, countEnded, firstEndingFrom, lastEnded, previousClose, skipTarget } from '../utils/replay';
-import { passMinutes } from '../utils/tradeStep';
+import { gaveUp, passMinutes } from '../utils/tradeStep';
+import { addCandidates, additionLevels, additionProblem, openEntries, partialProblem } from '../utils/tradeEntries';
 import { chosenTrade, isOpen, openTrades } from '../utils/openTrades';
 import { ALL_SESSIONS_ON, type SessionId, type SessionSwitches } from '../utils/sessions';
 import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
@@ -52,7 +53,7 @@ import { loadEmas, saveEmas } from '../utils/emaStore';
 import { removeLooseDrawings } from '../utils/looseDrawings';
 import { formProblem, noPricesFrom, riskAmountProblem, type BacktestForm } from '../utils/backtestForm';
 import { contractOf, ratePairFor, sizeEntry, sizeProblem, usdPerQuoteAt } from '../utils/lots';
-import { atLastPrice, checkDraft, newLevels, noRate, type Money } from '../utils/tradeDraft';
+import { atLastPrice, checkDraft, newLevels, noRate, type Money, roundPrice } from '../utils/tradeDraft';
 import { removeLooseTrades } from '../utils/looseTrades';
 import {
   deletePlaybook, editedPlaybook, inPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookInUse, playbookOf, playbookProblem,
@@ -175,6 +176,10 @@ interface AppStore {
   /** Load the prices that convert the open instrument's currency to US dollars at the replay time. */
   ensureRate: () => Promise<void>;
   cancelPlacement: () => void;
+  /** Say whether the entry being placed is a new trade (null) or adds to an open one. */
+  chooseAddTo: (uid: string | null) => void;
+  /** Draw a draft that adds to this open trade, at the last price shown. */
+  startAddition: (uid: string, chartId?: string) => void;
   defaultRR: number;
   setDefaultRR: (rr: number) => void;
 
@@ -187,15 +192,16 @@ interface AppStore {
   /** Move levels of an open trade or waiting order, e.g. to trail a stop. A move that is refused says why
    *  and keeps them. `initialStopLoss` is left untouched, so R-multiple/MFE-MAE math keeps using the risk
    *  taken at entry. */
-  adjustActiveTradeLevels: (updates: TradeLevels, uid?: string) => Promise<void>;
+  /** `entry` moves only that entry's stop. */
+  adjustActiveTradeLevels: (updates: TradeLevels, uid?: string, entry?: number) => Promise<void>;
   /** Where an open trade's stop or target, or a waiting order's entry, is being dragged to. Only shown:
    *  replay checks and saves the level the trade has until the drag is released. */
-  levelPreview: (TradeLevels & { uid: string }) | null;
-  previewTradeLevels: (levels: TradeLevels, uid?: string) => void;
+  levelPreview: (TradeLevels & { uid: string; entry?: number }) | null;
+  previewTradeLevels: (levels: TradeLevels, uid?: string, entry?: number) => void;
   cancelOrder: (uid: string) => Promise<void>;
   manualCloseTrade: (exitPrice: number, exitTime: number, uid?: string) => Promise<void>;
-  partialExitTrade: (exitPrice: number, exitTime: number, size: number, comment?: string, uid?: string) => Promise<void>;
-  reenterTrade: (entryPrice: number, entryTime: number, size: number, comment?: string, uid?: string) => Promise<void>;
+  /** `entries` are the ones to take it from, oldest first; all when left out. */
+  partialExitTrade: (exitPrice: number, exitTime: number, size: number, comment?: string, uid?: string, entries?: number[]) => Promise<void>;
   /** Auto-capture 1m + 15m context charts for a just-closed trade and store them (see settings). */
   captureScreenshotsForTrade: (trade: Trade) => Promise<void>;
   /** When true, closing a trade auto-captures its chart screenshots. Persisted. */
@@ -817,6 +823,40 @@ export const useStore = create<AppStore>((set, get) => ({
         ...newLevels(price, stopDistance, placement.direction, defaultRR, open.symbol),
       },
     });
+    // Chosen before the click: an addition is at the last price shown, not at the price clicked.
+    const { addTo } = get().placement;
+    if (addTo) get().chooseAddTo(addTo);
+  },
+
+  chooseAddTo: (uid) => {
+    const { placement, trades, candles, replayTime, defaultRR, openBacktest: open } = get();
+    if (!open || placement.step === 'idle') return;
+    const trade = uid === null ? undefined : addCandidates(trades, placement.direction).find(t => t.uid === uid);
+    if (uid !== null && !trade) return;
+    let levels = {};
+    const last = lastEnded(candles, replayTime);
+    const { entryPrice, stopLoss } = placement;
+    if (placement.step === 'draft' && trade && last) {
+      const target = calculateTakeProfit(last.close, trade.stopLoss, trade.direction, defaultRR);
+      levels = additionLevels(placement, trade, last.close, open.symbol, target);
+    } else if (!trade && placement.addTo && entryPrice !== undefined && stopLoss !== undefined) {
+      // A new trade has a target of its own again.
+      levels = newLevels(entryPrice, entryPrice - stopLoss, placement.direction, defaultRR, open.symbol);
+    }
+    set({ placement: { ...placement, ...levels, addTo: uid, problem: undefined } });
+  },
+
+  startAddition: (uid, chartId) => {
+    const trade = openTradeBy(get(), uid);
+    if (trade?.status !== 'active') return;
+    set({
+      activeTrade: trade,
+      placement: { step: 'draft', direction: trade.direction, risk: 1, chartId },
+    });
+    get().chooseAddTo(uid);
+    // Without a price there is nothing to draw it at.
+    if (get().placement.entryPrice === undefined) set({ placement: { ...initialPlacement } });
+    else void get().ensureRate();
   },
 
   updateDraft: (changes) => {
@@ -869,9 +909,32 @@ export const useStore = create<AppStore>((set, get) => ({
     const { entryPrice, stopLoss, takeProfit } = placement;
     if (!open || placement.step !== 'draft' || entryPrice === undefined || stopLoss === undefined || takeProfit === undefined) return;
     const refuse = (problem: string) => set({ placement: { ...get().placement, problem } });
+    const { symbol } = open;
+    if (placement.addTo) {
+      // It is the trade's playbook that counts, and it happens now, at the draft's entry.
+      const target = openTradeBy(state, placement.addTo);
+      if (target?.status !== 'active') {
+        set({ placement: { ...placement, addTo: undefined, problem: 'That trade has closed. Choose again.' } });
+        return;
+      }
+      const levels = { entryPrice, stopLoss, takeProfit };
+      const wrong = additionProblem(target, levels, lastEnded(candles, replayTime)?.close, symbol);
+      if (wrong) return refuse(wrong);
+      const sized = checkDraft(placement, levels, moneyOf(state));
+      if ('problem' in sized) return refuse(`Nothing was added. ${sized.problem}`);
+      const { tradeUpdates } = createReentry(
+        target, entryPrice, marketTime(state), sized.size, placement.comment || undefined,
+        { stop: stopLoss, risk: sized.risk, target: takeProfit });
+      const added = { ...target, ...tradeUpdates, updatedAt: new Date() };
+      set({ ...withTrade(get(), added), placement: { ...initialPlacement } });
+      saveOpenBacktest(get, added);
+      return;
+    }
+    if (placement.addTo === undefined && addCandidates(state.trades, placement.direction).length) {
+      return refuse('Choose first: a new trade, or adding to an open one.');
+    }
     const playbook = playbookProblem(placement.playbookUid, playbooks);
     if (playbook) return refuse(playbook);
-    const { symbol } = open;
 
     // The day may have no candle shown yet, so this can be the previous day's last one.
     const lastCandle = lastEnded(candles, replayTime);
@@ -944,10 +1007,31 @@ export const useStore = create<AppStore>((set, get) => ({
 
   // Each action below changes the store and sends the change to the server at once.
   levelPreview: null,
-  previewTradeLevels: (levels, uid = get().activeTrade?.uid) => set({ levelPreview: uid ? { ...levels, uid } : null }),
+  previewTradeLevels: (levels, uid = get().activeTrade?.uid, entry) => set({
+    levelPreview: uid ? { ...levels, uid, ...(entry !== undefined && { entry }) } : null,
+  }),
 
-  adjustActiveTradeLevels: async (updates, uid = get().activeTrade?.uid) => {
+  adjustActiveTradeLevels: async (updates, uid = get().activeTrade?.uid, entry) => {
     set({ levelPreview: null });
+    const several = openTradeBy(get(), uid);
+    const held = several && entry !== undefined ? openEntries(several).find(e => e.index === entry) : undefined;
+    // It can have closed while its stop was dragged. No other stop is moved in its place.
+    if (entry !== undefined && !held) return;
+    if (several && held && openEntries(several).length > 1) {
+      const { candles, replayTime, openBacktest: open } = get();
+      const stop = updates.stopLoss;
+      if (!open || stop === undefined || stop === held.stop) return;
+      const wrong = levelMoveProblem(
+        { ...several, stopLoss: held.stop }, { stopLoss: stop }, lastEnded(candles, replayTime)?.close, open.symbol);
+      if (wrong) {
+        set({ replayNotice: { text: wrong } });
+        return;
+      }
+      const moved = { ...moveEntryStop(several, held.index, stop, marketTime(get())), updatedAt: new Date() };
+      set(withTrade(get(), moved));
+      saveOpenBacktest(get, moved);
+      return;
+    }
     // A waiting order keeps its R, so a new stop or entry gives it a new size. That can need prices not yet
     // loaded.
     const sized = (trade: Trade | null) => (
@@ -986,6 +1070,11 @@ export const useStore = create<AppStore>((set, get) => ({
     }
 
     set(withTrade(get(), merged));
+    // An addition being drawn keeps to the trade's target until another is set for it.
+    const { placement } = get();
+    if (placement.addTo === merged.uid && placement.takeProfit === activeTrade.takeProfit) {
+      set({ placement: { ...placement, takeProfit: merged.takeProfit } });
+    }
     saveOpenBacktest(get, merged);
   },
 
@@ -1056,19 +1145,18 @@ export const useStore = create<AppStore>((set, get) => ({
     }
   },
 
-  partialExitTrade: async (exitPrice, exitTime, size, comment?, uid = get().activeTrade?.uid) => {
+  partialExitTrade: async (exitPrice, exitTime, size, comment?, uid = get().activeTrade?.uid, entries?) => {
     const activeTrade = openTradeBy(get(), uid);
     if (!activeTrade || activeTrade.status !== 'active') return;
 
     const { candles, replayTime, displayTimezoneZone } = get();
-    // All that is open can always be closed, whatever it adds up to.
-    const small = size < activeTrade.currentSize - 0.001 ? sizeProblem(size) : null;
-    if (small) {
-      set({ replayNotice: { text: `Nothing was closed. ${small}` } });
+    const problem = partialProblem(activeTrade, size, entries);
+    if (problem) {
+      set({ replayNotice: { text: problem } });
       return;
     }
 
-    const { tradeUpdates } = createPartialExit(activeTrade, exitPrice, exitTime, size, comment);
+    const { tradeUpdates } = createPartialExit(activeTrade, exitPrice, exitTime, size, comment, entries);
     if (tradeUpdates.status === 'closed') {
       tradeUpdates.potentialMaxRR = potentialMaxRRAt({ ...activeTrade, exitTime }, candles, replayTime, displayTimezoneZone);
     }
@@ -1078,25 +1166,6 @@ export const useStore = create<AppStore>((set, get) => ({
     set(withTrade(get(), updatedTrade));
     saveOpenBacktest(get, updatedTrade);
     if (closed) get().captureScreenshotsForTrade(updatedTrade);   // fire-and-forget (off-screen render + save)
-  },
-
-  reenterTrade: async (entryPrice, entryTime, size, comment?, uid = get().activeTrade?.uid) => {
-    const activeTrade = openTradeBy(get(), uid);
-    if (!activeTrade) return;
-    // Allow re-entry on active trades that have been partially closed
-    if (activeTrade.status !== 'active') return;
-
-    const small = sizeProblem(size);
-    if (small) {
-      set({ replayNotice: { text: `Nothing was added. ${small}` } });
-      return;
-    }
-
-    const { tradeUpdates } = createReentry(activeTrade, entryPrice, entryTime, size, comment);
-    const updatedTrade = { ...activeTrade, ...tradeUpdates, updatedAt: new Date() };
-
-    set(withTrade(get(), updatedTrade));
-    saveOpenBacktest(get, updatedTrade);
   },
 
   // ---- Trades ----
@@ -1992,12 +2061,15 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
       ? withExitDetails(trade, state.boxes, potentialMaxRRAt(trade, candles, candleEnd(candles[end - 1]), zone))
       : trade));
   const closed = changed.filter(t => t.status === 'closed');
+  // A stop can close one entry and leave the trade open. Replay stops for that too.
+  const stoppedOut = changed.filter(t => t.status === 'active' && gaveUp(before.find(b => b.uid === t.uid)!, t));
+  const stopped = closed.length > 0 || stoppedOut.length > 0;
 
-  const view = viewAt(state, end > from ? candleEnd(candles[end - 1]) : state.replayTime, closed.length ? undefined : date);
+  const view = viewAt(state, end > from ? candleEnd(candles[end - 1]) : state.replayTime, stopped ? undefined : date);
   const newDay = view.backtest?.currentDate !== state.backtest.currentDate;
   // The charts re-fit when the history changes, so keep the same array within a day.
   if (!newDay) delete view.previousDaysCandles;
-  if (closed.length && view.backtest) view.backtest.isAutoPlaying = false;
+  if (stopped && view.backtest) view.backtest.isAutoPlaying = false;
   const raised = raisedPotentialMaxRR(
     state.trades.filter(t => !isOpen(t)), candles, state.replayTime, view.replayTime ?? state.replayTime, zone);
   set({
@@ -2006,6 +2078,11 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
     ...withTrade(state, ...changed, ...raised),
   });
   saveOpenBacktest(get, ...changed, ...raised);
+  followLastPrice(get, set, lastEnded(candles, state.replayTime)?.close);
+  if (stoppedOut.length) {
+    const text = stoppedOut.map(t => `A stop closed part of the ${t.direction} trade. ${t.currentSize.toFixed(2)} lots stays open.`);
+    set({ replayNotice: { text: text.join(' ') } });
+  }
   if (newDay) {
     showDayTrades(get, set);
     // One that began on another day and closed on the way still shows.
@@ -2014,6 +2091,16 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
   }
 
   for (const trade of closed) get().captureScreenshotsForTrade(trade);   // fire-and-forget (off-screen render + save)
+}
+
+/** An addition happens at once, so its price follows the last one shown until another is typed or dragged. */
+function followLastPrice(get: Get, set: Set, before: number | undefined): void {
+  const { placement, candles, replayTime, openBacktest: open } = get();
+  const last = lastEnded(candles, replayTime)?.close;
+  if (!open || !placement.addTo || placement.entryPrice === undefined || before === undefined || last === undefined) return;
+  if (atLastPrice(placement.entryPrice, before, open.symbol)) {
+    set({ placement: { ...placement, entryPrice: roundPrice(last, open.symbol) } });
+  }
 }
 
 /** Add what is only known once a trade has closed: the drawn zones its exit fell in, and the most it

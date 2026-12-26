@@ -13,6 +13,7 @@ import DraftBox from './DraftBox';
 import TradeHandles from './TradeHandles';
 import TradeLabels from './TradeLabels';
 import { openTrades } from '../../utils/openTrades';
+import { stopLevels } from '../../utils/tradeEntries';
 import { tradeMarkers } from '../../utils/tradeMarkers';
 import { useLevelDragging } from './levelDrag';
 import { levelsToShow, widenRange } from '../../utils/levelRange';
@@ -1420,7 +1421,11 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       const pending = trade.status === 'pending';
       const style = pending ? LightweightCharts.LineStyle.Dotted : LightweightCharts.LineStyle.Solid;
       createLine(trade.entryPrice, pending ? '#fb923c' : COLORS.entry, `${pending ? 'Pending Entry' : 'Entry'}${number}`, style, width);
-      createLine(trade.stopLoss, COLORS.stopLoss, `SL${number}`, style, width);
+      // Each entry has its own stop, named by the entry's number when there are several.
+      for (const stop of stopLevels(open[i], levelPreview)) {
+        const which = stop.entry === undefined ? '' : ` E${stop.entry + 1}`;
+        createLine(stop.price, COLORS.stopLoss, `SL${number}${which}`, style, width);
+      }
       if (trade.takeProfit != null) {
         createLine(trade.takeProfit, COLORS.takeProfit, `TP${number}`, style, width);
       }
@@ -1440,7 +1445,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         createLine(placement.takeProfit, COLORS.takeProfit, 'TP', dashed);
       }
     }
-  }, [drawnTrades, chosenUid, placement]);
+  }, [drawnTrades, open, levelPreview, chosenUid, placement]);
 
   // The price scale makes room for the levels, so that each chart shows them. It goes by the saved ones,
   // and holds still while one is dragged. A scale set by hand stays as it is.
@@ -1677,7 +1682,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       })()}
 
       <TradeHandles chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef} />
-      <TradeLabels chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef} />
+      <TradeLabels chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef} chartId={chartId ?? 'main'} />
 
       {placement.step === 'draft' && (
         <DraftBox chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}

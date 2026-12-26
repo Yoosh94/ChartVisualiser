@@ -17,7 +17,7 @@ export function FakeChart({ chartId = 'main', isPrimary = true }: { chartId?: st
   return (
     <div data-chart={chartId}>
       <TradeHandles chartRef={props.chartRef} seriesRef={props.seriesRef} containerRef={props.containerRef} />
-      <TradeLabels chartRef={props.chartRef} seriesRef={props.seriesRef} containerRef={props.containerRef} />
+      <TradeLabels chartRef={props.chartRef} seriesRef={props.seriesRef} containerRef={props.containerRef} chartId={chartId} />
       <DraftBox {...props} />
     </div>
   );

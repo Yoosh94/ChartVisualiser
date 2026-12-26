@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BacktestDeleted, InvalidSave, createBacktests } from './backtests.mjs';
 import { createDocIndex } from './docIndex.mjs';
 import { createDocStore, safeName } from './docStore.mjs';
+import { TRADE_FORMAT } from './tradeResults.mjs';
 
 let root;
 const fileOf = (collection, key) => path.join(root, collection, `${safeName(key)}.json`);
@@ -26,7 +27,7 @@ function start(fail = () => false, underWay = []) {
 }
 const trade = (uid, over = {}) => ({ uid, backtestUid: 'b1', status: 'active', ...over });
 const save = (server, revision, replayTime, tradeChanges = [], over = {}) =>
-  server.save('b1', { uid: 'b1', revision, replayTime, tradeChanges, tradeFormat: 2, ...over });
+  server.save('b1', { uid: 'b1', revision, replayTime, tradeChanges, tradeFormat: TRADE_FORMAT, ...over });
 const summary = async (server) => {
   const { backtest, trades } = await server.load('b1');
   return [backtest.replayTime, trades.map(t => `${t.uid} ${t.status}`).sort()];
@@ -166,7 +167,7 @@ describe('deleting', () => {
   async function twoBacktests() {
     const server = start();
     await save(server, undefined, 60, [trade('t1'), trade('t2'), trade('gone', { deletedAt: 'before' })]);
-    await server.save('b2', { uid: 'b2', replayTime: 60, tradeFormat: 2, tradeChanges: [trade('u1', { backtestUid: 'b2' }), trade('u2', { backtestUid: 'b2' })] });
+    await server.save('b2', { uid: 'b2', replayTime: 60, tradeFormat: TRADE_FORMAT, tradeChanges: [trade('u1', { backtestUid: 'b2' }), trade('u2', { backtestUid: 'b2' })] });
     for (const uid of ['b1', 'b2']) await server.saveDrawings(uid, { lines: [{ id: uid }] });
     for (const uid of ['t1', 't2', 'u1']) await server.saveScreenshots(uid, { chart1m: uid, backtestUid: uid[0] === 't' ? 'b1' : 'b2' });
     // Their trades never arrived.

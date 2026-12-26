@@ -59,7 +59,7 @@ export class FakeServer {
     await this.delay?.(url, init);
     if (this.down) throw new TypeError('fetch failed');
     const reply = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => JSON.parse(JSON.stringify(body)) });
-    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 6 } : { ok: true, storeVersion: 7, backupError: null });
+    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 6 } : { ok: true, storeVersion: 8, backupError: null });
     if (url === '/api/backups') {
       if (this.outdated) return reply({}, 404);
       if (this.backupFails) return reply({ error: 'no space' }, 500);

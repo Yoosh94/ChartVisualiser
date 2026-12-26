@@ -8,7 +8,7 @@ import { makeBacktest, makePlaybook } from '../test/backtests';
 import { FakeChart } from '../test/chart';
 import { yOf } from '../test/chartScale';
 import { FakeServer } from '../test/fakeServer';
-import { placeTrade } from '../test/trades';
+import { placeTrade, addToTrade } from '../test/trades';
 import type { Backtest, Trade } from '../types';
 import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
@@ -214,8 +214,8 @@ describe('size and R', () => {
     await confirm();
     await step(() => s().partialExitTrade(100, at('09:59'), 0.005));
     expect(s().replayNotice!.text).toBe('Nothing was closed. 0.01 lots is the smallest size.');
-    await step(() => s().reenterTrade(100, at('09:59'), 0.005));
-    expect(s().replayNotice!.text).toBe('Nothing was added. 0.01 lots is the smallest size.');
+    await step(() => addToTrade(100, 0.005));
+    expect(s().placement.problem).toBe('Nothing was added. 0.01 lots is the smallest size.');
     expect(saved()[0].actions).toHaveLength(2);
   });
 

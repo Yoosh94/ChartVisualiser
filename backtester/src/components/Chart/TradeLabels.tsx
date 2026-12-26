@@ -4,6 +4,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useStore } from '../../store/useStore';
 import type { Trade } from '../../types';
+import PartialForm from '../Trade/PartialForm';
 import { openTrades, stackTops, tradeLabel } from '../../utils/openTrades';
 import { playbookNameOf } from '../../utils/playbookStore';
 import { lastEnded } from '../../utils/replay';
@@ -23,7 +24,7 @@ const button: CSSProperties = {
   padding: '0 5px', height: 16, cursor: 'pointer', flexShrink: 0,
 };
 
-export default function TradeLabels(refs: ChartRefs) {
+export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
   const trades = useStore(s => s.trades);
   const chosenUid = useStore(s => s.activeTrade?.uid);
   const preview = useStore(s => s.levelPreview);
@@ -35,11 +36,16 @@ export default function TradeLabels(refs: ChartRefs) {
   const spot = useSpot(refs, open.map(t => (preview?.uid === t.uid ? preview.entryPrice : undefined) ?? t.entryPrice));
   /** The trade whose exit price is being asked, and what has been typed. */
   const [closing, setClosing] = useState<{ uid: string; typed: string | null } | null>(null);
+  const [partial, setPartial] = useState<string | null>(null);
 
   if (!spot || !open.length) return null;
   const tops = stackTops(spot.ys, HEIGHT, TOP, spot.plot);
   // A drawing tool, or a click that places a new trade, goes through to the chart.
   const pointerEvents = drawingMode || picking ? 'none' : 'auto';
+
+  // The trade whose part is being closed from this chart, while it is still open.
+  const parted = open.findIndex(t => t.uid === partial && t.status === 'active');
+  const FORM_HEIGHT = 270;
 
   const confirmClose = (trade: Trade) => {
     const state = useStore.getState();
@@ -93,20 +99,49 @@ export default function TradeLabels(refs: ChartRefs) {
                 <button onClick={() => setClosing(null)} style={button}>Back</button>
               </>
             ) : (
-              <button
-                aria-label={pending ? `Cancel ${name}` : `Close ${name}`}
-                onClick={() => {
-                  if (pending) void useStore.getState().cancelOrder(trade.uid);
-                  else setClosing({ uid: trade.uid, typed: null });
-                }}
-                style={button}
-              >
-                {pending ? 'Cancel' : 'Close'}
-              </button>
+              <>
+                {!pending && (
+                  <>
+                    <button aria-label={`Add to ${name}`} style={button}
+                      onClick={() => { setPartial(null); useStore.getState().startAddition(trade.uid, refs.chartId); }}>
+                      Add
+                    </button>
+                    <button aria-label={`Partly close ${name}`} aria-expanded={partial === trade.uid} style={button}
+                      onClick={() => setPartial(partial === trade.uid ? null : trade.uid)}>
+                      Part
+                    </button>
+                  </>
+                )}
+                <button
+                  aria-label={pending ? `Cancel ${name}` : `Close ${name}`}
+                  onClick={() => {
+                    setPartial(null);
+                    if (pending) void useStore.getState().cancelOrder(trade.uid);
+                    else setClosing({ uid: trade.uid, typed: null });
+                  }}
+                  style={button}
+                >
+                  {pending ? 'Cancel' : 'Close'}
+                </button>
+              </>
             )}
           </div>
         );
       })}
+      {parted >= 0 && (
+        <div
+          onMouseDown={e => e.stopPropagation()}
+          style={{
+            position: 'absolute', left: box.left, width: Math.min(240, spot.width - 2 * box.left), boxSizing: 'border-box',
+            // Under its label, held inside the pane, and scrolled when the pane is too short for it.
+            top: Math.max(2, Math.min(tops[parted] + HEIGHT, spot.plot - FORM_HEIGHT)), maxHeight: Math.max(0, spot.plot - 4),
+            overflowY: 'auto', padding: 8, borderRadius: 6, border: '1px solid #444', background: 'rgba(14,14,14,0.97)',
+            color: '#bbb', fontSize: 11, pointerEvents, zIndex: 2,
+          }}
+        >
+          <PartialForm key={open[parted].uid} trade={open[parted]} onDone={() => setPartial(null)} />
+        </div>
+      )}
     </div>
   );
 }

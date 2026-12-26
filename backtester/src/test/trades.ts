@@ -27,7 +27,7 @@ export function drawTrade({ direction = 'long', entry, stop, target, playbook, c
   const price = s().placement.entryPrice!;
   s().updateDraft({
     stopLoss: stop, takeProfit: target ?? calculateTakeProfit(price, stop, direction, s().defaultRR),
-    size, ...(playbook && { playbookUid: playbook }), ...(comment !== undefined && { comment }),
+    size, addTo: null, ...(playbook && { playbookUid: playbook }), ...(comment !== undefined && { comment }),
   });
   const open = s().openBacktest!;
   useStore.setState({ openBacktest: { ...open, riskAmount: Math.abs(price - stop) * contractOf(open.symbol).size * size } });
@@ -36,4 +36,17 @@ export function drawTrade({ direction = 'long', entry, stop, target, playbook, c
 export async function placeTrade(draw: Draw): Promise<void> {
   drawTrade({ playbook: 'pb1', ...draw });
   await useStore.getState().confirmPlacement({ atMarket: draw.entry === undefined });
+}
+
+/** Add to the trade the side panel shows, at a typed price and size. Its stop is the trade's unless given. */
+export async function addToTrade(price: number, size: number, comment?: string, stop?: number): Promise<void> {
+  const s = () => useStore.getState();
+  const trade = s().activeTrade;
+  if (!trade) return;
+  s().startAddition(trade.uid);
+  if (s().placement.step !== 'draft') return;
+  s().updateDraft({ entryPrice: price, stopLoss: stop ?? trade.stopLoss, takeProfit: trade.takeProfit, size, comment });
+  const open = s().openBacktest!;
+  if (!open.riskAmount) useStore.setState({ openBacktest: { ...open, riskAmount: 100 } });
+  await s().confirmPlacement();
 }

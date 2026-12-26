@@ -2,12 +2,15 @@ import React, { Fragment, useState, useMemo, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
 import TradeParts from './TradeParts';
+import EntryChoice from './EntryChoice';
+import PartialForm from './PartialForm';
+import { useTradeName } from './useTradeName';
+import { addCandidates, openEntries } from '../../utils/tradeEntries';
 import { openR } from '../../../server/tradeResults.mjs';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import { justClosed, openTrades, tradeLabel } from '../../utils/openTrades';
 import type { Trade, TagDefinition } from '../../types';
-import { LOT_STEP, roundDownLots, sizeProblem } from '../../utils/lots';
 import { lastEnded } from '../../utils/replay';
 import { tradeAsOf } from '../../utils/tradeAsOf';
 import { formatInZone } from '../../utils/timezone';
@@ -50,9 +53,6 @@ function fmtPrice(price: number | undefined): string {
   if (price == null) return '--';
   return price.toFixed(2);
 }
-
-/** Half of a size in whole lot steps, or the smallest size when half is less. */
-const halfOf = (size: number) => Math.min(Math.max(roundDownLots(size / 2), LOT_STEP), roundDownLots(size));
 
 // ============================================================
 // Shared inline styles
@@ -245,13 +245,14 @@ function TradePanel() {
     placement, activeTrade, playbooks, visibleCandles, defaultRR, openBacktest,
     showTradePanel, startPlacement, startMarketPlacement, updateDraft,
     cancelPlacement, manualCloseTrade, setRiskAmount,
-    partialExitTrade, reenterTrade, adjustActiveTradeLevels, editTrade,
+    startAddition, adjustActiveTradeLevels, editTrade,
     setDefaultRR, setShowTradePanel,
     tagDefinitions, zoneTags, patternTags, interactionTags,
     addTagDefinition, removeTagDefinition,
     trades, chooseTrade,
   } = useStore();
   const open = openTrades(trades);
+  const nameOf = useTradeName();
 
   // The comment and tags of the draft are kept with it, to be saved when it is confirmed on a chart.
   const comment = placement.comment ?? '';
@@ -265,17 +266,7 @@ function TradePanel() {
   const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [manualExitPrice, setManualExitPrice] = useState('');
 
-  // Partial exit dialog
   const [showPartialDialog, setShowPartialDialog] = useState(false);
-  const [partialExitPrice, setPartialExitPrice] = useState('');
-  const [partialExitSize, setPartialExitSize] = useState('0.5');
-  const [partialExitComment, setPartialExitComment] = useState('');
-
-  // Re-entry dialog
-  const [showReentryDialog, setShowReentryDialog] = useState(false);
-  const [reentryPrice, setReentryPrice] = useState('');
-  const [reentrySize, setReentrySize] = useState('0.5');
-  const [reentryComment, setReentryComment] = useState('');
 
   // Last closed trades display: several can close in one minute
   const [lastClosed, setLastClosed] = useState<Trade[]>([]);
@@ -306,7 +297,6 @@ function TradePanel() {
     setDialogsFor(chosenUid);
     setShowCloseDialog(false);
     setShowPartialDialog(false);
-    setShowReentryDialog(false);
     setShowParts(false);
   }
 
@@ -360,52 +350,15 @@ function TradePanel() {
     setManualExitPrice('');
   };
 
-  const handlePartialExit = () => {
-    if (!lastCandle || !activeTrade) return;
-    setPartialExitPrice(String(lastCandle.close));
-    setPartialExitSize(String(halfOf(activeTrade.currentSize)));
-    setPartialExitComment('');
-    setShowPartialDialog(true);
-  };
-
-  const handleConfirmPartialExit = async () => {
-    if (!lastCandle) return;
-    const price = parseFloat(partialExitPrice);
-    const size = parseFloat(partialExitSize);
-    if (isNaN(price) || isNaN(size) || price <= 0 || size <= 0) return;
-    await partialExitTrade(price, lastCandle.time, size, partialExitComment || undefined, activeTrade?.uid);
-    // One too small is refused with a message, so keep what was typed.
-    if (activeTrade && size < activeTrade.currentSize && sizeProblem(size)) return;
-    setShowPartialDialog(false);
-  };
-
-  const handleReentry = () => {
-    if (!lastCandle || !activeTrade) return;
-    setReentryPrice(String(lastCandle.close));
-    const maxReentry = activeTrade.initialSize - activeTrade.currentSize;
-    setReentrySize(String(halfOf(maxReentry)));
-    setReentryComment('');
-    setShowReentryDialog(true);
-  };
-
-  const handleConfirmReentry = async () => {
-    if (!lastCandle) return;
-    const price = parseFloat(reentryPrice);
-    const size = parseFloat(reentrySize);
-    if (isNaN(price) || isNaN(size) || price <= 0 || size <= 0) return;
-    await reenterTrade(price, lastCandle.time, size, reentryComment || undefined, activeTrade?.uid);
-    if (sizeProblem(size)) return;
-    setShowReentryDialog(false);
-  };
-
   if (!showTradePanel) return null;
 
   const isPlacing = placement.step !== 'idle';
+  const adding = addCandidates(trades, placement.direction).find(t => t.uid === placement.addTo);
   const riskAmount = openBacktest?.riskAmount;
   const hasActiveTrade = activeTrade != null && activeTrade.status === 'active';
   const hasPendingTrade = activeTrade != null && activeTrade.status === 'pending';
+  const stops = activeTrade ? openEntries(activeTrade) : [];
   const canPartialExit = hasActiveTrade && activeTrade!.currentSize > 0;
-  const canReenter = hasActiveTrade && activeTrade!.currentSize < activeTrade!.initialSize;
 
   const activeTradePlaybook = activeTrade && (
     <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginTop: 4 }}>
@@ -648,8 +601,14 @@ function TradePanel() {
 
             <PriceRow label="Entry" value={activeTrade.entryPrice} />
             <PriceRow label="Weighted Entry" value={activeTrade.weightedEntryPrice} color={colors.blue} />
-            <PriceRow label="Stop Loss" value={activeTrade.stopLoss} color={colors.red}
-              editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val }, activeTrade.uid)} />
+            {stops.length > 1 ? stops.map(entry => (
+              <PriceRow key={entry.index} label={`Stop, entry ${entry.index + 1} (${entry.open.toFixed(2)})`} value={entry.stop}
+                color={colors.red} editable
+                onChange={(val) => adjustActiveTradeLevels({ stopLoss: val }, activeTrade.uid, entry.index)} />
+            )) : (
+              <PriceRow label="Stop Loss" value={activeTrade.stopLoss} color={colors.red}
+                editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val }, activeTrade.uid)} />
+            )}
             <PriceRow label="Take Profit" value={activeTrade.takeProfit} color={colors.green}
               editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val }, activeTrade.uid)} />
 
@@ -723,111 +682,24 @@ function TradePanel() {
             {/* Action buttons */}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {canPartialExit && (
-                <button onClick={handlePartialExit}
+                <button onClick={() => setShowPartialDialog(true)}
                   style={{ ...smallButton, flex: 1, background: colors.orange, color: '#000' }}>
                   Partial Exit
                 </button>
               )}
-              {canReenter && (
-                <button onClick={handleReentry}
-                  style={{ ...smallButton, flex: 1, background: colors.blue, color: '#fff' }}>
-                  Re-enter
-                </button>
-              )}
+              <button onClick={() => startAddition(activeTrade.uid)}
+                style={{ ...smallButton, flex: 1, background: colors.blue, color: '#fff' }}>
+                Add to trade
+              </button>
               <button onClick={handleCloseTrade}
                 style={{ ...smallButton, flex: canPartialExit ? undefined : 1, background: colors.red, color: '#fff', minWidth: canPartialExit ? 'auto' : '100%' }}>
                 Close All
               </button>
             </div>
 
-            {/* Partial Exit Dialog */}
             {showPartialDialog && (
-              <div style={{ background: colors.inputBg, border: `1px solid ${colors.border}`, borderRadius: 6, padding: 12, marginTop: 10 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: colors.orange, marginBottom: 8 }}>Partial Exit</div>
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Exit Price</label>
-                <input type="number" step="any" value={partialExitPrice}
-                  onChange={(e) => setPartialExitPrice(e.target.value)}
-                  style={{ ...baseInput, marginBottom: 8 }} />
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>
-                  Size to Exit (current: {activeTrade.currentSize.toFixed(2)})
-                </label>
-                <input type="number" step="0.01" min="0.01" max={activeTrade.currentSize}
-                  value={partialExitSize}
-                  onChange={(e) => setPartialExitSize(e.target.value)}
-                  style={{ ...baseInput, marginBottom: 8 }} />
-                <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
-                  {[0.25, 0.33, 0.5, 0.75].map(frac => {
-                    const size = roundDownLots(Math.min(frac * activeTrade.initialSize, activeTrade.currentSize));
-                    return (
-                      <button key={frac} onClick={() => setPartialExitSize(size.toFixed(2))}
-                        style={{ ...smallButton, flex: 1, background: colors.border, color: colors.text, fontSize: 11 }}>
-                        {Math.round(frac * 100)}%
-                      </button>
-                    );
-                  })}
-                </div>
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Comment (optional)</label>
-                <input type="text" value={partialExitComment}
-                  onChange={(e) => setPartialExitComment(e.target.value)}
-                  placeholder="e.g., Taking profit at resistance"
-                  style={{ ...baseInput, marginBottom: 10 }} />
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={handleConfirmPartialExit}
-                    style={{ ...smallButton, flex: 1, background: colors.orange, color: '#000' }}>
-                    Confirm Exit
-                  </button>
-                  <button onClick={() => setShowPartialDialog(false)}
-                    style={{ ...smallButton, flex: 1, background: colors.border, color: colors.text }}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Re-entry Dialog */}
-            {showReentryDialog && (
-              <div style={{ background: colors.inputBg, border: `1px solid ${colors.border}`, borderRadius: 6, padding: 12, marginTop: 10 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: colors.blue, marginBottom: 8 }}>Re-enter Position</div>
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Entry Price</label>
-                <input type="number" step="any" value={reentryPrice}
-                  onChange={(e) => setReentryPrice(e.target.value)}
-                  style={{ ...baseInput, marginBottom: 8 }} />
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>
-                  Size to Add (max: {(activeTrade.initialSize - activeTrade.currentSize).toFixed(2)})
-                </label>
-                <input type="number" step="0.01" min="0.01"
-                  max={activeTrade.initialSize - activeTrade.currentSize}
-                  value={reentrySize}
-                  onChange={(e) => setReentrySize(e.target.value)}
-                  style={{ ...baseInput, marginBottom: 8 }} />
-                <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
-                  {[0.25, 0.5, 0.75, 1.0].map(frac => {
-                    const available = activeTrade.initialSize - activeTrade.currentSize;
-                    const size = roundDownLots(Math.min(frac * activeTrade.initialSize, available));
-                    if (size <= 0) return null;
-                    return (
-                      <button key={frac} onClick={() => setReentrySize(size.toFixed(2))}
-                        style={{ ...smallButton, flex: 1, background: colors.border, color: colors.text, fontSize: 11 }}>
-                        {Math.round(frac * 100)}%
-                      </button>
-                    );
-                  })}
-                </div>
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Comment (optional)</label>
-                <input type="text" value={reentryComment}
-                  onChange={(e) => setReentryComment(e.target.value)}
-                  placeholder="e.g., Re-entering on pullback"
-                  style={{ ...baseInput, marginBottom: 10 }} />
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={handleConfirmReentry}
-                    style={{ ...smallButton, flex: 1, background: colors.blue, color: '#fff' }}>
-                    Confirm Re-entry
-                  </button>
-                  <button onClick={() => setShowReentryDialog(false)}
-                    style={{ ...smallButton, flex: 1, background: colors.border, color: colors.text }}>
-                    Cancel
-                  </button>
-                </div>
+              <div style={{ background: colors.inputBg, border: `1px solid ${colors.border}`, borderRadius: 6, padding: 12, marginTop: 10, fontSize: 12, color: colors.muted }}>
+                <PartialForm trade={activeTrade} onDone={() => setShowPartialDialog(false)} />
               </div>
             )}
 
@@ -905,8 +777,9 @@ function TradePanel() {
                   <span style={{
                     fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1,
                     color: placement.direction === 'long' ? colors.green : colors.red,
-                  }}>Placing {placement.direction}</span>
+                  }}>{adding ? `Adding to ${nameOf(adding)}` : `Placing ${placement.direction}`}</span>
                 </div>
+                <EntryChoice />
                 <div style={{ fontSize: 13, color: colors.blue, marginBottom: 12, fontStyle: 'italic' }}>
                   {placement.step === 'entry'
                     ? 'Click a chart to set your entry price.'
@@ -915,6 +788,9 @@ function TradePanel() {
 
                 {placement.step === 'draft' && (
                   <>
+                    {/* An addition is tagged as its trade is. */}
+                    {!adding && (
+                    <>
                     {/* ===== TAG SECTION ===== */}
                     <div style={{
                       marginBottom: 10, padding: 10, background: colors.inputBg,
@@ -981,6 +857,8 @@ function TradePanel() {
                         </div>
                       )}
                     </div>
+                    </>
+                    )}
 
                     <div style={{ marginBottom: 12 }}>
                       <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Comment</label>

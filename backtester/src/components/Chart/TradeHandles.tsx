@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { openTrades } from '../../utils/openTrades';
+import { stopLevels } from '../../utils/tradeEntries';
 import { roundPrice } from '../../utils/tradeDraft';
 import type { TradeLevels } from '../../utils/tradeLevels';
 import { dragPrice, leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
@@ -29,11 +30,15 @@ export default function TradeHandles(refs: ChartRefs) {
     () => openTrades(trades).sort((a, b) => Number(a.uid === chosenUid) - Number(b.uid === chosenUid)),
     [trades, chosenUid],
   );
-  // A filled order's entry stays where it filled.
+  // A filled order's entry stays where it filled. With several entries, each has a stop to drag.
   const shown = ordered.flatMap(trade => LEVELS.flatMap(level => {
-    const price = (preview?.uid === trade.uid ? preview[level.key] : undefined) ?? trade[level.key];
-    return price && (level.key !== 'entryPrice' || trade.status === 'pending')
-      ? [{ ...level, price, uid: trade.uid, id: `${trade.uid} ${level.key}` }] : [];
+    const dragged = preview?.uid === trade.uid ? preview[level.key] : undefined;
+    const prices = level.key === 'stopLoss' ? stopLevels(trade, preview) : [{ price: dragged ?? trade[level.key], entry: undefined }];
+    return prices.flatMap(({ price, entry }) => (price && (level.key !== 'entryPrice' || trade.status === 'pending')
+      ? [{
+        ...level, price, entry, uid: trade.uid, id: `${trade.uid} ${level.key} ${entry ?? ''}`,
+        name: entry === undefined ? level.name : `stop of entry ${entry + 1}`, level: level.name,
+      }] : []));
   }));
   const spot = useSpot(refs, shown.map(level => level.price));
   // A drawing tool, or a click that places a new trade, has the pointer, so that it does not move a trade.
@@ -42,9 +47,9 @@ export default function TradeHandles(refs: ChartRefs) {
   return (
     // Cut off at the scales, as the price lines are, so that the price scale can still be dragged.
     <div style={{ position: 'absolute', left: 0, top: 0, width: spot.width, height: spot.plot, overflow: 'hidden', pointerEvents: 'none', zIndex: 9 }}>
-      {shown.map(({ key, name, color, uid, id }, i) => (
+      {shown.map(({ key, name, level, color, uid, entry, id }, i) => (
         <div
-          key={id} data-level={name} data-trade={uid} title={`Drag to move the ${name}`}
+          key={id} data-level={level} data-trade={uid} data-entry={entry} title={`Drag to move the ${name}`}
           onMouseDown={event => {
             let levels: TradeLevels | null = null;
             if (event.button === 0) {
@@ -54,10 +59,10 @@ export default function TradeHandles(refs: ChartRefs) {
             }
             dragPrice(event, refs, price => {
               levels = { [key]: roundPrice(price, symbol) };
-              previewTradeLevels(levels, uid);
+              previewTradeLevels(levels, uid, entry);
             }, () => {
               setDragged(null);
-              if (levels) void adjustActiveTradeLevels(levels, uid);
+              if (levels) void adjustActiveTradeLevels(levels, uid, entry);
             });
           }}
           style={{

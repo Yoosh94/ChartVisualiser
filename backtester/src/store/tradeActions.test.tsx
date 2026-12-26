@@ -16,7 +16,7 @@ import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { useStore } from './useStore';
-import { placeTrade } from '../test/trades';
+import { placeTrade, addToTrade } from '../test/trades';
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Gold on Monday 4 November 2024 at 100, except for the minutes given. */
@@ -69,7 +69,7 @@ async function managedTrade() {
   await s().adjustActiveTradeLevels({ takeProfit: 140 });
   await s().partialExitTrade(110, now(), 0.5);
   await to('10:30');
-  await s().reenterTrade(105, now(), 0.5);
+  await addToTrade(105, 0.5);
   await s().adjustActiveTradeLevels({ stopLoss: 97 });
   await to('10:45');
   await s().manualCloseTrade(120, now());
@@ -262,7 +262,7 @@ it('shows no addition, moved stop or total from after the replay time', async ()
   await s().partialExitTrade(101, now(), 0.5);
   await to('10:45');
   await s().adjustActiveTradeLevels({ stopLoss: 96, takeProfit: 150 });
-  await s().reenterTrade(100, now(), 0.5);
+  await addToTrade(100, 0.5);
   await to('11:00');
   await s().manualCloseTrade(120, now());
   await settle();

@@ -117,8 +117,11 @@ export interface TradeAction {
   riskAmount?: number;
   /** `filled` and `added`: the furthest price in its favour while some of it was open, for Max RR. */
   best?: number;
-  /** `partlyClosed` and `closed`: which entry it comes out of, counted from 0. Oldest first when missing. */
+  /** `partlyClosed` and `closed`: which entry it comes out of, counted from 0. Oldest first when missing.
+   *  `stopMoved`: whose stop moved. Every entry's when missing. */
   entry?: number;
+  /** `added`: the entry's stop is its own, not the trade's. */
+  own?: boolean;
   comment?: string;
 }
 
@@ -294,6 +297,9 @@ export interface TradePlacement {
   risk?: number;
   /** A typed size in lots. The R then follows it. */
   size?: number;
+  /** The open trade this entry adds to; null for a new trade. Missing until the user has chosen, which
+   *  is asked only while there is a trade to add to. */
+  addTo?: string | null;
   /** The playbook chosen for the trade. It cannot be placed without one. */
   playbookUid?: string;
   /** What is still missing, said when the user tried to confirm. */

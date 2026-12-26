@@ -12,7 +12,7 @@ import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useStore } from './useStore';
-import { drawTrade } from '../test/trades';
+import { drawTrade, addToTrade } from '../test/trades';
 import { FakeChart } from '../test/chart';
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
@@ -131,7 +131,7 @@ describe('placing a trade', () => {
     await open('one');
     await buy('pb2');
     await s().partialExitTrade(100, lastMinute(), 0.5);
-    await s().reenterTrade(100, lastMinute(), 0.25);
+    await addToTrade(100, 0.25);
     await s().revealNext();
     await close();
     await settle();
