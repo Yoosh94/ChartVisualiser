@@ -237,6 +237,64 @@ describe('asking for notes', () => {
   });
 });
 
+describe('moving the pop-up', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  const pointer = (element: Element, name: string, clientX: number, clientY: number) => act(async () => {
+    element.dispatchEvent(new MouseEvent(name, { bubbles: true, cancelable: true, button: 0, clientX, clientY }));
+  });
+
+  it('follows its heading, stays in the window, and opens the next note where it was left', async () => {
+    await start();
+    await place('long', 90, 120);
+    const heading = () => dialog()!.querySelector('[title="Drag to move"]')!;
+    const where = () => [dialog()!.style.left, dialog()!.style.top];
+    expect(where()).toEqual(['50%', '18%']);
+
+    // Only while it is held.
+    await pointer(heading(), 'pointermove', 300, 200);
+    expect(where()).toEqual(['50%', '18%']);
+    await pointer(heading(), 'pointerdown', 0, 0);
+    await pointer(heading(), 'pointermove', 300, 200);
+    await pointer(heading(), 'pointerup', 300, 200);
+    await pointer(heading(), 'pointermove', 10, 10);
+    expect(where()).toEqual(['300px', '200px']);
+
+    await pointer(heading(), 'pointerdown', 0, 0);
+    await pointer(heading(), 'pointermove', -50, window.innerHeight + 50);
+    await pointer(heading(), 'pointerup', 0, 0);
+    expect(where()).toEqual(['0px', `${window.innerHeight}px`]);
+
+    await close();
+    await place('short', 110, 80);
+    expect(where()).toEqual(['0px', `${window.innerHeight}px`]);
+  });
+
+  it('is pushed in by a smaller window, and goes back when there is room', async () => {
+    // jsdom lays nothing out, so the box is given a size.
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(560);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300);
+    const resize = (width: number, height: number) => act(async () => {
+      vi.stubGlobal('innerWidth', width);
+      vi.stubGlobal('innerHeight', height);
+      window.dispatchEvent(new Event('resize'));
+    });
+    await resize(1400, 900);
+    await start();
+    await place('long', 90, 120);
+    const heading = dialog()!.querySelector('[title="Drag to move"]')!;
+    const where = () => [dialog()!.style.left, dialog()!.style.top];
+    await pointer(heading, 'pointerdown', 0, 0);
+    await pointer(heading, 'pointermove', 2000, 2000);
+    await pointer(heading, 'pointerup', 2000, 2000);
+    expect(where()).toEqual(['840px', '600px']);
+
+    await resize(900, 500);
+    expect(where()).toEqual(['340px', '200px']);
+    await resize(1400, 900);
+    expect(where()).toEqual(['840px', '600px']);
+  });
+});
+
 describe('the reminder list', () => {
   it('shows beside an empty box, and a change is used in the other profile', async () => {
     server.put('reminders/entry', { items: ['bias'], revision: 1 });
