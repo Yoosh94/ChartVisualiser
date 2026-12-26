@@ -34,3 +34,7 @@ Live checks: Playwright, headless Chromium with a persistent profile, scratch `D
 ## Not verified
 
 - A real mouse and a real Chrome window.
+
+## Review fix
+
+- A change made before the saved layout was read, or after the manifest failed to load, replaced it with the default. The layout is now read before the manifest is fetched, and nothing is saved until it has been read. A change made during that read is dropped in favour of the saved layout. Covered by two tests in `store/chartLayout.test.ts`; `npm test` and `npx tsc -b` pass. Not checked live.

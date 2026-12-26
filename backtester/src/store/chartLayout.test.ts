@@ -82,7 +82,10 @@ describe('the layout after a reload', () => {
     }));
     await s().loadManifest();
   };
-  beforeEach(async () => { await db.settings.clear(); });
+  beforeEach(async () => {
+    await db.settings.clear();
+    await reload();
+  });
 
   it('has the same charts, stacked side, timeframes and sizes, with their history', async () => {
     s().setSplitPanes(3);
@@ -115,6 +118,29 @@ describe('the layout after a reload', () => {
 
     expect(s()).toMatchObject({ mainTimeframe: '1h', previousDayCount: 30 });
     expect(s().splitView).toMatchObject({ enabled: false, sizes: { '2': { columns: 0.6, rows: 0.5 } } });
+  });
+
+  it('is not replaced by a change made before it is loaded', async () => {
+    await dbSaveSetting('chartLayout', { mainTimeframe: '1h', splitView: initial.splitView });
+    useStore.setState(initial, true);
+
+    s().setMainTimeframe('5m');
+    await reload();
+
+    expect(s().mainTimeframe).toBe('1h');
+  });
+
+  it('is applied when the manifest cannot be loaded, and a later change is saved', async () => {
+    await dbSaveSetting('chartLayout', { mainTimeframe: '1h', splitView: initial.splitView });
+    useStore.setState(initial, true);
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    await expect(s().loadManifest()).rejects.toThrow();
+    expect(s()).toMatchObject({ mainTimeframe: '1h', previousDayCount: 30 });
+
+    s().setSplitPanes(3);
+    await reload();
+    expect(s()).toMatchObject({ mainTimeframe: '1h', splitView: { enabled: true, panes: 3 } });
   });
 
   it('is the default layout when the saved one is damaged', async () => {

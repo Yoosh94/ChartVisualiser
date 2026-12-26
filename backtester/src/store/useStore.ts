@@ -93,6 +93,8 @@ interface AppStore {
   allTradingDates: string[];
   isLoadingData: boolean;
   loadManifest: () => Promise<void>;
+  /** Whether the saved chart layout has been read; until then, changes are not saved. */
+  layoutLoaded: boolean;
   /** Load an instrument's prices for one year (its latest if not given) and its trading dates. */
   selectTicker: (symbol: string, year?: number) => Promise<void>;
   ensureYearLoaded: (year: number) => Promise<Candle[]>;
@@ -447,7 +449,8 @@ function contextDaysNeeded(state: {
 /** Change how many charts there are, their timeframes or sizes, and remember it for the next reload. */
 function keepLayout(set: Set, get: Get, changes: Partial<ChartLayout>): void {
   set(changes);
-  saveChartLayout(get());
+  // Saving before the saved layout has been read would replace it with the default.
+  if (get().layoutLoaded) saveChartLayout(get());
 }
 
 const initialPlacement: TradePlacement = {
@@ -482,13 +485,19 @@ export const useStore = create<AppStore>((set, get) => ({
   allTradingDates: [],
   isLoadingData: false,
 
+  layoutLoaded: false,
+
   loadManifest: async () => {
-    const manifest = await fetchManifest();
-    const [savedContextDays, autoShot, savedSessions, savedLayout] = await Promise.all([
+    const fetching = fetchManifest();
+    fetching.catch(() => {});   // thrown by the await below
+    // Applied before the manifest is awaited, so that the charts are as they were left even if it fails.
+    set({ ...await loadChartLayout(), layoutLoaded: true });
+    get().syncContextWindow();
+    const manifest = await fetching;
+    const [savedContextDays, autoShot, savedSessions] = await Promise.all([
       dbLoadSetting<Partial<Record<Timeframe, number>>>('contextDaysByTimeframe'),
       dbLoadSetting<boolean>('autoScreenshotOnClose'),
       dbLoadSetting<Partial<SessionSwitches>>('sessionSwitches'),
-      loadChartLayout(),
     ]);
     set({
       manifest,
@@ -496,7 +505,6 @@ export const useStore = create<AppStore>((set, get) => ({
       contextDaysByTimeframe: mergeContextDays(savedContextDays),
       autoScreenshotOnClose: autoShot ?? true,
       sessionSwitches: { ...ALL_SESSIONS_ON, ...savedSessions },
-      ...savedLayout,
     });
     get().syncContextWindow();   // align previousDayCount with the hydrated per-timeframe config
     // Take over anything saved from other browsers. Fail-soft.
