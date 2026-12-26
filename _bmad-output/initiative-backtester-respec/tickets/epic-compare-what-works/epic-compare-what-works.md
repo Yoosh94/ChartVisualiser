@@ -38,7 +38,7 @@ The user sees which combinations have worked and decides how much to risk on eac
 
 ## Done when
 
-- OKR-3: the user picks one backtest, or all backtests of a playbook, narrows by entry tag and session, and sees that combination's past results.
+- OKR-3: the user picks one backtest, or a playbook in one backtest or across all of them, narrows by entry tag and session, and sees that combination's past results.
 - Each combination shows win rate, risk-to-reward, longest losing and winning streaks, number of trades, average R per trade and largest drawdown in R.
 - Results are shown after commission.
 - INV-6: no screen labels a trade or combination as A+, B or C.
@@ -57,6 +57,7 @@ The user sees which combinations have worked and decides how much to risk on eac
 
 ## Notes
 
+- Decision: 2026-12-26, the playbook is read from each trade, because one backtest can hold trades of several playbooks (user).
 - Assumption: this epic extends E03's R and profit module with lot sizes, US dollars and commission.
 - Unknown: the lot size of each instrument, and how to convert to US dollars where the pair is not priced in them.
 - Parked: OQ-2, Monte Carlo simulation; the user decides once this epic is in use.

@@ -63,3 +63,19 @@ after = [2, 3]
 hitl = false
 risk = "high"
 refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Choose a playbook for every trade"
+description = "The user chooses a playbook each time they place a trade, and starting a backtest no longer asks for one. One backtest can hold trades of several playbooks, and a trade's playbook can be changed later."
+verify = "Start a backtest without being asked for a playbook. Try to place a trade without one: it is refused. Place two trades with different playbooks: each shows its own in the trade list, and playbook statistics count each under its own."
+covers = ["E02-REQ-13", "E02-REQ-16", "E02-REQ-22", "E02-REQ-27", "E02-REQ-37", "E02-REQ-39", "E02-REQ-54", "E02-REQ-55", "E02-REQ-56", "E02-REQ-57", "E02-REQ-58"]
+okrs = ["OKR-3"]
+invariants = ["INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, sections Consistency conventions and Invariants and decisions (AD-1, AD-2, AD-10)"]
+after = [2, 4]
+hitl = false
+risk = "medium"
+refine = true

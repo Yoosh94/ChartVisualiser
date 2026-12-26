@@ -74,7 +74,7 @@ The PRD sets no baselines or Passable, Good and Excellent bands.
 - Touch point: Dukascopy one-minute prices — read as today; no epic changes them.
 - Touch point: Japan 225 and US shares — stay as instruments; E01 checks their trading-day start.
 - Touch point: auto-play and saved skip times — stay; owner: E01.
-- Touch point: playbooks — stay, one per backtest; owner: E02.
+- Touch point: playbooks — stay, one chosen for every trade; owner: E02, and E03 keeps the choice when it replaces how trades are placed.
 - Touch point: trade screenshots — stay; owner: E03.
 
 ## References
@@ -87,6 +87,7 @@ The PRD sets no baselines or Passable, Good and Excellent bands.
 - Decision: 2026-12-25, the user confirmed OKR-1, OKR-2 and OKR-3 as the measures of success.
 - Decision: 2026-12-25, the user confirmed INV-3 (no future candles).
 - Decision: 2026-12-25, E08 stays last, because it builds on the chart changes in E04 and nothing waits for it.
+- Decision: 2026-12-26, the user chooses a playbook for every trade, not for the backtest (user). E02 story 5 changes the finished code; E03 and E06 follow the same rule.
 - Assumption: records move to the server with these epics: playbooks and drawings in E02, trades and screenshots in E03, tags in E05. Each move updates export and import, and E05 removes the browser database.
 - Open question: OQ-1, which news source covers US high-impact releases back to 2020? Settled in E07.
 - Decision: 2026-12-25, OQ-3 session hours are Asia 08:00–16:00 Sydney time, London 08:00–16:30 London time and New York 09:30–16:00 New York time (user).

@@ -59,24 +59,24 @@ Saves you can trust (story 1):
 
 Start a backtest and pick it up later (story 2):
 
-- **E02-REQ-13 — Start form:** WHEN the user starts a backtest, the app shall ask for a name, instrument, playbook, start date, and commission in US dollars per lot, round trip.
+- **E02-REQ-13 — Start form:** WHEN the user starts a backtest, the app shall ask for a name, instrument, start date, and commission in US dollars per lot, round trip.
 - **E02-REQ-14 — Incomplete form:** IF an answer is missing, the commission is below zero, or no prices exist on or after the start date, THEN the app shall say what to correct without creating the backtest.
 - **E02-REQ-15 — First minute:** WHEN a backtest is created, the app shall open replay at the start of the first date with prices on or after the start date, in the selected time zone.
-- **E02-REQ-16 — List first:** WHEN the app opens, the app shall show the list of backtests with each one's name, instrument, playbook, and the date and time replay has reached.
+- **E02-REQ-16 — List first:** WHEN the app opens, the app shall show the list of backtests with each one's name, instrument, and the date and time replay has reached.
 - **E02-REQ-17 — Place saved:** WHEN the replay time changes, the app shall save it on the open backtest.
 - **E02-REQ-18 (OKR-2) — Same minute:** WHEN the user opens a saved backtest, the app shall show its instrument at its saved replay time.
 - **E02-REQ-19 — Open trade restored:** WHEN the user opens a backtest that has an open trade or a waiting order, the app shall restore it exactly as it was at the saved replay time.
 - **E02-REQ-20 — Trade and place agree:** IF the app closes while replay is moving, THEN the reopened backtest shall show its replay time and its trades as they were at the same minute.
 - **E02-REQ-21 — Own trades:** WHILE a backtest is open, the app shall show only that backtest's trades on the charts and in the trade list.
-- **E02-REQ-22 — Fixed instrument and playbook:** The app shall keep every trade in a backtest on that backtest's instrument and playbook.
+- **E02-REQ-22 — Fixed instrument:** The app shall keep every trade in a backtest on that backtest's instrument.
 - **E02-REQ-23 — Switching:** WHEN the user switches to another backtest, the app shall leave the first one at its replay time with its trades unchanged.
 - **E02-REQ-24 — No loose trades:** WHILE no backtest is open, the app shall not place a trade.
 - **E02-REQ-53 — No backtest, no trades:** WHILE no backtest is open, the app shall show no trades on the charts or in the trade list.
 - **E02-REQ-25 — Other profile:** WHEN the user opens a backtest in the other Chrome profile, the app shall show the replay time and trades last saved from either profile.
 - **E02-REQ-26 — Outdated backtest refused:** IF the other profile has changed a backtest since this one last loaded or saved it, THEN the server shall refuse this profile's changes to its replay time and trades.
 - **E02-REQ-42 — Refused means refused:** The app shall not send a refused change again after a reload.
-- **E02-REQ-27 (OKR-3) — Details kept for results:** The app shall keep the playbook and commission on each saved backtest.
-- **E02-REQ-39 — Playbook in use:** IF the user deletes a playbook that a backtest uses, THEN the app shall keep the playbook and name the backtests that use it.
+- **E02-REQ-27 (OKR-3) — Details kept for results:** The app shall keep the commission on each saved backtest and the playbook on each saved trade.
+- **E02-REQ-39 — Playbook in use:** IF the user deletes a playbook that a trade uses, THEN the app shall keep the playbook and name the backtests that hold those trades.
 - **E02-REQ-40 — Backtests in the export file:** WHEN the user exports and then imports a file, the app shall restore every backtest in it with its replay time and trades.
 - **E02-REQ-50 — Import adds a copy:** WHEN an imported file holds a backtest, the app shall add it as a new backtest without changing any existing one.
 - **E02-REQ-52 — Backup before removal:** IF a new backup holding every record about to be removed cannot be made, including records only that Chrome profile holds, THEN the app shall not remove them.
@@ -99,10 +99,18 @@ Each backtest keeps its own drawings (story 3):
 Keep the list tidy (story 4):
 
 - **E02-REQ-36 — Rename:** WHEN the user renames a backtest, the app shall show the new name in the list.
-- **E02-REQ-37 — Fixed details:** The app shall not offer to change a started backtest's instrument, playbook, start date or commission.
+- **E02-REQ-37 — Fixed details:** The app shall not offer to change a started backtest's instrument, start date or commission.
 - **E02-REQ-38 — Delete:** WHEN the user confirms deleting a backtest, the app shall delete it with its trades, their screenshots and its drawings, in both Chrome profiles.
 - **E02-REQ-46 — Interrupted delete:** IF a delete is interrupted, THEN the server shall finish it when it next starts.
 - **E02-REQ-47 — Deleted stays deleted:** IF a Chrome profile saves to a deleted backtest, THEN the server shall refuse the save.
+
+Choose a playbook for every trade (story 5, which also changes E02-REQ-13, 16, 22, 27, 37 and 39 in the finished code):
+
+- **E02-REQ-54 — Playbook on every trade:** WHEN the user places a trade, the app shall ask which playbook it belongs to.
+- **E02-REQ-55 — No playbook, no trade:** IF no playbook is chosen, THEN the app shall say that one is needed without placing the trade.
+- **E02-REQ-56 — Earlier trades keep theirs:** WHEN this change is first used, the app shall keep every saved trade on the playbook it already has.
+- **E02-REQ-57 — Playbook kept on import:** WHEN an imported file holds a backtest, the app shall keep each of its trades on that trade's own playbook.
+- **E02-REQ-58 — Change it later:** WHEN the user chooses another playbook for a placed trade, the app shall move that trade to it.
 
 ## Story Coverage Matrix
 
@@ -112,10 +120,12 @@ Keep the list tidy (story 4):
 | **S2** | Start a backtest and pick it up later | E02-REQ-13 to E02-REQ-27, E02-REQ-39, E02-REQ-40, E02-REQ-42, E02-REQ-48, E02-REQ-50, E02-REQ-52, E02-REQ-53 | INV-1, INV-2, INV-3, INV-4, INV-7 | OKR-2, OKR-3 |
 | **S3** | Each backtest keeps its own drawings | E02-REQ-28, E02-REQ-30 to E02-REQ-35, E02-REQ-44, E02-REQ-45, E02-REQ-49, E02-REQ-51 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S4** | Keep the list tidy | E02-REQ-36 to E02-REQ-38, E02-REQ-46, E02-REQ-47 | INV-4, INV-7 | OKR-3 |
+| **S5** | Choose a playbook for every trade | E02-REQ-54 to E02-REQ-58, and the new wording of E02-REQ-13, E02-REQ-16, E02-REQ-22, E02-REQ-27, E02-REQ-37, E02-REQ-39 | INV-4, INV-7 | OKR-3 |
 
 ## Done when
 
-- The user starts a backtest with a name, instrument, playbook, start date and commission in US dollars per lot, round trip.
+- The user starts a backtest with a name, instrument, start date and commission in US dollars per lot, round trip.
+- The user chooses a playbook for every trade, and one backtest holds trades of two playbooks.
 - INV-4, AD-1: a backtest started in one Chrome profile opens in the other at the same minute, with the same trades and drawings.
 - The user switches between two backtests, and each keeps its own trades and place.
 - The user sees only the drawings of the open backtest, and none that replay has not reached.
@@ -126,7 +136,7 @@ Keep the list tidy (story 4):
 
 - Non-goal: a starting balance.
 - Non-goal: showing drawings from other backtests.
-- Non-goal: more than one instrument or playbook in a backtest.
+- Non-goal: more than one instrument in a backtest.
 - Non-goal: using commission in results; owner: epic-compare-what-works.
 - Non-goal: comparing results by backtest; playbook statistics and the Strategy Builder keep covering all trades; owner: epic-compare-what-works.
 - Non-goal: several open trades at once, and moving trades and screenshots off the browser database; owner: epic-place-trades-on-the-chart.
@@ -147,7 +157,7 @@ Keep the list tidy (story 4):
 - Decision: 2026-12-26, only a backtest's name can change after it starts (user).
 - Decision: 2026-12-26, a drawing stays hidden until replay reaches its start time (user).
 - Assumption: this epic links today's trade record to a backtest. E03 then replaces that record.
-- Assumption: a playbook that a backtest uses cannot be deleted.
+- Assumption: a playbook that a trade uses cannot be deleted. Deleted trades do not count.
 - Assumption: backups are never deleted automatically.
 - Decision: 2026-12-26, importing a backtest always adds a copy, also when the original was deleted (user).
 - Decision: 2026-12-26, drawings from other backtests are never shown (user). This replaces the PRD's choice to show all drawings for the instrument.
@@ -158,3 +168,9 @@ Keep the list tidy (story 4):
 - Assumption: a trade in an older export file that belongs to no backtest is not imported, and the app says how many were left out.
 - Dropped: E02-REQ-29 (all drawings) and E02-REQ-43 (earlier trades in the list), 2026-12-26 (user).
 - Decision: 2026-12-26, no trades show while no backtest is open (user).
+- Decision: 2026-12-26, the user chooses a playbook for every trade, not when starting a backtest (user). This replaces one playbook per backtest. Stories 2 and 4 were already built to the old rule, so story 5 changes that code.
+- Decision: 2026-12-26, story 5 comes last in this epic, because it changes code from stories 2 and 4. It comes before epic-place-trades-on-the-chart, which keeps the rule in its new trade tool.
+- Assumption: a waiting order needs a playbook too, chosen before it is placed.
+- Assumption: no playbook is chosen in advance, so that each choice is deliberate.
+- Decision: 2026-12-26, the user can change a trade's playbook after placing it (user).
+- Assumption: this covers waiting, open and closed trades, and a trade can never be left without a playbook.

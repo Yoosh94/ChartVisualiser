@@ -26,7 +26,7 @@ covers = ["CAP-2"]
 okrs = ["OKR-2"]
 after = [
   { epic = 1, needs = "minute stepping, so a skip can stop where a trade hits its stop or target" },
-  { epic = 2, needs = "the backtest record that every trade belongs to, and the server save rules" },
+  { epic = 2, needs = "the backtest record that every trade belongs to, the required playbook on each trade, and the server save rules" },
 ]
 
 [[epic]]
@@ -62,7 +62,7 @@ covers = ["CAP-5"]
 okrs = ["OKR-3"]
 after = [
   { epic = 1, needs = "the session of any UTC time" },
-  { epic = 2, needs = "the playbook and commission on each backtest" },
+  { epic = 2, needs = "the playbook on each trade, and the commission on each backtest" },
   { epic = 3, needs = "the shared calculation of R and profit in points, which this epic extends with US dollars and commission" },
   { epic = 5, needs = "entry tags on trades" },
 ]

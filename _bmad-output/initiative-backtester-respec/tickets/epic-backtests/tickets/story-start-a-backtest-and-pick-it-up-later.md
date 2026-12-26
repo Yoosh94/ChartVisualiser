@@ -98,3 +98,4 @@ Verify: Start two gold backtests, partly close a trade in the first, switch to t
 - Assumption: the user can go back to before the start date, as today.
 - High-risk check: on gold, auto-play a week with an open trade, close the tab mid-run, reopen and finish. The result equals the same run without a break.
 - Save backtests with the rules from story 1: add the collection to VERSIONED in backtester/server/index.mjs and use the versioned calls in src/utils/serverStore.ts; playbookStore.ts is the example. Trades link to playbooks by playbookUid.
+- Decision: 2026-12-26, the playbook is chosen for every trade, not for the backtest (user). This story was built before that. Story 5 replaces the playbook part of E02-REQ-13, 16, 22, 27 and 39; the wording above is what was built.

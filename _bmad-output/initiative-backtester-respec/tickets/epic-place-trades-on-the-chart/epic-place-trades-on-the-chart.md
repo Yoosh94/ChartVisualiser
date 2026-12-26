@@ -41,6 +41,7 @@ The user records a trade and the thinking behind it without leaving the chart.
 ## Done when
 
 - OKR-2: on any open chart, the user places a trade and writes its entry and exit notes without leaving the chart.
+- Every trade has a playbook that the user chose; without one, the trade cannot be placed.
 - An open trade shows on every chart, and its stop and target can be moved from any of them.
 - Entry notes are asked for when an order fills, and exit notes when the trade closes; a waiting order asks for neither.
 - A skip stops at the minute that hits a stop or a target.
@@ -52,6 +53,7 @@ The user records a trade and the thinking behind it without leaving the chart.
 - Non-goal: risk percentage per trade.
 - Non-goal: a weekly bias set once for the week; the user writes it on each trade.
 - Non-goal: creating tags from notes; owner: epic-notes-become-tags.
+- Touch point: the required playbook on each trade comes from epic-backtests, story 5; this epic keeps it in the new trade tool.
 - Touch point: trade screenshots — stay, and move to the server here.
 
 ## References
@@ -66,4 +68,5 @@ The user records a trade and the thinking behind it without leaving the chart.
 - Assumption: today's tag buttons stay reachable until E05 replaces them.
 - Assumption: this epic calculates R and profit in points. E06 adds lot sizes, US dollars and commission to the same module.
 - Decision: 2026-12-25, trade screenshots and the Potential Max RR figure must respect INV-3, which the user confirmed. Today both can use prices from after the replay time.
+- Decision: 2026-12-26, the user must choose a playbook for every trade, and can change it later (user).
 - Unknown: how partial closes and additions count when calculating R.

@@ -1,10 +1,10 @@
 ---
 title: "Backtester respec"
 template: prd
-version: 1.5.0
+version: 1.6.0
 status: final
 created: "2026-12-24"
-updated: "2026-12-25"
+updated: "2026-12-26"
 sources:
   - AGENTS.md
   - user's account of their last backtest session (chat, 2026-12-24)
@@ -58,15 +58,16 @@ What the code does today (read, not tested in the running app):
 
 ## Journeys
 
-**UJ-1 — Replay and trade.** The user starts a backtest, or opens one and carries on from the minute they left (E02). They have up to three charts open (E04). They skip to a time, or step one minute at a time and watch the candle form (E01). They place a trade on the chart and write entry notes (E03). The trade closes and they write exit notes (E03). AI tags the trade (E05). They carry on replaying.
+**UJ-1 — Replay and trade.** The user starts a backtest, or opens one and carries on from the minute they left (E02). They have up to three charts open (E04). They skip to a time, or step one minute at a time and watch the candle form (E01). They place a trade on the chart, choose its playbook, and write entry notes (E03). The trade closes and they write exit notes (E03). AI tags the trade (E05). They carry on replaying.
 
-**UJ-2 — Work out what to trade.** After many trades, possibly years of data, the user picks one backtest, or all backtests that use the same playbook. They narrow it by entry tag, session and news, and compare results (E06, E07). They decide which combinations are A+ and how much to risk.
+**UJ-2 — Work out what to trade.** After many trades, possibly years of data, the user picks one backtest, or a playbook in one backtest or across all of them. They narrow it by entry tag, session and news, and compare results (E06, E07). They decide which combinations are A+ and how much to risk.
 
 ## Scope and non-goals
 
 - In: AI-generated tags from trade notes replace the hand-picked tag buttons (user decision, 2026-12-24; replaces the earlier "remove tags").
 - In: minute-by-minute stepping stays. The user confirmed it works and wants it kept.
-- In: named backtests, each with its own instrument, playbook, trades and place in the replay.
+- In: named backtests, each with its own instrument, trades and place in the replay.
+- In: every trade has a playbook, chosen by the user when placing it. A backtest has none of its own (user decision, 2026-12-26; replaces one playbook per backtest).
 - In: up to three charts, each resizable.
 - In: a trade placement tool on the chart, modelled on TradingView's. In split view it works on every chart, for entries and exits.
 - In: Asia, London and New York sessions shown on the chart, each switched on or off.
@@ -109,12 +110,12 @@ The measures below were proposed by the PM (see Assumptions).
 
 | Noun | What it is | Record held by |
 |---|---|---|
-| Backtest | A named run of one playbook on one instrument, with its own trades and replay position | Local server |
-| Trade | One position in one backtest, from entry to close | Local server |
+| Backtest | A named run on one instrument, with its own trades and replay position. Its trades can use different playbooks | Local server |
+| Trade | One position in one backtest, from entry to close, using one playbook | Local server |
 | Entry note, exit note | The user's words at entry and at exit | The trade |
 | Entry tag | A short label AI creates from the entry note only | Local server |
 | Exit tag | A short label AI creates from the exit note, such as a feeling or a mistake | Local server |
-| Playbook | A named strategy that one or more backtests use | Local server |
+| Playbook | A named strategy. Every trade belongs to one | Local server |
 | Session | Asia, London or New York, worked out from the time | Calculated |
 | News event | One US high-impact release, with its time | To be decided (OQ-1) |
 | Combination | A playbook plus chosen entry tags, session and news | Calculated |
@@ -155,9 +156,10 @@ Saved for this epic:
 The user starts a named backtest, leaves it, and comes back to the same minute with its open trades still there. They can switch between backtests, and each keeps its own trades and place.
 
 Saved for this epic:
-- Starting a backtest asks for a name, instrument, playbook, start date, and commission in US dollars per lot. The amount covers the round trip (open and close). The user believes their broker charges $7 per lot round trip for gold.
+- Starting a backtest asks for a name, instrument, start date, and commission in US dollars per lot. The amount covers the round trip (open and close). The user believes their broker charges $7 per lot round trip for gold.
 - Drawings are filtered by backtest. The user can choose to show all drawings for the instrument. Today, drawings are saved per instrument.
-- One instrument and one playbook per backtest. To trade another instrument with the same playbook, the user starts a new backtest.
+- One instrument per backtest. To trade another instrument, the user starts a new backtest.
+- The playbook belongs to the trade, not the backtest. The user must choose one for every trade, so one backtest can hold trades of several playbooks. The user can change a trade's playbook later (user decisions, 2026-12-26).
 - No starting balance: "it doesn't really add anything."
 - The word "session" is kept for Asia, London and New York.
 - Today the app does not save the replay position. Each start opens on the latest date in the data.
@@ -175,6 +177,7 @@ Saved for this epic:
 - When the user skips ahead, replay stops where a trade hits its stop or its target.
 - The user can move the stop, close part of a trade, add to a trade, or leave it alone. Which of these they use depends on the strategy.
 - More than one trade can be open at once in the same backtest.
+- The user must choose a playbook for every trade. E02 adds this to today's way of placing a trade, and the new chart tool keeps it.
 - The exit notes can cover emotions and feelings.
 - The entry pop-up is a blank box with a short reminder list the user chooses, such as bias, supply or demand, and timeframe. The user can ignore the list.
 

@@ -1,10 +1,10 @@
 ---
 title: "Backtester respec"
 template: arch-spine
-version: 1.0.0
+version: 1.1.0
 status: final
 created: "2026-12-25"
-updated: "2026-12-25"
+updated: "2026-12-26"
 sources:
   - ../initiative-backtester-respec.md
   - ../prd-backtester-respec/prd-backtester-respec.md
@@ -166,6 +166,7 @@ Charts hold no trading rules. The app needs no login, because it runs on the use
 |---|---|
 | Record identity | A `uid` made once and never reused. Tag definitions keep their slug `id`. Never use a Dexie `id` across browsers. |
 | Links between records | By `uid`, never by name |
+| Playbook of a trade | Every trade stores the `uid` of its playbook. A backtest stores none (user, 2026-12-26). |
 | Times | UTC seconds for market times. The user's calendar day is calculated, not stored. |
 | Candle time | The start of the candle's period |
 | Instrument names | `<BASE>_<SOURCE>`, such as `GOLD_DUKA` |
@@ -209,7 +210,7 @@ backtester/server/       records, tagging, backups
 
 ```mermaid
 erDiagram
-  PLAYBOOK ||--o{ BACKTEST : "used by"
+  PLAYBOOK ||--o{ TRADE : "used by"
   BACKTEST ||--o{ TRADE : contains
   BACKTEST ||--o{ DRAWING : contains
   TRADE ||--|{ ACTION : "made of"
