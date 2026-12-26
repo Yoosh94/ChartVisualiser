@@ -120,7 +120,8 @@ function entryStop(trade: Trade, price: number): number {
 
 /** The order fills at its price, with the R its size was last worked out to risk. */
 export function fillOrder(trade: Trade, time: number): Trade {
-  const sized = trade.actions?.findLast(a => (a.type === 'placed' || a.type === 'stopMoved') && a.risk !== undefined);
+  // The last action that sized the order: placing it, or a move of its entry or stop.
+  const sized = trade.actions?.findLast(a => a.type !== 'filled' && a.type !== 'added' && a.risk !== undefined);
   return withAction(trade, {
     type: 'filled', time, price: trade.entryPrice, size: trade.initialSize, stop: entryStop(trade, trade.entryPrice),
     risk: sized?.risk ?? 1,
@@ -132,18 +133,30 @@ export function cancelOrder(trade: Trade, time: number): Trade {
 }
 
 /**
- * Move the stop or target. Returns the trade itself when neither changes. `resize` is the new size of a
- * waiting order whose stop moves.
+ * Move the stop or target, or a waiting order's entry. Returns the trade itself when nothing changes.
+ * `resize` is the new size of a waiting order whose entry or stop moves.
  */
 export function moveLevels(
-  trade: Trade, levels: { stopLoss?: number; takeProfit?: number }, time: number, resize?: { size: number; risk: number },
+  trade: Trade, levels: { entryPrice?: number; stopLoss?: number; takeProfit?: number }, time: number,
+  resize?: { size: number; risk: number },
 ): Trade {
   let moved = trade;
+  const sizes = resize && { initialSize: resize.size, currentSize: resize.size };
+  const entry = levels.entryPrice;
+  // A filled order's entry is where it filled.
+  if (entry !== undefined && entry !== moved.entryPrice && moved.status === 'pending') {
+    moved = {
+      ...withAction(moved, { type: 'entryMoved', time, price: entry, ...resize }),
+      entryPrice: entry,
+      weightedEntryPrice: entry,
+      ...sizes,
+    };
+  }
   if (levels.stopLoss !== undefined && levels.stopLoss !== moved.stopLoss) {
     moved = {
       ...withAction(moved, { type: 'stopMoved', time, price: levels.stopLoss, ...resize }),
       stopLoss: levels.stopLoss,
-      ...(resize && { initialSize: resize.size, currentSize: resize.size }),
+      ...sizes,
     };
   }
   if (levels.takeProfit !== undefined && levels.takeProfit !== moved.takeProfit) {

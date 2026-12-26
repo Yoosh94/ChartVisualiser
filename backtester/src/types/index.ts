@@ -96,21 +96,21 @@ export interface TradeLeg {
 }
 
 export type TradeActionType =
-  | 'placed' | 'filled' | 'added' | 'partlyClosed' | 'closed' | 'cancelled' | 'stopMoved' | 'targetMoved';
+  | 'placed' | 'filled' | 'added' | 'partlyClosed' | 'closed' | 'cancelled' | 'entryMoved' | 'stopMoved' | 'targetMoved';
 
 /** One thing that happened to a trade. */
 export interface TradeAction {
   type: TradeActionType;
   /** UTC seconds, in market time. */
   time: number;
-  /** The order's or fill's price, the exit's, or the new level of a moved stop or target. */
+  /** The order's or fill's price, the exit's, or the new level of a moved entry, stop or target. */
   price?: number;
   size?: number;
   /** `placed`: the stop and target of the order. `filled` and `added`: the entry's own stop. */
   stop?: number;
   target?: number;
-  /** `filled` and `added`: the R the entry risks. `placed` and `stopMoved`: the R a waiting order's size
-   *  risks. */
+  /** `filled` and `added`: the R the entry risks. `placed`, `entryMoved` and `stopMoved`: the R a waiting
+   *  order's size risks. */
   risk?: number;
   /** `placed`: the R chosen, which a waiting order's size is kept to, and what 1R was worth in US dollars. */
   chosenRisk?: number;

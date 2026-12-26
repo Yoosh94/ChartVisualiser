@@ -68,13 +68,16 @@ function rewound(trade: Trade, replayTime: number): Trade {
       return known;
     });
   const placed = actions.find(a => a.type === 'placed');
-  const moved = (type: 'stopMoved' | 'targetMoved') => actions.filter(a => a.type === type).at(-1)?.price;
+  const moved = (type: 'entryMoved' | 'stopMoved' | 'targetMoved') => actions.filter(a => a.type === type).at(-1)?.price;
   // A waiting order has the size it had then. A filled trade's sizes follow from its entries.
-  const size = actions.findLast(a => (a.type === 'placed' || a.type === 'stopMoved') && a.size !== undefined)?.size;
+  const size = actions.findLast(a => (a.type === 'placed' || a.type === 'entryMoved' || a.type === 'stopMoved') && a.size !== undefined)?.size;
+  // A filled trade's entry is its fill's, which the results below give.
+  const entryPrice = moved('entryMoved') ?? placed?.price ?? trade.entryPrice;
   const view = withResults({
     ...trade,
     ...(size !== undefined && { initialSize: size, currentSize: size }),
     actions,
+    entryPrice,
     stopLoss: moved('stopMoved') ?? placed?.stop ?? trade.initialStopLoss ?? trade.stopLoss,
     takeProfit: moved('targetMoved') ?? (placed ? placed.target : trade.takeProfit),
     closeReason: undefined,

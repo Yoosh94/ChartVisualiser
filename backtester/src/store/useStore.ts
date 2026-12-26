@@ -23,13 +23,14 @@ import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
 import { DEFAULT_TIMEZONE, isNyseRegularHours, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
 import { dayStartHourFor } from '../utils/tradingDay';
 import {
-  calculateRisk, closeTrade, calculatePlaybookStats, cancelOrder, moveLevels, placeTrade,
+  closeTrade, calculatePlaybookStats, cancelOrder, moveLevels, placeTrade,
   createPartialExit, createReentry,
   detectZoneTags,
 } from '../utils/tradeCalculations';
 import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../utils/dataLoader';
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
 import { lowerBoundByTime } from '../utils/reveal';
+import { changedLevels, levelMoveProblem, type TradeLevels } from '../utils/tradeLevels';
 import { candleEnd, countEnded, firstEndingFrom, lastEnded, previousClose, skipTarget } from '../utils/replay';
 import { passMinutes } from '../utils/tradeStep';
 import { ALL_SESSIONS_ON, type SessionId, type SessionSwitches } from '../utils/sessions';
@@ -180,11 +181,12 @@ interface AppStore {
   /** Move the stop-loss and/or take-profit of the active/pending trade for risk management (e.g.
    *  trail a stop, move to breakeven). `initialStopLoss` is left untouched, so R-multiple/MFE-MAE
    *  math keeps using the risk actually taken at entry, not the adjusted stop. */
-  adjustActiveTradeLevels: (updates: { stopLoss?: number; takeProfit?: number }) => Promise<void>;
+  /** Move levels of the open trade or waiting order. A move that is refused says why and keeps them. */
+  adjustActiveTradeLevels: (updates: TradeLevels) => Promise<void>;
   /** Where the open trade's stop or target is being dragged to. Only shown: replay checks and saves the
    *  level the trade has until the drag is released. */
-  levelPreview: { stopLoss?: number; takeProfit?: number } | null;
-  previewTradeLevels: (levels: { stopLoss?: number; takeProfit?: number }) => void;
+  levelPreview: TradeLevels | null;
+  previewTradeLevels: (levels: TradeLevels) => void;
   cancelOrder: (uid: string) => Promise<void>;
   manualCloseTrade: (exitPrice: number, exitTime: number) => Promise<void>;
   partialExitTrade: (exitPrice: number, exitTime: number, size: number, comment?: string) => Promise<void>;
@@ -941,35 +943,42 @@ export const useStore = create<AppStore>((set, get) => ({
 
   adjustActiveTradeLevels: async (updates) => {
     set({ levelPreview: null });
-    // A waiting order keeps its R, so a new stop gives it a new size. That can need prices not yet loaded.
-    const sized = (trade: Trade | null) => (trade?.status === 'pending' && updates.stopLoss !== undefined
-      ? trade.actions?.find(a => a.type === 'placed' && a.chosenRisk !== undefined) : undefined);
+    // A waiting order keeps its R, so a new stop or entry gives it a new size. That can need prices not yet
+    // loaded.
+    const sized = (trade: Trade | null) => (
+      trade?.status === 'pending' && (updates.stopLoss !== undefined || updates.entryPrice !== undefined)
+        ? trade.actions?.find(a => a.type === 'placed' && a.chosenRisk !== undefined) : undefined);
     if (sized(get().activeTrade)) await get().ensureRate();
-    const { activeTrade } = get();
-    if (!activeTrade) return;
+    // Read after the wait: the order can have filled, or the trade closed.
+    const { activeTrade, candles, replayTime, boxes, openBacktest: open } = get();
+    if (!activeTrade || !open) return;
     if (activeTrade.status !== 'active' && activeTrade.status !== 'pending') return;
+
+    const changes = changedLevels(activeTrade, updates);
+    if (Object.keys(changes).length === 0) return;
+    const refuse = (text: string) => set({ replayNotice: { text } });
+    const wrong = levelMoveProblem(activeTrade, changes, lastEnded(candles, replayTime)?.close, open.symbol);
+    if (wrong) return refuse(wrong);
 
     let resize: { size: number; risk: number } | undefined;
     const order = sized(activeTrade);
-    const stop = updates.stopLoss;
-    // A stop on the wrong side of the entry gives no distance to size by.
-    if (order && stop !== undefined && calculateRisk(activeTrade.entryPrice, stop, activeTrade.direction) > 0) {
+    if (order && (changes.stopLoss !== undefined || changes.entryPrice !== undefined)) {
       const { contract, usdPerQuote } = moneyOf(get());
+      const { entryPrice: entry, stopLoss: stop } = { ...activeTrade, ...changes };
       const sizing = usdPerQuote === null ? null : sizeEntry({
-        entry: activeTrade.entryPrice, stop, contract, usdPerQuote,
-        riskAmount: order.riskAmount!, chosenRisk: order.chosenRisk!,
+        entry, stop, contract, usdPerQuote, riskAmount: order.riskAmount!, chosenRisk: order.chosenRisk!,
       });
       const problem = sizing ? sizeProblem(sizing.size) : noRate(contract.quote);
-      if (problem) {
-        set({ replayNotice: { text: `The stop was not moved. ${problem}` } });
-        return;
-      }
+      if (problem) return refuse(`The ${changes.entryPrice !== undefined ? 'entry' : 'stop'} was not moved. ${problem}`);
       resize = sizing!;
     }
 
-    const moved = moveLevels(activeTrade, updates, marketTime(get()), resize);
-    if (moved === activeTrade) return;
-    const merged: Trade = { ...moved, updatedAt: new Date() };
+    let merged: Trade = { ...moveLevels(activeTrade, changes, marketTime(get()), resize), updatedAt: new Date() };
+    // The zones the order's price is in, at the time it was placed.
+    if (changes.entryPrice !== undefined && merged.metadata) {
+      const placedAt = merged.actions!.find(a => a.type === 'placed')!.time;
+      merged = { ...merged, metadata: { ...merged.metadata, entryZoneTags: detectZoneTags(changes.entryPrice, placedAt, boxes) } };
+    }
 
     set({ activeTrade: merged, ...withTrade(get(), merged) });
     saveOpenBacktest(get, merged);

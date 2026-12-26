@@ -10,6 +10,7 @@ import type {
 } from 'lightweight-charts';
 import { useStore } from '../../store/useStore';
 import DraftBox from './DraftBox';
+import TradeHandles from './TradeHandles';
 import type { Candle, Timeframe, ChartBox, ChartLine, ChartRay, ChartFib } from '../../types';
 import { DEFAULT_FIB_LEVELS } from '../../types';
 import { aggregateCandles, candleSpan, TIMEFRAME_SECONDS } from '../../utils/aggregation';
@@ -37,7 +38,7 @@ const EXTENDED_HOURS_BAND_COLOR = 'rgba(148, 163, 184, 0.05)';
 interface ChartContainerProps {
   timeframe?: Timeframe;        // Default '1m'
   chartId?: string;             // 'left' | 'right' | 'main' — used to determine which boxes to show
-  showTradeOverlay?: boolean;   // Whether to show trade lines/markers (only on the primary chart)
+  showTradeOverlay?: boolean;   // Whether this is the primary chart, which shows the trade markers
 }
 
 // Stable empty array — returning a fresh [] from a Zustand selector makes
@@ -565,73 +566,6 @@ function SegmentOverlay({ x1, y1, x2, y2, color, isSelected, onSelect, onUpdate,
 }
 
 // ---------------------------------------------------------------------------
-// Draggable handle for an active/pending trade's stop-loss or take-profit. The visible line
-// itself is drawn natively by lightweight-charts (series.createPriceLine, in the price-lines
-// effect below) — createPriceLine has no drag support of its own, so this is an invisible,
-// full-width hit-region positioned over it. Y-only: a SL/TP level has no time/X component.
-// ---------------------------------------------------------------------------
-
-interface TradeLevelHandleProps {
-  y: number;               // current CSS-pixel Y position (from series.priceToCoordinate)
-  color: string;
-  label: string;           // for the title/tooltip only, e.g. "stop-loss"
-  chartRef: React.RefObject<IChartApi | null>;
-  seriesRef: React.RefObject<ISeriesApi<'Candlestick'> | null>;
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  /** Live, unpersisted update fired on every mousemove — moves the native price line in step
-   *  with the drag without hitting IndexedDB/the server on every pixel of motion. */
-  onPreview: (price: number) => void;
-  /** Fired once on mouseup with the final price — this is what actually persists. */
-  onCommit: (price: number) => void;
-}
-
-function TradeLevelHandle({ y, color, label, chartRef, seriesRef, containerRef, onPreview, onCommit }: TradeLevelHandleProps) {
-  const [dragging, setDragging] = useState(false);
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const chart = chartRef.current;
-    const series = seriesRef.current;
-    const container = containerRef.current;
-    if (!chart || !series || !container) return;
-
-    chart.applyOptions({ handleScroll: false, handleScale: false });
-    setDragging(true);
-    const rect = container.getBoundingClientRect();
-    let lastPrice: number | null = null;
-
-    const onMove = (me: MouseEvent) => {
-      const price = series.coordinateToPrice(me.clientY - rect.top);
-      if (price == null) return;
-      lastPrice = price;
-      onPreview(price);
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      chart.applyOptions({ handleScroll: true, handleScale: true });
-      setDragging(false);
-      if (lastPrice != null) onCommit(lastPrice);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  return (
-    <div
-      onMouseDown={handleMouseDown}
-      title={`Drag to move ${label}`}
-      style={{
-        position: 'absolute', left: 0, right: 0, top: y - 4, height: 8,
-        cursor: 'ns-resize', pointerEvents: 'auto', zIndex: 9,
-        background: dragging ? `${color}33` : 'transparent',
-      }}
-    />
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
@@ -687,10 +621,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   const placement = useStore((s) => s.placement);
   const openTrade = useStore((s) => s.activeTrade);
   const levelPreview = useStore((s) => s.levelPreview);
-  const previewTradeLevels = useStore((s) => s.previewTradeLevels);
   // As drawn: with the level being dragged where it is now.
   const activeTrade = useMemo(() => openTrade && { ...openTrade, ...levelPreview }, [openTrade, levelPreview]);
-  const adjustActiveTradeLevels = useStore((s) => s.adjustActiveTradeLevels);
   const currentDayTrades = useStore((s) => s.currentDayTrades);
   const isActive = useStore((s) => s.backtest.isActive);
 
@@ -1439,7 +1371,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   }, [previousDaysCandles, timeframe, contextDays, fitToContext]);
 
   // --------------------------------------------------------------------------
-  // Price lines: the draft on every chart, the trade on the chart that shows it
+  // Price lines: the trade and the draft, on every chart
   // --------------------------------------------------------------------------
   useEffect(() => {
     const series = seriesRef.current;
@@ -1470,7 +1402,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     };
 
     // --- Active trade lines (solid) ---
-    if (showTradeOverlay && activeTrade && activeTrade.status === 'active') {
+    if (activeTrade && activeTrade.status === 'active') {
       createLine(activeTrade.entryPrice, COLORS.entry, 'Entry');
       createLine(activeTrade.stopLoss, COLORS.stopLoss, 'SL');
       if (activeTrade.takeProfit != null) {
@@ -1479,7 +1411,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     }
 
     // --- Pending order lines (dotted) ---
-    if (showTradeOverlay && activeTrade && activeTrade.status === 'pending') {
+    if (activeTrade && activeTrade.status === 'pending') {
       const dotted = LightweightCharts.LineStyle.Dotted;
       createLine(activeTrade.entryPrice, '#fb923c', 'Pending Entry', dotted);
       createLine(activeTrade.stopLoss, COLORS.stopLoss, 'SL', dotted);
@@ -1502,7 +1434,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         createLine(placement.takeProfit, COLORS.takeProfit, 'TP', dashed);
       }
     }
-  }, [activeTrade, placement, showTradeOverlay]);
+  }, [activeTrade, placement]);
 
   // --------------------------------------------------------------------------
   // Markers: completed trades + day separator
@@ -1808,35 +1740,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         });
       })()}
 
-      {/* Draggable SL/TP handles for the active/pending trade — invisible hit-regions positioned
-          over the native price lines (createPriceLine has no drag support of its own) so you can
-          grab and move them for risk management (e.g. move to breakeven, trail a stop). */}
-      {showTradeOverlay && activeTrade && (activeTrade.status === 'active' || activeTrade.status === 'pending') && (() => {
-        const series = seriesRef.current;
-        if (!series) return null;
-        const slY = series.priceToCoordinate(activeTrade.stopLoss);
-        const tpY = activeTrade.takeProfit != null ? series.priceToCoordinate(activeTrade.takeProfit) : null;
-        return (
-          <>
-            {slY != null && (
-              <TradeLevelHandle
-                y={slY} color={COLORS.stopLoss} label="stop-loss"
-                chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}
-                onPreview={(price) => previewTradeLevels({ stopLoss: price })}
-                onCommit={(price) => { void adjustActiveTradeLevels({ stopLoss: price }); }}
-              />
-            )}
-            {tpY != null && (
-              <TradeLevelHandle
-                y={tpY} color={COLORS.takeProfit} label="take-profit"
-                chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}
-                onPreview={(price) => previewTradeLevels({ takeProfit: price })}
-                onCommit={(price) => { void adjustActiveTradeLevels({ takeProfit: price }); }}
-              />
-            )}
-          </>
-        );
-      })()}
+      <TradeHandles chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef} />
 
       {placement.step === 'draft' && (
         <DraftBox chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}

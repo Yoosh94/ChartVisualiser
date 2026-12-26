@@ -2,61 +2,23 @@
 // and on one chart the controls that confirm it. Every chart draws the same draft from the store.
 // The box holds levels only, so it shows no price past the replay time.
 
-import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import type { IChartApi, ISeriesApi } from 'lightweight-charts';
+import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { moneyOf, useStore } from '../../store/useStore';
-import type { TradePlacement } from '../../types';
 import { pricePrecision } from '../../utils/pips';
 import { lastEnded } from '../../utils/replay';
 import { atLastPrice, draftFigures, roundPrice, shiftLevels } from '../../utils/tradeDraft';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
+import { dragPrice, useSpot, type ChartRefs } from './levelDrag';
 
 const GREEN = '#4ade80';
 const RED = '#f87171';
 const BOX_WIDTH = 90;
 const CARD_WIDTH = 256;
 
-/** Pixels on the pane: the levels, the plot area between the two scales, and the pane's own height. */
-interface Spot { entry: number; stop: number; target: number; width: number; plot: number; height: number }
-
-interface Props {
-  chartRef: RefObject<IChartApi | null>;
-  seriesRef: RefObject<ISeriesApi<'Candlestick'> | null>;
-  containerRef: RefObject<HTMLDivElement | null>;
+interface Props extends ChartRefs {
   chartId: string;
   /** Shows the controls when the draft was not drawn by a click on some chart. */
   isPrimary: boolean;
-}
-
-/** Where the levels are on screen now. Read every frame, because the price scale can be dragged and
- *  nothing says when. */
-function useSpot({ chartRef, seriesRef, containerRef }: Props, placement: TradePlacement): Spot | null {
-  const [spot, setSpot] = useState<Spot | null>(null);
-  const { entryPrice, stopLoss, takeProfit } = placement;
-  useEffect(() => {
-    let frame = 0;
-    let shown = '';
-    const read = () => {
-      const chart = chartRef.current;
-      const series = seriesRef.current;
-      if (chart && series && entryPrice !== undefined && stopLoss !== undefined && takeProfit !== undefined) {
-        const [entry, stop, target] = [entryPrice, stopLoss, takeProfit].map(p => series.priceToCoordinate(p));
-        const width = chart.timeScale().width();
-        const height = containerRef.current?.clientHeight ?? 0;
-        const plot = height - chart.timeScale().height();
-        const next = entry === null || stop === null || target === null ? null : { entry, stop, target, width, plot, height };
-        const key = JSON.stringify(next);
-        if (key !== shown) {
-          shown = key;
-          setSpot(next);
-        }
-      }
-      frame = requestAnimationFrame(read);
-    };
-    read();
-    return () => cancelAnimationFrame(frame);
-  }, [chartRef, seriesRef, containerRef, entryPrice, stopLoss, takeProfit]);
-  return spot;
 }
 
 /** A number the user can type. It shows the text as typed until the box is left. */
@@ -94,7 +56,7 @@ const panel: CSSProperties = {
 };
 
 export default function DraftBox(props: Props) {
-  const { chartRef, seriesRef, containerRef, chartId, isPrimary } = props;
+  const { chartId, isPrimary } = props;
   const placement = useStore(s => s.placement);
   const symbol = useStore(s => s.openBacktest?.symbol) ?? '';
   const replayYear = useStore(s => new Date(s.replayTime * 1000).getUTCFullYear());
@@ -105,13 +67,16 @@ export default function DraftBox(props: Props) {
   const contractSize = useStore(s => moneyOf(s).contract.size);
   const quote = useStore(s => moneyOf(s).contract.quote);
   const { updateDraft, confirmPlacement, cancelPlacement, setRiskAmount, ensureRate } = useStore.getState();
-  const spot = useSpot(props, placement);
+  const { entryPrice, stopLoss, takeProfit, direction } = placement;
+  const prices = entryPrice === undefined || stopLoss === undefined || takeProfit === undefined
+    ? [] : [entryPrice, stopLoss, takeProfit];
+  const spot = useSpot(props, prices);
 
   useEffect(() => { void ensureRate(); }, [ensureRate, symbol, replayYear]);
 
-  const { entryPrice, stopLoss, takeProfit, direction } = placement;
   if (!spot || entryPrice === undefined || stopLoss === undefined || takeProfit === undefined) return null;
   const levels = { entryPrice, stopLoss, takeProfit };
+  const [entryY, stopY, targetY] = spot.ys;
   const figures = draftFigures(placement, levels, {
     contract: { size: contractSize, quote }, usdPerQuote, riskAmount,
   });
@@ -120,30 +85,9 @@ export default function DraftBox(props: Props) {
   const risk = figures.risk === null ? '--' : figures.risk.toFixed(2);
   const summary = `Risk ${figures.riskPoints.toFixed(precision)} pts · Target ${figures.targetPoints.toFixed(precision)} pts · R:R ${figures.rr.toFixed(2)} · ${risk}R · ${size} lots`;
 
-  /** Drag from a mouse press: the chart holds still, and `move` is told the price under the pointer. */
   const drag = (event: ReactMouseEvent, move: (price: number, from: number) => void) => {
-    const chart = chartRef.current;
-    const series = seriesRef.current;
-    const container = containerRef.current;
-    if (!chart || !series || !container || event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    updateDraft({ chartId });
-    const { top } = container.getBoundingClientRect();
-    const from = series.coordinateToPrice(event.clientY - top);
-    if (from === null) return;
-    chart.applyOptions({ handleScroll: false, handleScale: false });
-    const onMove = (e: MouseEvent) => {
-      const price = series.coordinateToPrice(e.clientY - top);
-      if (price !== null) move(price, from);
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      chart.applyOptions({ handleScroll: true, handleScale: true });
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    if (event.button === 0) updateDraft({ chartId });
+    dragPrice(event, props, move);
   };
 
   const left = Math.max(0, spot.width - BOX_WIDTH - 4);
@@ -175,17 +119,17 @@ export default function DraftBox(props: Props) {
     <>
       {/* Cut off at the scales, as the price lines are. */}
       <div style={{ position: 'absolute', left: 0, top: 0, width: spot.width, height: spot.plot, overflow: 'hidden', pointerEvents: 'none', zIndex: 11 }}>
-        {zone(spot.entry, spot.target, 'rgba(74,222,128,0.22)', 'profit zone')}
-        {zone(spot.entry, spot.stop, 'rgba(248,113,113,0.22)', 'loss zone')}
-        {handle('takeProfit', spot.target, 'target')}
-        {handle('stopLoss', spot.stop, 'stop')}
-        {handle('entryPrice', spot.entry, 'entry')}
+        {zone(entryY, targetY, 'rgba(74,222,128,0.22)', 'profit zone')}
+        {zone(entryY, stopY, 'rgba(248,113,113,0.22)', 'loss zone')}
+        {handle('takeProfit', targetY, 'target')}
+        {handle('stopLoss', stopY, 'stop')}
+        {handle('entryPrice', entryY, 'entry')}
       </div>
 
       {!hasControls && (
         <button
           onClick={() => updateDraft({ chartId })} title="Show the draft's controls on this chart"
-          style={{ ...panel, left: cardLeft, top: Math.max(4, spot.entry - 24), maxWidth: CARD_WIDTH, padding: '3px 6px', cursor: 'pointer', textAlign: 'left' }}
+          style={{ ...panel, left: cardLeft, top: Math.max(4, entryY - 24), maxWidth: CARD_WIDTH, padding: '3px 6px', cursor: 'pointer', textAlign: 'left' }}
         >
           {summary}
         </button>
@@ -198,7 +142,7 @@ export default function DraftBox(props: Props) {
           style={{
             ...panel, left: cardLeft, width: CARD_WIDTH, padding: 8, boxSizing: 'border-box',
             // Held inside the pane, and scrolled when the pane is too short for it.
-            top: Math.max(4, Math.min(spot.entry - 120, spot.height - 270)), maxHeight: Math.max(0, spot.height - 32), overflowY: 'auto',
+            top: Math.max(4, Math.min(entryY - 120, spot.height - 270)), maxHeight: Math.max(0, spot.height - 32), overflowY: 'auto',
           }}
         >
           <div style={{ fontWeight: 700, color, marginBottom: 4 }}>{direction.toUpperCase()} draft</div>

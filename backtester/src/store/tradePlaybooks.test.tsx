@@ -13,7 +13,7 @@ import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useStore } from './useStore';
 import { drawTrade } from '../test/trades';
-import { FakeChartDraft } from '../test/chart';
+import { FakeChart } from '../test/chart';
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Gold on Monday 4 November 2024, always at 100. */
@@ -279,7 +279,7 @@ describe('on screen', () => {
   });
 
   it('the draft asks for a playbook, keeps what was typed when there is none, and the panel can change it later', async () => {
-    await show(<><FakeChartDraft /><TradePanel /></>);
+    await show(<><FakeChart /><TradePanel /></>);
     await act(async () => prepare());
     expect([select().value, choices()]).toEqual(['', ['Choose', 'raja banks', 'Other']]);
     const note = page.querySelector('textarea')!;

@@ -1,13 +1,14 @@
-// Drawing a trade: one draft, on every chart, confirmed beside its box.
+// Drawing a trade: one draft, on every chart, confirmed beside its box. Then moving its levels from any chart.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TradePanel from '../components/Trade/TradePanel';
 import { db } from '../db/database';
 import { makeBacktest, makePlaybook } from '../test/backtests';
-import { FakeChartDraft } from '../test/chart';
+import { FakeChart } from '../test/chart';
 import { yOf } from '../test/chartScale';
 import { FakeServer } from '../test/fakeServer';
+import { placeTrade } from '../test/trades';
 import type { Backtest, Trade } from '../types';
 import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
@@ -60,7 +61,7 @@ const savedBacktest = () => server.get('backtests/one') as unknown as Backtest;
 const charts = ['left', 'main', 'right'];
 const chart = (id: string) => page.querySelector<HTMLElement>(`[data-chart="${id}"]`)!;
 const showCharts = () => act(async () => {
-  root.render(<>{charts.map(id => <FakeChartDraft key={id} chartId={id} isPrimary={id === 'main'} />)}<TradePanel /></>);
+  root.render(<>{charts.map(id => <FakeChart key={id} chartId={id} isPrimary={id === 'main'} />)}<TradePanel /></>);
   await settle();
 });
 /** Press on a part of one chart's box and move the pointer from one price to another. */
@@ -416,5 +417,154 @@ describe('confirming', () => {
     expect(saved()).toHaveLength(1);
     await step(() => s().startPlacement('short'));
     expect([s().placement.step, s().replayNotice!.text]).toEqual(['idle', expect.stringContaining('already open')]);
+  });
+});
+
+/** Where one chart draws the grab strip of a level of the trade, as a price. */
+const strip = (id: string, level: string) => chart(id).querySelector<HTMLElement>(`[data-level="${level}"]`);
+const levelsDrawn = () => charts.map(id => ['entry', 'stop', 'target'].map(level => {
+  const top = strip(id, level)?.style.top;
+  return top === undefined ? null : 200 - (parseFloat(top) + 4) / 4;
+}));
+const onEveryChart = (...levels: (number | null)[]) => charts.map(() => levels);
+/** Press on a level of one chart and move the pointer to a price, without letting go. */
+const hold = (id: string, level: string, from: number, to: number) => act(async () => {
+  strip(id, level)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: yOf(from) }));
+  window.dispatchEvent(new MouseEvent('mousemove', { clientY: yOf(to) }));
+});
+const release = () => step(() => { window.dispatchEvent(new MouseEvent('mouseup')); });
+async function move(id: string, level: string, from: number, to: number) {
+  await hold(id, level, from, to);
+  await release();
+}
+/** A long with its stop at 95 and target at 120, bought at 100 or waiting at another price. */
+async function long(entry?: number, stop = 95) {
+  await step(async () => placeTrade({ entry, stop, target: 120 }));
+}
+const actionsSaved = () => saved()[0].actions!.map(a => [a.type, a.price]);
+/** One price, and from 10:00 another. */
+const risesAtTen = (to: number) => prices(100).split('\n')
+  .map(line => (line > '2024-11-04 10:00' && line.startsWith('2024') ? line.replace(/,100/g, `,${to}`) : line)).join('\n');
+
+describe('a trade on every chart', () => {
+  it('shows a waiting order\'s three levels, and after it fills its stop and target, on all of them', async () => {
+    server.files.set('/data/GOLD_DUKA/2024.csv', prices(100, { '10:02': [100, 90] }));
+    await open();
+    await showCharts();
+    await long(92, 85);
+    expect(levelsDrawn()).toEqual(onEveryChart(92, 85, 120));
+    await step(() => s().revealToTime(10, 5));
+    expect(s().activeTrade!.status).toBe('active');
+    expect(levelsDrawn()).toEqual(onEveryChart(null, 85, 120));   // a filled entry cannot be dragged
+  });
+
+  it('moves the stop, target and waiting entry from different charts, for good', async () => {
+    await open();
+    await showCharts();
+    await long();
+    await move('left', 'stop', 95, 90);
+    await move('right', 'target', 120, 130);
+    expect(levelsDrawn()).toEqual(onEveryChart(null, 90, 130));
+    expect(actionsSaved()).toEqual([['placed', 100], ['filled', 100], ['stopMoved', 90], ['targetMoved', 130]]);
+
+    await step(() => s().manualCloseTrade(100, at('09:59')));
+    await long(96, 90);
+    await move('main', 'entry', 96, 94);
+    expect(levelsDrawn()).toEqual(onEveryChart(94, 90, 120));
+
+    await reload();
+    await open();
+    await showCharts();
+    expect(levelsDrawn()).toEqual(onEveryChart(94, 90, 120));
+    expect(saved().find(t => t.status === 'pending')!.actions!.map(a => [a.type, a.price]))
+      .toEqual([['placed', 96], ['entryMoved', 94]]);
+  });
+
+  it('keeps the trade open, at its old stop, while the stop is held past the price', async () => {
+    await open();
+    await showCharts();
+    await long();
+    await hold('left', 'stop', 95, 105);
+    expect(s().levelPreview).toEqual({ stopLoss: 105 });
+    await step(() => s().revealToTime(10, 30));
+    expect(saved()).toMatchObject([{ status: 'active', stopLoss: 95 }]);
+    await release();
+    expect(saved()).toMatchObject([{ status: 'active', stopLoss: 95 }]);
+    expect(s().levelPreview).toBeNull();
+  });
+
+  it('refuses an open trade\'s stop or target past the last price, and says why', async () => {
+    server.files.set('/data/GOLD_DUKA/2024.csv', risesAtTen(105));
+    await open();
+    await showCharts();
+    await long();
+    await step(() => s().revealToTime(10, 5));
+    await move('left', 'stop', 95, 110);
+    expect(s().replayNotice!.text).toBe('The stop was not moved. The last price, 105.00, is already past it.');
+    await move('right', 'target', 120, 103);
+    expect(s().replayNotice!.text).toBe('The target was not moved. The last price, 105.00, is already past it.');
+    expect(levelsDrawn()).toEqual(onEveryChart(null, 95, 120));
+    expect(actionsSaved()).toEqual([['placed', 100], ['filled', 100]]);
+    await move('main', 'stop', 95, 104);
+    expect(saved()).toMatchObject([{ status: 'active', stopLoss: 104 }]);
+  });
+
+  it('refuses the same from the side panel, which goes back to the old level', async () => {
+    server.files.set('/data/GOLD_DUKA/2024.csv', risesAtTen(105));
+    await open();
+    useStore.setState({ showTradePanel: true });
+    await showCharts();
+    await long();
+    await step(() => s().revealToTime(10, 5));
+    const box = [...page.querySelectorAll<HTMLInputElement>('input[type="number"]')].find(i => i.value === '95')!;
+    await type(box, '110');
+    await act(async () => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle(); });
+    expect(s().replayNotice!.text).toContain('The stop was not moved.');
+    expect(box.value).toBe('95');
+    expect(saved()[0].stopLoss).toBe(95);
+  });
+
+  it('refuses a waiting order\'s level on the wrong side of another', async () => {
+    await open();
+    await showCharts();
+    await long(90, 80);
+    await move('left', 'entry', 90, 75);
+    expect(s().replayNotice!.text).toBe('The entry was not moved. A long trade\'s stop stays below its entry.');
+    await move('main', 'target', 120, 85);
+    expect(s().replayNotice!.text).toBe('The target was not moved. A long trade\'s target stays above its entry.');
+    await move('right', 'stop', 80, 92);
+    expect(s().replayNotice!.text).toBe('The stop was not moved. A long trade\'s stop stays below its entry.');
+    expect(levelsDrawn()).toEqual(onEveryChart(90, 80, 120));
+    expect(actionsSaved()).toEqual([['placed', 90]]);
+  });
+
+  it('halves a waiting order\'s size when its entry is twice as far from its stop, and fills it there', async () => {
+    server.files.set('/data/GOLD_DUKA/2024.csv', prices(100, { '10:02': [100, 94] }));
+    await open();
+    await showCharts();
+    await draw('long', 'main', 85, 5);   // 5 away: 0.2 lots on $100
+    await choose();
+    await confirm();
+    expect(saved()).toMatchObject([{ status: 'pending', initialSize: 0.2 }]);
+    await move('right', 'target', 95, 130);   // above the price, so that the fill does not reach it
+    await move('left', 'entry', 85, 90);
+    expect(saved()).toMatchObject([{ entryPrice: 90, initialSize: 0.1, currentSize: 0.1 }]);
+    expect(saved()[0].actions!.at(-1)).toMatchObject({ type: 'entryMoved', price: 90, size: 0.1, risk: 1 });
+    await move('left', 'entry', 90, 94);   // 14 away: 0.0714 lots, so 0.07
+    await step(() => s().revealToTime(10, 5));
+    expect(saved()[0].actions!.find(a => a.type === 'filled')).toMatchObject({ price: 94, size: 0.07, stop: 80, risk: 0.98 });
+    expect(saved()[0]).toMatchObject({ status: 'active', entryPrice: 94, initialStopLoss: 80 });
+  });
+
+  it('leaves the entry where it filled if the order fills while it is dragged', async () => {
+    server.files.set('/data/GOLD_DUKA/2024.csv', prices(100, { '10:02': [100, 90] }));
+    await open();
+    await showCharts();
+    await long(92, 85);
+    await hold('left', 'entry', 92, 88);
+    await step(() => s().revealToTime(10, 5));
+    await release();
+    expect(s().replayNotice!.text).toBe('The entry was not moved. The order has already filled.');
+    expect(saved()).toMatchObject([{ status: 'active', entryPrice: 92 }]);
   });
 });

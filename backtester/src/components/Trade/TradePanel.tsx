@@ -113,7 +113,11 @@ function PriceRow({ label, value, color, editable, onChange }: {
   React.useEffect(() => { if (value != null) setLocalValue(String(value)); }, [value]);
   const handleBlur = () => {
     const parsed = parseFloat(localValue);
-    if (!isNaN(parsed) && parsed > 0 && onChange) onChange(parsed);
+    if (!isNaN(parsed) && parsed > 0 && onChange) {
+      onChange(parsed);
+      // A refused level leaves the value as it was, so the box must go back to it.
+      setLocalValue(String(value));
+    }
   };
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0' }}>
