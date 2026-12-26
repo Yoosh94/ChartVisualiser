@@ -178,13 +178,12 @@ interface AppStore {
 
   // ---- Active Trade ----
   activeTrade: Trade | null;
-  /** Move the stop-loss and/or take-profit of the active/pending trade for risk management (e.g.
-   *  trail a stop, move to breakeven). `initialStopLoss` is left untouched, so R-multiple/MFE-MAE
-   *  math keeps using the risk actually taken at entry, not the adjusted stop. */
-  /** Move levels of the open trade or waiting order. A move that is refused says why and keeps them. */
+  /** Move levels of the open trade or waiting order, e.g. to trail a stop. A move that is refused says why
+   *  and keeps them. `initialStopLoss` is left untouched, so R-multiple/MFE-MAE math keeps using the risk
+   *  taken at entry. */
   adjustActiveTradeLevels: (updates: TradeLevels) => Promise<void>;
-  /** Where the open trade's stop or target is being dragged to. Only shown: replay checks and saves the
-   *  level the trade has until the drag is released. */
+  /** Where the open trade's stop or target, or a waiting order's entry, is being dragged to. Only shown:
+   *  replay checks and saves the level the trade has until the drag is released. */
   levelPreview: TradeLevels | null;
   previewTradeLevels: (levels: TradeLevels) => void;
   cancelOrder: (uid: string) => Promise<void>;

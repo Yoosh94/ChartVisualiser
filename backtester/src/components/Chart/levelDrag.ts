@@ -1,12 +1,26 @@
 // Price levels drawn over one chart: where they are on screen, and dragging them.
 
-import { useEffect, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { useEffect, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
 export interface ChartRefs {
   chartRef: RefObject<IChartApi | null>;
   seriesRef: RefObject<ISeriesApi<'Candlestick'> | null>;
   containerRef: RefObject<HTMLDivElement | null>;
+}
+
+// Whether a level is being dragged on any chart. No chart's price scale may move under the pointer then.
+let dragging = false;
+const listeners = new Set<() => void>();
+function setDragging(on: boolean): void {
+  dragging = on;
+  listeners.forEach(listener => listener());
+}
+export function useLevelDragging(): boolean {
+  return useSyncExternalStore(listener => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }, () => dragging);
 }
 
 /** Pixels on the pane: the levels, the plot area between the two scales, and the pane's own height. */
@@ -61,6 +75,7 @@ export function dragPrice(
   const from = series.coordinateToPrice(event.clientY - top);
   if (from === null) return;
   chart.applyOptions({ handleScroll: false, handleScale: false });
+  setDragging(true);
   const onMove = (e: MouseEvent) => {
     const price = series.coordinateToPrice(e.clientY - top);
     if (price !== null) move(price, from);
@@ -69,6 +84,7 @@ export function dragPrice(
     window.removeEventListener('mousemove', onMove);
     window.removeEventListener('mouseup', onUp);
     chart.applyOptions({ handleScroll: true, handleScale: true });
+    setDragging(false);
     release?.();
   };
   window.addEventListener('mousemove', onMove);

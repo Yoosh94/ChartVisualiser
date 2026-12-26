@@ -11,6 +11,8 @@ import type {
 import { useStore } from '../../store/useStore';
 import DraftBox from './DraftBox';
 import TradeHandles from './TradeHandles';
+import { useLevelDragging } from './levelDrag';
+import { levelsToShow, widenRange } from '../../utils/levelRange';
 import type { Candle, Timeframe, ChartBox, ChartLine, ChartRay, ChartFib } from '../../types';
 import { DEFAULT_FIB_LEVELS } from '../../types';
 import { aggregateCandles, candleSpan, TIMEFRAME_SECONDS } from '../../utils/aggregation';
@@ -1435,6 +1437,18 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       }
     }
   }, [activeTrade, placement]);
+
+  // The price scale makes room for the levels, so that each chart shows them. It goes by the saved ones,
+  // and holds still while one is dragged. A scale set by hand stays as it is.
+  const levelDragging = useLevelDragging();
+  const scaleLevels = JSON.stringify(levelsToShow(openTrade, placement));
+  useEffect(() => {
+    if (levelDragging) return;
+    const prices = JSON.parse(scaleLevels) as number[];
+    seriesRef.current?.applyOptions({
+      autoscaleInfoProvider: (original: () => LightweightCharts.AutoscaleInfo | null) => widenRange(original(), prices),
+    });
+  }, [scaleLevels, levelDragging]);
 
   // --------------------------------------------------------------------------
   // Markers: completed trades + day separator

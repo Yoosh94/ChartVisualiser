@@ -17,6 +17,7 @@ export default function TradeHandles(refs: ChartRefs) {
   const trade = useStore(s => s.activeTrade);
   const preview = useStore(s => s.levelPreview);
   const symbol = useStore(s => s.openBacktest?.symbol) ?? '';
+  const drawingMode = useStore(s => s.drawingMode);
   const { previewTradeLevels, adjustActiveTradeLevels } = useStore.getState();
   const [dragged, setDragged] = useState<string | null>(null);
 
@@ -28,7 +29,8 @@ export default function TradeHandles(refs: ChartRefs) {
     })
     : [];
   const spot = useSpot(refs, shown.map(level => level.price));
-  if (!spot || !shown.length) return null;
+  // A drawing tool has the pointer, so that drawing over a level does not move the trade.
+  if (drawingMode || !spot || !shown.length) return null;
 
   return (
     // Cut off at the scales, as the price lines are, so that the price scale can still be dragged.
@@ -38,7 +40,7 @@ export default function TradeHandles(refs: ChartRefs) {
           key={key} data-level={name} title={`Drag to move the ${name}`}
           onMouseDown={event => {
             let levels: TradeLevels | null = null;
-            setDragged(key);
+            if (event.button === 0) setDragged(key);
             dragPrice(event, refs, price => {
               levels = { [key]: roundPrice(price, symbol) };
               previewTradeLevels(levels);

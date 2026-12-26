@@ -113,7 +113,8 @@ function PriceRow({ label, value, color, editable, onChange }: {
   React.useEffect(() => { if (value != null) setLocalValue(String(value)); }, [value]);
   const handleBlur = () => {
     const parsed = parseFloat(localValue);
-    if (!isNaN(parsed) && parsed > 0 && onChange) {
+    // Leaving the box after Enter finds the old value back in it, which must not be sent again.
+    if (!isNaN(parsed) && parsed > 0 && parsed !== value && onChange) {
       onChange(parsed);
       // A refused level leaves the value as it was, so the box must go back to it.
       setLocalValue(String(value));

@@ -34,3 +34,27 @@ it("names a waiting order by the last price shown, before the day's first candle
   expect(await label('short', 96)).toBe('Stop Sell');
   await act(async () => root.unmount());
 });
+
+it('does not send the old level again when the box is left after Enter', async () => {
+  const sent = vi.fn().mockResolvedValue(undefined);   // still on its way, so the trade keeps the old stop
+  const page = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(page);
+  await act(async () => {
+    useStore.setState({
+      showTradePanel: true, adjustActiveTradeLevels: sent,
+      activeTrade: { id: 1, status: 'pending', direction: 'long', entryPrice: 100, stopLoss: 95, legs: [] } as unknown as Trade,
+    });
+    root.render(<TradePanel />);
+  });
+  const box = [...page.querySelectorAll('input')].find(i => i.value === '95')!;
+  await act(async () => {
+    box.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, '90');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await act(async () => { box.blur(); });
+  expect(sent.mock.calls).toEqual([[{ stopLoss: 90 }]]);
+  await act(async () => root.unmount());
+  page.remove();
+});

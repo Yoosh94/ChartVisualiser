@@ -567,4 +567,28 @@ describe('a trade on every chart', () => {
     expect(s().replayNotice!.text).toBe('The entry was not moved. The order has already filled.');
     expect(saved()).toMatchObject([{ status: 'active', entryPrice: 92 }]);
   });
+
+  it('takes no pointer while a drawing tool is on', async () => {
+    await open();
+    await showCharts();
+    await long();
+    await step(() => useStore.setState({ drawingMode: true }));
+    expect(page.querySelector('[data-level]')).toBeNull();
+    await step(() => useStore.setState({ drawingMode: false }));
+    expect(levelsDrawn()).toEqual(onEveryChart(null, 95, 120));
+  });
+
+  it('highlights a strip for the left button only', async () => {
+    await open();
+    await showCharts();
+    await long();
+    const press = (button: number) => act(async () => {
+      strip('left', 'stop')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button, clientY: yOf(95) }));
+    });
+    await press(2);
+    expect(strip('left', 'stop')!.style.background).toBe('transparent');
+    await press(0);
+    expect(strip('left', 'stop')!.style.background).not.toBe('transparent');
+    await release();
+  });
 });

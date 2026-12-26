@@ -21,7 +21,7 @@ Tests: D = `backtester/src/store/draft.test.tsx` (stand-in charts), L = `backtes
 
 | ID | Implementation | Executed test | Observed result |
 | --- | --- | --- | --- |
-| E03-REQ-35 | `components/Chart/ChartContainer.tsx:1406` (lines), `components/Chart/TradeHandles.tsx` | D "shows a waiting order's three levels" | Live: lines on all three panes before and after the fill. A level outside a pane's visible prices is not seen on that pane |
+| E03-REQ-35 | `components/Chart/ChartContainer.tsx:1406` (lines), `components/Chart/TradeHandles.tsx` | D "shows a waiting order's three levels" | Live: lines on all three panes before and after the fill. Levels outside the candles' range: see Review fixes |
 | E03-REQ-36 | `TradeHandles.tsx`, `store/useStore.ts:944`, `utils/tradeCalculations.ts:139` | D "moves the stop, target and waiting entry from different charts" | Live: stop, target and entry dragged on different panes; the same after a reload |
 | E03-REQ-37 | `levelPreview` in the store | D "keeps the trade open, at its old stop"; A "checks and stores the old stop", "fills an order with the old stop" | Live: stop held past the price with auto-play running; the trade stayed open and the release was refused |
 | E03-REQ-38 | `utils/tradeLevels.ts:24` | D "refuses an open trade's stop or target", "from the side panel", "refuses a waiting order's level"; L | Live: both reasons shown (stop past price, entry below stop) |
@@ -33,6 +33,15 @@ Tests: D = `backtester/src/store/draft.test.tsx` (stand-in charts), L = `backtes
 | OKR-2 | not measured | | NOT VERIFIED (ask the user) |
 
 The order of checks in a minute and the one-open-trade rule are unchanged.
+
+## Review fixes
+
+`npm test` (683 passed), `npx tsc -b` (clean), `npm run lint` (11 known problems). Live: synthetic gold, a scratch `DATA_DIR`, ports 5197 and 8897, three panes.
+
+- Each chart's price scale now widens to hold the entry, stop and target of the open trade, waiting order and draft (`utils/levelRange.ts`). It goes by the saved levels and holds still while one is dragged; later prices and closed trades are not counted. Live: far levels seen on all panes, unmoved levels stayed put during draft and order drags, and a scale set by hand was left as it was.
+- With a drawing tool on, the trade's grab strips are not drawn, so they take no pointer.
+- The side panel no longer sends the old level again when a box is left after Enter.
+- A right click no longer leaves a grab strip highlighted.
 
 ## Rulings
 
