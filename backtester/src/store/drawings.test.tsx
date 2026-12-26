@@ -127,6 +127,7 @@ describe('a drawing belongs to the backtest it was made in', () => {
     const trade = async () => {
       s().startMarketPlacement('long');
       s().setPlacementStopLoss(95);
+      s().setPlacementPlaybook('pb1');
       await s().confirmPlacement('');
       await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
       return s().trades.at(-1)!.metadata!;

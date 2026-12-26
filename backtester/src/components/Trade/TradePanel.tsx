@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
-import { playbookNameOf } from '../../utils/playbookStore';
+import PlaybookSelect from '../Playbook/PlaybookSelect';
+import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import type { PlacementStep, Trade, TradeLeg, TradeMetadata, TagDefinition } from '../../types';
 import { lastEnded } from '../../utils/replay';
@@ -291,11 +292,11 @@ function TradePanel() {
   const timezone = useStore((s) => s.displayTimezoneZone);
   const lastPrice = useStore((s) => lastEnded(s.candles, s.replayTime)?.close);
   const {
-    placement, activeTrade, openBacktest, playbooks, visibleCandles, defaultRR,
+    placement, activeTrade, playbooks, visibleCandles, defaultRR,
     showTradePanel, startPlacement, startMarketPlacement,
-    setPlacementEntry, setPlacementStopLoss, setPlacementTakeProfit,
+    setPlacementEntry, setPlacementStopLoss, setPlacementTakeProfit, setPlacementPlaybook,
     confirmPlacement, cancelPlacement, manualCloseTrade,
-    partialExitTrade, reenterTrade, adjustActiveTradeLevels,
+    partialExitTrade, reenterTrade, adjustActiveTradeLevels, editTradeById,
     setDefaultRR, setShowTradePanel,
     tagDefinitions, zoneTags, patternTags, interactionTags,
     addTagDefinition, removeTagDefinition,
@@ -415,6 +416,7 @@ function TradePanel() {
       interactionTags: selectedInteractionTags,
     };
     await confirmPlacement(comment, positionSize, metadata);
+    if (useStore.getState().placement.problem) return;   // not placed, so keep what was typed
     setComment('');
     setPositionSize(1.0);
     setSelectedPatternTags([]);
@@ -486,6 +488,17 @@ function TradePanel() {
   const hasAnyTrade = hasActiveTrade || hasPendingTrade;
   const canPartialExit = hasActiveTrade && activeTrade!.currentSize > 0;
   const canReenter = hasActiveTrade && activeTrade!.currentSize < activeTrade!.initialSize;
+
+  const activeTradePlaybook = activeTrade && (
+    <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginTop: 4 }}>
+      Playbook
+      <PlaybookSelect
+        value={playbookOf(activeTrade, playbooks)?.uid} placeholder={playbookNameOf(activeTrade, playbooks)}
+        onChange={(playbookUid) => void editTradeById(activeTrade.id!, { playbookUid })}
+        style={{ ...baseInput, marginTop: 4 }}
+      />
+    </label>
+  );
 
   return (
     <>
@@ -631,6 +644,7 @@ function TradePanel() {
                 editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val })} />
               <PriceRow label="Take Profit" value={activeTrade.takeProfit} color={colors.green}
                 editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val })} />
+              {activeTradePlaybook}
               <Divider />
               <div style={{ fontSize: 12, color: colors.muted, fontStyle: 'italic' }}>
                 Waiting for next candle to reach entry price...
@@ -755,11 +769,7 @@ function TradePanel() {
               </>
             )}
 
-            {playbookNameOf(activeTrade, playbooks) && (
-              <div style={{ fontSize: 12, color: colors.muted, marginTop: 4 }}>
-                <span style={{ fontWeight: 600 }}>Playbook:</span> {playbookNameOf(activeTrade, playbooks)}
-              </div>
-            )}
+            {activeTradePlaybook}
 
             {/* Metadata tags display */}
             {activeTrade.metadata && (
@@ -1004,9 +1014,17 @@ function TradePanel() {
                   {placement.step === 'confirm' && 'TP auto-set. Click chart to adjust TP, or confirm below.'}
                 </div>
 
-                {/* Prominent confirm button */}
+                {/* Prominent confirm button, with the playbook it needs */}
                 {placement.step === 'confirm' && (
                   <div style={{ marginBottom: 12 }}>
+                    <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 10 }}>
+                      Playbook
+                      <PlaybookSelect value={placement.playbookUid} onChange={setPlacementPlaybook}
+                        style={{ ...baseInput, marginTop: 4, ...(placement.problem && { border: `1px solid ${colors.red}` }) }} />
+                    </label>
+                    {placement.problem && (
+                      <div role="alert" style={{ fontSize: 12, color: colors.red, marginBottom: 10 }}>{placement.problem}</div>
+                    )}
                     <button onClick={handleConfirm}
                       style={{
                         ...baseButton, width: '100%', padding: '12px 16px', fontSize: 16,
@@ -1055,11 +1073,6 @@ function TradePanel() {
                 {placement.step === 'confirm' && (
                   <>
                     <Divider />
-                    <div style={{ marginBottom: 10 }}>
-                      <span style={{ fontSize: 12, color: colors.muted }}>Playbook: </span>
-                      {playbooks.find(p => p.uid === openBacktest?.playbookUid)?.name ?? '—'}
-                    </div>
-
                     {/* ===== TAG SECTION ===== */}
                     <div style={{
                       marginBottom: 10, padding: 10, background: colors.inputBg,

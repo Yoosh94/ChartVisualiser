@@ -176,9 +176,8 @@ export interface Backtest {
   /** Stable id, the same in every browser. */
   uid: string;
   name: string;
-  /** Instrument, e.g. GOLD_DUKA. Fixed once created, as are the playbook, start date and commission. */
+  /** Instrument, e.g. GOLD_DUKA. Fixed once created, as are the start date and commission. */
   symbol: string;
-  playbookUid: string;
   /** The date the user asked to start on, YYYY-MM-DD in the time zone chosen then. */
   startDate: string;
   /** US dollars per lot, round trip. */
@@ -261,6 +260,10 @@ export interface TradePlacement {
   /** True when the entry is taken at market (immediate fill at the current price) rather than a
    *  clicked limit/stop level. Set by startMarketPlacement; forces an immediate fill on confirm. */
   isMarket?: boolean;
+  /** The playbook chosen for the trade. It cannot be placed without one. */
+  playbookUid?: string;
+  /** What is still missing, said when the user tried to confirm. */
+  problem?: string;
 }
 
 /** CSV column mapping for generic data import */

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
-import { makeBacktest } from '../test/backtests';
+import { makeBacktest, makePlaybook } from '../test/backtests';
 import { db } from '../db/database';
 import { aggregateCandles } from '../utils/aggregation';
 import type { Candle, Trade } from '../types';
@@ -34,7 +34,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 async function open(candles: Candle[], date: string, hours?: number) {
   s().loadData(candles, 'GOLD_DUKA');
-  useStore.setState({ openBacktest: makeBacktest() });
+  useStore.setState({ openBacktest: makeBacktest(), playbooks: [makePlaybook()] });
   await s().goToDate(date);
   if (hours !== undefined) await s().revealToTime(hours, 0);
 }
@@ -43,6 +43,7 @@ async function buy(entry: number, stop: number, target: number) {
   s().setPlacementEntry(entry, s().visibleCandles.at(-1)!.time);
   s().setPlacementStopLoss(stop);
   s().setPlacementTakeProfit(target);
+  s().setPlacementPlaybook('pb1');
   await s().confirmPlacement('test');
 }
 const savedTrade = async () => (await db.trades.toArray())[0];
@@ -498,6 +499,7 @@ describe("an order placed before the day's first candle", () => {
     s().startPlacement(direction);
     s().setPlacementEntry(entry, at('2024-11-04T12:59:00Z'));
     s().setPlacementStopLoss(stop);
+    s().setPlacementPlaybook('pb1');
     await s().confirmPlacement('test');
   }
 
@@ -527,6 +529,7 @@ describe("an order placed before the day's first candle", () => {
     s().startPlacement('long');
     s().setPlacementEntry(96, week[0].time);
     s().setPlacementStopLoss(90);
+    s().setPlacementPlaybook('pb1');
     await s().confirmPlacement('test');
     expect(s().activeTrade!.status).toBe('pending');
   });

@@ -47,10 +47,10 @@ import { NO_DRAWINGS, boxLabel, drawingsIn, newBox } from '../utils/drawings';
 import { loadEmas, saveEmas } from '../utils/emaStore';
 import { removeLooseDrawings } from '../utils/looseDrawings';
 import { formProblem, noPricesFrom, type BacktestForm } from '../utils/backtestForm';
-import { cacheBacktestTrades, forgetDeletedBacktests, refreshTradeCache } from '../utils/tradeCache';
+import { cacheBacktestTrades, forgetDeletedBacktests, loadAllTrades, refreshTradeCache } from '../utils/tradeCache';
 import { removeLooseTrades } from '../utils/looseTrades';
 import {
-  deletePlaybook, editedPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookInUse, playbookOf,
+  deletePlaybook, editedPlaybook, inPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookInUse, playbookOf, playbookProblem,
   savePlaybook,
 } from '../utils/playbookStore';
 import { exportAllData, importAllData, type ExportFile, type ImportFile, type ImportResult } from '../utils/importExport';
@@ -156,6 +156,7 @@ interface AppStore {
   setPlacementEntry: (price: number, time: number) => void;
   setPlacementStopLoss: (price: number) => void;
   setPlacementTakeProfit: (price: number) => void;
+  setPlacementPlaybook: (uid: string) => void;
   /** Place the trade in the open backtest, on its instrument and playbook. */
   confirmPlacement: (comment: string, size?: number, metadata?: TradeMetadata) => Promise<void>;
   cancelPlacement: () => void;
@@ -576,7 +577,7 @@ export const useStore = create<AppStore>((set, get) => ({
       const replayTime = await findFirstDay(get, form.symbol, zoneDayStart(form.startDate, zone));
       if (replayTime === null) return noPricesFrom(form.startDate);
       const created: Backtest = {
-        uid: crypto.randomUUID(), name: form.name.trim(), symbol: form.symbol, playbookUid: form.playbookUid,
+        uid: crypto.randomUUID(), name: form.name.trim(), symbol: form.symbol,
         startDate: form.startDate, commission: Number(form.commission), replayTime, createdAt: new Date(),
       };
       if (!(await createBacktest(created))) return 'The backtest was not created, because the server did not save it.';
@@ -823,10 +824,19 @@ export const useStore = create<AppStore>((set, get) => ({
     });
   },
 
+  setPlacementPlaybook: (uid) => {
+    set({ placement: { ...get().placement, playbookUid: uid, problem: undefined } });
+  },
+
   confirmPlacement: async (comment, size = 1.0, metadata?) => {
     const { placement, openBacktest: open, backtest, playbooks, candles, replayTime } = get();
     if (!open || !placement.entryPrice || !placement.stopLoss) return;
-    const { symbol, playbookUid } = open;
+    const problem = playbookProblem(placement.playbookUid, playbooks);
+    if (problem) {
+      set({ placement: { ...placement, problem } });
+      return;
+    }
+    const { symbol } = open;
 
     // The day may have no candle shown yet, so this can be the previous day's last one.
     const lastCandle = lastEnded(candles, replayTime);
@@ -863,8 +873,7 @@ export const useStore = create<AppStore>((set, get) => ({
       legs: [], // Entry leg created on fill
       status: isPending ? 'pending' : 'active',
       comment,
-      playbookUid,
-      playbookName: playbooks.find(p => p.uid === playbookUid)?.name,
+      ...inPlaybook(playbooks.find(p => p.uid === placement.playbookUid)!),
       metadata: enrichedMetadata,
       backtestDate: backtest.currentDate,
       createdAt: new Date(),
@@ -1058,12 +1067,15 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   editTradeById: async (id, updates) => {
-    const { trades, activeTrade } = get();
+    const { trades, activeTrade, playbooks } = get();
     const trade = trades.find(t => t.id === id);
     if (!trade) return;
     const { uid, backtestUid, datasetName, symbol, playbookUid, playbookName } = trade;
+    // It can move to another playbook, but never to none.
+    const playbook = playbooks.find(p => p.uid === updates.playbookUid);
     const edited: Trade = {
-      ...trade, ...updates, id, uid, backtestUid, datasetName, symbol, playbookUid, playbookName, updatedAt: new Date(),
+      ...trade, ...updates, id, uid, backtestUid, datasetName, symbol,
+      ...(playbook ? inPlaybook(playbook) : { playbookUid, playbookName }), updatedAt: new Date(),
     };
     set({ ...(activeTrade?.id === id && { activeTrade: edited }), ...withTrade(get(), edited) });
     saveOpenBacktest(get, edited);
@@ -1126,7 +1138,8 @@ export const useStore = create<AppStore>((set, get) => ({
   removePlaybook: async (uid) => {
     const playbook = get().playbooks.find(p => p.uid === uid);
     if (!playbook) return null;
-    const kept = playbookInUse(playbook, await loadBacktests());
+    const trades = await loadAllTrades();
+    const kept = playbookInUse(playbook, trades, trades && await loadBacktests());
     if (kept) return kept;
     set({ playbooks: get().playbooks.filter(p => p.uid !== uid) });
     void deletePlaybook(playbook);

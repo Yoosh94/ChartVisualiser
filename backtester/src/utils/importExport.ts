@@ -70,14 +70,14 @@ export async function importAllData(file: ImportFile): Promise<ImportResult> {
   let added = 0;
   for (const original of backtests) {
     const uid = newTradeUid();
-    const playbookUid = playbookUids.get(original.playbookUid) ?? original.playbookUid;
     const trades = tradesOf.get(original.uid)!.map(trade => {
+      const playbookUid = playbookUids.get(trade.playbookUid ?? '') ?? trade.playbookUid;
       // The file holds no screenshots.
       const copy = { ...tradeFromJson(trade), uid: newTradeUid(), backtestUid: uid, playbookUid, hasScreenshots: false };
       delete copy.id;
       return copy;
     });
-    if (!(await createBacktest({ ...original, uid, playbookUid, createdAt: new Date(original.createdAt) }, trades))) {
+    if (!(await createBacktest({ ...original, uid, createdAt: new Date(original.createdAt) }, trades))) {
       throw new Error(`the server did not save "${original.name}". ${added} of ${backtests.length} backtests were added.`);
     }
     added++;

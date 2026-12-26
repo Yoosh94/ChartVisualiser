@@ -19,12 +19,12 @@ const button: CSSProperties = {
 const quietButton: CSSProperties = { ...button, background: 'transparent', color: '#ddd', border: '1px solid #333', marginRight: 8 };
 const field: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, color: muted, fontSize: 12 };
 
-const emptyForm: BacktestForm = { name: '', symbol: '', playbookUid: '', startDate: '', commission: '' };
+const emptyForm: BacktestForm = { name: '', symbol: '', startDate: '', commission: '' };
 
 /** The first screen: the saved backtests, to open, rename or delete, and the form to start one. */
 export default function BacktestList() {
   const {
-    backtests, playbooks, availableTickers, displayTimezoneZone, loadBacktests, createBacktest, openSavedBacktest,
+    backtests, availableTickers, displayTimezoneZone, loadBacktests, createBacktest, openSavedBacktest,
     renameBacktest, deleteBacktest,
   } = useStore();
   const connection = useServerStatus((s) => s.connection);
@@ -73,7 +73,7 @@ export default function BacktestList() {
 
         {showForm && (
           <form onSubmit={submit} noValidate style={{ border: '1px solid #2a2a2a', borderRadius: 6, padding: 16, marginBottom: 16 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 2fr', gap: 12, marginBottom: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
               <label style={field}>Name<input style={input} value={form.name} onChange={set('name')} autoFocus /></label>
               <label style={field}>Instrument
                 <select style={input} value={form.symbol} onChange={set('symbol')}>
@@ -81,18 +81,11 @@ export default function BacktestList() {
                   {availableTickers.map(t => <option key={t.symbol} value={t.symbol}>{t.symbol} - {t.name}</option>)}
                 </select>
               </label>
-              <label style={field}>Playbook
-                <select style={input} value={form.playbookUid} onChange={set('playbookUid')}>
-                  <option value="">Choose</option>
-                  {playbooks.map(p => <option key={p.uid} value={p.uid}>{p.name}</option>)}
-                </select>
-              </label>
               <label style={field}>Start date<input style={input} type="date" value={form.startDate} onChange={set('startDate')} /></label>
               <label style={field}>Commission (US dollars per lot, round trip)
                 <input style={input} type="number" step="any" value={form.commission} onChange={set('commission')} />
               </label>
             </div>
-            {playbooks.length === 0 && <p style={{ color: muted, marginBottom: 12 }}>Add a playbook first, with the Playbook button above.</p>}
             <button type="submit" style={{ ...button, cursor }} disabled={!!busy}>Start</button>
           </form>
         )}
@@ -108,7 +101,7 @@ export default function BacktestList() {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                {['Name', 'Instrument', 'Playbook', 'Replay time', ''].map(h => <th key={h} style={headCell}>{h}</th>)}
+                {['Name', 'Instrument', 'Replay time', ''].map(h => <th key={h} style={headCell}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -127,7 +120,6 @@ export default function BacktestList() {
                     ) : b.name}
                   </td>
                   <td style={cell}>{b.symbol}</td>
-                  <td style={cell}>{playbooks.find(p => p.uid === b.playbookUid)?.name ?? '—'}</td>
                   <td style={cell}>{formatInZone(b.replayTime, displayTimezoneZone, true)}</td>
                   <td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap' }}>
                     {renaming?.uid === b.uid ? (

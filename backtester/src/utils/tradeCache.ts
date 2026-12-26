@@ -4,7 +4,7 @@
 
 import type { Trade } from '../types';
 import { db } from '../db/database';
-import { isDeletedBacktest, unsavedBacktests } from './backtestStore';
+import { isDeletedBacktest, unsavedBacktests, whenBacktestSaved } from './backtestStore';
 import { serverListTrades, tradeFromJson } from './tradeSync';
 
 /** Make the copies that `isCovered` picks match `trades`. Returns `trades` with this browser's ids. */
@@ -45,6 +45,17 @@ export async function refreshTradeCache(openUid: () => string | undefined): Prom
   const inBacktests = listed.filter(t => t.backtestUid && !t.deletedAt && !leaveOut.has(t.backtestUid) && !isDeletedBacktest(t.backtestUid));
   await replaceCopies(inBacktests.map(tradeFromJson), copy => !leaveOut.has(copy.backtestUid));
   return true;
+}
+
+/** Every trade that is not deleted, as saved on the server, with those this page has not been able to save.
+ *  Null when the server cannot say. */
+export async function loadAllTrades(): Promise<Trade[] | null> {
+  await Promise.all(unsavedBacktests().map(whenBacktestSaved));
+  const listed = await serverListTrades();
+  if (!listed) return null;
+  const unsaved = new Set(unsavedBacktests());
+  const copies = await db.trades.filter(t => t.backtestUid !== undefined && unsaved.has(t.backtestUid)).toArray();
+  return [...listed.filter(t => !t.deletedAt), ...copies];
 }
 
 /** Remove the copies of trades whose backtest was deleted, so that they no longer count anywhere. */
