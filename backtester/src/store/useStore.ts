@@ -40,6 +40,7 @@ import { ALL_SESSIONS_ON, type SessionId, type SessionSwitches } from '../utils/
 import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
 import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
 import { layoutKey, sharesFor } from '../utils/chartSizes';
+import { loadChartLayout, saveChartLayout, type ChartLayout } from '../utils/chartLayout';
 import { DEFAULT_CONTEXT_DAYS, clampContextDays, mergeContextDays, splitViewTimeframes } from '../utils/contextWindow';
 import { captureTradeScreenshots as renderTradeScreenshots } from '../utils/tradeScreenshot';
 import { newTradeUid, serverSaveScreenshots } from '../utils/tradeSync';
@@ -443,6 +444,12 @@ function contextDaysNeeded(state: {
   return clampContextDays(days);
 }
 
+/** Change how many charts there are, their timeframes or sizes, and remember it for the next reload. */
+function keepLayout(set: Set, get: Get, changes: Partial<ChartLayout>): void {
+  set(changes);
+  saveChartLayout(get());
+}
+
 const initialPlacement: TradePlacement = {
   step: 'idle',
   direction: 'long',
@@ -477,10 +484,11 @@ export const useStore = create<AppStore>((set, get) => ({
 
   loadManifest: async () => {
     const manifest = await fetchManifest();
-    const [savedContextDays, autoShot, savedSessions] = await Promise.all([
+    const [savedContextDays, autoShot, savedSessions, savedLayout] = await Promise.all([
       dbLoadSetting<Partial<Record<Timeframe, number>>>('contextDaysByTimeframe'),
       dbLoadSetting<boolean>('autoScreenshotOnClose'),
       dbLoadSetting<Partial<SessionSwitches>>('sessionSwitches'),
+      loadChartLayout(),
     ]);
     set({
       manifest,
@@ -488,6 +496,7 @@ export const useStore = create<AppStore>((set, get) => ({
       contextDaysByTimeframe: mergeContextDays(savedContextDays),
       autoScreenshotOnClose: autoShot ?? true,
       sessionSwitches: { ...ALL_SESSIONS_ON, ...savedSessions },
+      ...savedLayout,
     });
     get().syncContextWindow();   // align previousDayCount with the hydrated per-timeframe config
     // Take over anything saved from other browsers. Fail-soft.
@@ -1528,26 +1537,26 @@ export const useStore = create<AppStore>((set, get) => ({
 
   // Toggling split or changing any pane's timeframe changes the LARGEST timeframe on screen,
   // so re-derive the context window each time (a 15m pane needs ~15× the raw days a 1m pane does).
-  setSplitViewEnabled: (enabled) => { set({ splitView: { ...get().splitView, enabled } }); get().syncContextWindow(); },
-  setLeftTimeframe: (tf) => { set({ splitView: { ...get().splitView, leftTimeframe: tf } }); get().syncContextWindow(); },
-  setRightTimeframe: (tf) => { set({ splitView: { ...get().splitView, rightTimeframe: tf } }); get().syncContextWindow(); },
+  setSplitViewEnabled: (enabled) => { keepLayout(set, get, { splitView: { ...get().splitView, enabled } }); get().syncContextWindow(); },
+  setLeftTimeframe: (tf) => { keepLayout(set, get, { splitView: { ...get().splitView, leftTimeframe: tf } }); get().syncContextWindow(); },
+  setRightTimeframe: (tf) => { keepLayout(set, get, { splitView: { ...get().splitView, rightTimeframe: tf } }); get().syncContextWindow(); },
   setSplitPanes: (panes) => {
     const split = get().splitView;
-    set({ splitView: panes === 1 ? { ...split, enabled: false } : { ...split, enabled: true, panes } });
+    keepLayout(set, get, { splitView: panes === 1 ? { ...split, enabled: false } : { ...split, enabled: true, panes } });
     get().syncContextWindow();
   },
   setChartShare: (between, share) => {
     const split = get().splitView;
     const sizes = { ...split.sizes, [layoutKey(split)]: { ...sharesFor(split), [between]: share } };
-    set({ splitView: { ...split, sizes } });
+    keepLayout(set, get, { splitView: { ...split, sizes } });
   },
-  setStackedSide: (side) => set({ splitView: { ...get().splitView, stackedSide: side } }),
-  setStackedTimeframe: (tf) => { set({ splitView: { ...get().splitView, stackedTimeframe: tf } }); get().syncContextWindow(); },
+  setStackedSide: (side) => keepLayout(set, get, { splitView: { ...get().splitView, stackedSide: side } }),
+  setStackedTimeframe: (tf) => { keepLayout(set, get, { splitView: { ...get().splitView, stackedTimeframe: tf } }); get().syncContextWindow(); },
 
   // ---- Single (non-split) chart timeframe ----
   mainTimeframe: '1m',
   setMainTimeframe: (tf) => {
-    set({ mainTimeframe: tf });
+    keepLayout(set, get, { mainTimeframe: tf });
     // Re-derive the context window so the on-screen candle count stays ~constant across timeframes.
     get().syncContextWindow();
   },

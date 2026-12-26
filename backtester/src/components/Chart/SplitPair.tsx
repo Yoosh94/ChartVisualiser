@@ -20,7 +20,8 @@ export default function SplitPair({ direction, share, onShare, first, second }: 
   const box = useRef<HTMLDivElement>(null);
   const across = direction === 'row';
   const smallest = across ? SMALLEST_CHART.width : SMALLEST_CHART.height;
-  const [size, setSize] = useState(0);
+  // Null until measured. The charts wait for it: one set up at another size fits its history to that size.
+  const [size, setSize] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const roomOf = (element: HTMLElement) => (across ? element.clientWidth : element.clientHeight) - LINE;
 
@@ -35,7 +36,7 @@ export default function SplitPair({ direction, share, onShare, first, second }: 
     return () => observer.disconnect();
   }, [across]);
 
-  const room = size - LINE;
+  const room = (size ?? 0) - LINE;
   const firstPixels = room > 0 ? firstSize(share, room, smallest) : null;
 
   const drag = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -66,7 +67,7 @@ export default function SplitPair({ direction, share, onShare, first, second }: 
   return (
     <div ref={box} style={{ ...cell, flex: 1, flexDirection: direction }}>
       <div style={{ ...cell, flex: !second ? '1 1 0' : firstPixels === null ? `${share} 1 0` : `0 0 ${firstPixels}px` }}>
-        {first}
+        {size !== null && first}
       </div>
       {second && (
         <>
@@ -79,7 +80,7 @@ export default function SplitPair({ direction, share, onShare, first, second }: 
               background: dragging ? '#4a9eff' : '#222',
             }}
           />
-          <div style={{ ...cell, flex: firstPixels === null ? `${1 - share} 1 0` : '1 1 0' }}>{second}</div>
+          <div style={{ ...cell, flex: firstPixels === null ? `${1 - share} 1 0` : '1 1 0' }}>{size !== null && second}</div>
         </>
       )}
     </div>

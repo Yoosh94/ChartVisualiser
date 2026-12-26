@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sharesFor } from '../utils/chartSizes';
+import { db, dbSaveSetting } from '../db/database';
 import { useStore } from './useStore';
 import type { Candle } from '../types';
 
@@ -67,6 +68,62 @@ describe('chart sizes', () => {
 
     s.setSplitPanes(2);
     expect(shares()).toEqual({ columns: 0.6, rows: 0.5 });
+  });
+});
+
+describe('the layout after a reload', () => {
+  const s = () => useStore.getState();
+  /** A new page: the store as it starts, then what the app loads when it opens. */
+  const reload = async () => {
+    useStore.setState(initial, true);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/data/manifest.json') return new Response(JSON.stringify({ tickers: [] }));
+      throw new TypeError('no server in tests');
+    }));
+    await s().loadManifest();
+  };
+  beforeEach(async () => { await db.settings.clear(); });
+
+  it('has the same charts, stacked side, timeframes and sizes, with their history', async () => {
+    s().setSplitPanes(3);
+    s().setStackedSide('right');
+    s().setStackedSide('left');
+    s().setLeftTimeframe('1d');
+    s().setRightTimeframe('5m');
+    s().setStackedTimeframe('4h');
+    s().setChartShare('columns', 0.3);
+    s().setChartShare('rows', 0.7);
+    const left = s().splitView;
+
+    await reload();
+
+    expect(s().splitView).toEqual(left);
+    expect(s().splitView).toMatchObject({
+      enabled: true, panes: 3, stackedSide: 'left', leftTimeframe: '1d', rightTimeframe: '5m', stackedTimeframe: '4h',
+      sizes: { '3-left': { columns: 0.3, rows: 0.7 } },
+    });
+    expect(s().previousDayCount).toBe(120);   // the daily chart's default days
+  });
+
+  it('has one chart on its timeframe, and keeps the sizes of the several for later', async () => {
+    s().setSplitPanes(2);
+    s().setChartShare('columns', 0.6);
+    s().setSplitPanes(1);
+    s().setMainTimeframe('1h');
+
+    await reload();
+
+    expect(s()).toMatchObject({ mainTimeframe: '1h', previousDayCount: 30 });
+    expect(s().splitView).toMatchObject({ enabled: false, sizes: { '2': { columns: 0.6, rows: 0.5 } } });
+  });
+
+  it('is the default layout when the saved one is damaged', async () => {
+    await dbSaveSetting('chartLayout', { mainTimeframe: '1h', splitView: { enabled: true, panes: 7 } });
+
+    await reload();
+
+    expect(s().splitView).toEqual(initial.splitView);
+    expect(s()).toMatchObject({ mainTimeframe: '1m', previousDayCount: 2 });
   });
 });
 
