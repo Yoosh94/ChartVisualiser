@@ -1,5 +1,5 @@
 import * as LightweightCharts from 'lightweight-charts';
-import type { Time, SeriesMarker } from 'lightweight-charts';
+import type { Time } from 'lightweight-charts';
 import type { Candle, Trade, Timeframe } from '../types';
 import { aggregateCandles, candleSpan, TIMEFRAME_SECONDS } from './aggregation';
 import { chartAxis } from './chartAxis';
@@ -8,6 +8,8 @@ import { lowerBoundByTime } from './reveal';
 import { countEnded } from './replay';
 import { calculateEMA } from './tradeCalculations';
 import { priceFormatFor } from './pips';
+import { tradeFills } from './tradeMarkers';
+import { TradeDiamonds } from './tradeDiamonds';
 
 const HOUR = 3600;
 const DAY = 86400;
@@ -46,7 +48,7 @@ export interface ScreenshotOptions {
 
 /**
  * Render one off-screen chart of `allCandles` (raw UTC) aggregated to `timeframe`, windowed to
- * [from, to] (raw UTC seconds), with entry/exit markers + entry/SL/TP price lines, and return it as
+ * [from, to] (raw UTC seconds), with a diamond for each fill + entry/SL/TP price lines, and return it as
  * a PNG data URL. Returns null when there is not enough data in the window.
  */
 async function renderChart(
@@ -135,27 +137,10 @@ async function renderChart(
     line(trade.stopLoss, CHART_COLORS.sl, 'SL');
     line(trade.takeProfit, CHART_COLORS.tp, 'TP');
 
-    // Entry + exit markers, on the candle that holds each time (the library would otherwise move a
-    // time inside a candle on to the next one).
-    const markers: SeriesMarker<Time>[] = [{
-      time: shift(candleStart(trade.entryTime)),
-      position: trade.direction === 'long' ? 'belowBar' : 'aboveBar',
-      color: CHART_COLORS.entry,
-      shape: trade.direction === 'long' ? 'arrowUp' : 'arrowDown',
-      text: `Entry ${(trade.weightedEntryPrice ?? trade.entryPrice).toFixed(priceFormat.precision)}`,
-    }];
-    if (trade.exitTime != null) {
-      const win = (trade.pnl ?? 0) >= 0;
-      markers.push({
-        time: shift(candleStart(trade.exitTime)),
-        position: trade.direction === 'long' ? 'aboveBar' : 'belowBar',
-        color: win ? CHART_COLORS.up : CHART_COLORS.down,
-        shape: win ? 'arrowDown' : 'arrowUp',
-        text: `Exit ${(trade.exitPrice ?? 0).toFixed(priceFormat.precision)}`,
-      });
-    }
-    markers.sort((a, b) => (a.time as unknown as number) - (b.time as unknown as number));
-    LightweightCharts.createSeriesMarkers(series, markers);
+    // A diamond for each fill, on the candle that holds its time. The trade is closed: all of it has happened.
+    const diamonds = new TradeDiamonds();
+    series.attachPrimitive(diamonds);
+    diamonds.setFills(tradeFills([trade], Infinity, t => shift(candleStart(t)), priceFormat.precision));
 
     const raf2 = () => new Promise<void>(res => requestAnimationFrame(() => requestAnimationFrame(() => res())));
 

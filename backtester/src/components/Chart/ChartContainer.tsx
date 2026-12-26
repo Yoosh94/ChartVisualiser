@@ -14,7 +14,8 @@ import TradeHandles from './TradeHandles';
 import TradeLabels from './TradeLabels';
 import { openTrades } from '../../utils/openTrades';
 import { stopLevels } from '../../utils/tradeEntries';
-import { tradeMarkers } from '../../utils/tradeMarkers';
+import { tradeFills } from '../../utils/tradeMarkers';
+import { TradeDiamonds } from '../../utils/tradeDiamonds';
 import { useLevelDragging } from './levelDrag';
 import { levelsToShow, widenRange } from '../../utils/levelRange';
 import type { Candle, Timeframe, ChartBox, ChartLine, ChartRay, ChartFib } from '../../types';
@@ -581,6 +582,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const markersPluginRef = useRef<LightweightCharts.ISeriesMarkersPluginApi<Time> | null>(null);
+  const diamondsRef = useRef<TradeDiamonds | null>(null);
   const boxPrimitiveRef = useRef<BoxDrawingPrimitive | null>(null);
 
   // Price line refs – we keep handles so we can remove/recreate them.
@@ -861,11 +863,16 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     series.attachPrimitive(boxPrimitive);
     boxPrimitiveRef.current = boxPrimitive;
 
+    const diamonds = new TradeDiamonds();
+    series.attachPrimitive(diamonds);
+    diamondsRef.current = diamonds;
+
     chartRef.current = chart;
     seriesRef.current = series;
 
     return () => {
       markersPluginRef.current = null;
+      diamondsRef.current = null;
       priceLinesRef.current = [];
       boxPrimitiveRef.current = null;
       chartRef.current = null;
@@ -1457,7 +1464,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   }, [scaleLevels, levelDragging]);
 
   // --------------------------------------------------------------------------
-  // Markers: entries and exits on every chart, and the day separator on the primary one
+  // Diamonds for entries and exits on every chart, and the day separator on the primary one
   // --------------------------------------------------------------------------
   useEffect(() => {
     const series = seriesRef.current;
@@ -1486,10 +1493,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     }
 
     // Every trade of the backtest: longer charts still show the candles of earlier days.
-    markers.push(...tradeMarkers(trades, replayTime, toChart, priceFormat.precision, COLORS, allCandles[0]?.time ?? Infinity));
-
-    // Sort markers by time (required by lightweight-charts).
-    markers.sort((a, b) => (a.time as unknown as number) - (b.time as unknown as number));
+    diamondsRef.current?.setFills(tradeFills(trades, replayTime, toChart, priceFormat.precision));
 
     // Use the createSeriesMarkers plugin API (v5).
     if (markersPluginRef.current) {
@@ -1497,7 +1501,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     } else {
       markersPluginRef.current = LightweightCharts.createSeriesMarkers(series, markers);
     }
-  }, [trades, replayTime, allCandles, previousDaysCandles, visibleCandles, showTradeOverlay, axis, timeframe, dayStartHour, priceFormat.precision]);
+  }, [trades, replayTime, previousDaysCandles, visibleCandles, showTradeOverlay, axis, timeframe, dayStartHour, priceFormat.precision]);
 
   // --------------------------------------------------------------------------
   // EMA overlays
