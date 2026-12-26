@@ -6,9 +6,9 @@
 
 import type { Trade } from '../types';
 import { db, dbLoadSetting, dbSaveSetting } from '../db/database';
-import { backUpBeforeRemoval } from './backups';
+import { backUpBeforeRemoval, createRemoval } from './backups';
 import { loadBacktests } from './backtestStore';
-import { checkServer, useServerStatus } from './serverStatus';
+import { checkServer } from './serverStatus';
 import { newTradeUid, serverDeleteScreenshots, serverListTrades, serverTombstoneTrade, tradeStamp } from './tradeSync';
 
 const REMOVED_SETTING = 'looseTradesRemoved';
@@ -17,7 +17,9 @@ const AT_ONCE = 6;
 
 const isLoose = (trade: Trade) => !trade.backtestUid;
 
-async function remove(onStart: () => void): Promise<void> {
+/** Remove them, unless this browser has done so. Callers at the same time share one pass. */
+export const removeLooseTrades = createRemoval('removalError', async onStart => {
+  if (await dbLoadSetting<boolean>(REMOVED_SETTING)) return;
   // An older server has no backup route, and it does not know about backtests. The user is told already.
   if (await checkServer() !== 'ok') return;
   const [backtests, saved] = [await loadBacktests(), await serverListTrades()];
@@ -47,22 +49,4 @@ async function remove(onStart: () => void): Promise<void> {
     if (await db.trades.filter(isLoose).count() > 0) throw new Error('some were changed in another window meanwhile');
   }
   await dbSaveSetting(REMOVED_SETTING, true);
-}
-
-let removing: Promise<void> | null = null;
-
-/** Remove them, unless this browser has done so. Callers at the same time share one pass. */
-export function removeLooseTrades(): Promise<void> {
-  removing ??= (async () => {
-    if (await dbLoadSetting<boolean>(REMOVED_SETTING)) return;
-    let started = false;
-    try {
-      await remove(() => { started = true; });
-      useServerStatus.setState({ removalError: null });
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      useServerStatus.setState({ removalError: started ? `${why}. The backup holds all of them.` : `${why}. Nothing was deleted.` });
-    }
-  })().finally(() => { removing = null; });
-  return removing;
-}
+});

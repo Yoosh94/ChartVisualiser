@@ -1,4 +1,7 @@
-// Extra backups, made on the server before records are removed (POST /api/backups in server/index.mjs).
+// Extra backups, made on the server before records are removed (POST /api/backups in server/index.mjs),
+// and what every such removal has in common.
+
+import { useServerStatus } from './serverStatus';
 
 /**
  * Back up all of the server's saved data now, with this browser's own copies of what is to be removed, as
@@ -19,4 +22,28 @@ export async function backUpBeforeRemoval(reason: string, browserRecords: Record
     if (e instanceof RangeError) error = 'there is too much to back up at once';
   }
   throw new Error(`the backup failed (${error})`);
+}
+
+/**
+ * A removal that callers at the same time share, and that reports what went wrong in `errorField`.
+ * `remove` calls `onStart` once the backup is made, just before the first deletion.
+ */
+export function createRemoval(
+  errorField: 'removalError' | 'drawingRemovalError', remove: (onStart: () => void) => Promise<void>,
+): () => Promise<void> {
+  let removing: Promise<void> | null = null;
+  return () => {
+    removing ??= (async () => {
+      let started = false;
+      let error: string | null = null;
+      try {
+        await remove(() => { started = true; });
+      } catch (e) {
+        const why = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
+        error = started ? `${why}. The backup holds all of them.` : `${why}. Nothing was deleted.`;
+      }
+      useServerStatus.setState({ [errorField]: error });
+    })().finally(() => { removing = null; });
+    return removing;
+  };
 }

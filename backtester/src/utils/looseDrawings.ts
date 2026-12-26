@@ -1,0 +1,41 @@
+// Removes the drawings from before each backtest kept its own. They were saved per instrument, on the
+// server and in each browser, and nothing saves there any more, so whatever is found there goes.
+
+import { db } from '../db/database';
+import { backUpBeforeRemoval, createRemoval } from './backups';
+import { OLD_DRAWINGS, carryOverEmas } from './emaStore';
+import { checkServer } from './serverStatus';
+import { serverDelete, serverListByKey } from './serverStore';
+
+async function listOnServer(): Promise<Record<string, unknown>> {
+  const listed = await serverListByKey(OLD_DRAWINGS);
+  if (!listed) throw new Error('the saved drawings could not be loaded');
+  return listed;
+}
+
+/** Remove them from the server and this browser. Callers at the same time share one pass. */
+export const removeLooseDrawings = createRemoval('drawingRemovalError', async onStart => {
+  // An older server still saves drawings there. The user is told already.
+  if (await checkServer() !== 'ok') return;
+  await carryOverEmas();   // the same records hold the EMA settings
+  const [onServer, here] = [await listOnServer(), await db.drawings.toArray()];
+  if (Object.keys(onServer).length === 0 && here.length === 0) return;
+
+  await backUpBeforeRemoval('before-removing-loose-drawings', { [OLD_DRAWINGS]: Object.fromEntries(here.map(d => [d.symbol, d.data])) });
+  // Only what the backup holds. A tab still running the older app can be changing them.
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const changed = new Error('some were changed in another window meanwhile');
+  const left = await listOnServer();   // the other profile may have removed some
+  if (Object.entries(left).some(([symbol, drawings]) => !same(drawings, onServer[symbol]))) throw changed;
+  onStart();
+  for (const symbol of Object.keys(left)) {
+    if (!(await serverDelete(OLD_DRAWINGS, symbol))) throw new Error('the server stopped answering part way');
+  }
+  await db.transaction('rw', db.drawings, async () => {
+    for (const { symbol, data } of here) {
+      const now = await db.drawings.get(symbol);
+      if (now && same(now.data, data)) await db.drawings.delete(symbol);
+    }
+  });
+  if (await db.drawings.count() > 0) throw changed;
+});

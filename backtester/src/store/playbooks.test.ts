@@ -3,7 +3,7 @@ import { FakeServer } from '../test/fakeServer';
 import { db, dbSaveSetting } from '../db/database';
 import type { Trade } from '../types';
 import { legacyPlaybookUid, playbookNameOf, playbookOf } from '../utils/playbookStore';
-import { resetServerStore, retryUnsaved, serverSave } from '../utils/serverStore';
+import { resetServerStore, retryUnsaved } from '../utils/serverStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { useStore } from './useStore';
 
@@ -162,16 +162,4 @@ describe('upgrading a browser with duplicated data', () => {
       expect(store().playbooks).toMatchObject([{ uid, name: 'Sweep v2', description: 'mine', rules: 'wait' }]);
       expect(playbookOf({ playbookName: 'Sweep' }, store().playbooks)?.uid).toBe(uid);
     });
-
-  it('shows drawings that are not saved yet instead of the server\'s older ones', async () => {
-    const empty = { timeBase: 'utc', boxes: [], rays: [], fibs: [], emas: [] };
-    server.put('drawings/GOLD_DUKA', { ...empty, lines: [] });
-    const mine = { ...empty, lines: [{ id: 'mine' }] };
-    server.down = true;
-    await db.drawings.put({ symbol: 'GOLD_DUKA', data: mine as never });
-    await serverSave('drawings', 'GOLD_DUKA', mine);
-    server.down = false;
-    await store().loadDrawings('GOLD_DUKA');
-    expect(store().lines.map(l => l.id)).toEqual(['mine']);
-  });
 });

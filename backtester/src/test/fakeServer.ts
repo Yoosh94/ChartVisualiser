@@ -43,7 +43,7 @@ export class FakeServer {
     await this.delay?.(url, init);
     if (this.down) throw new TypeError('fetch failed');
     const reply = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => JSON.parse(JSON.stringify(body)) });
-    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 2 } : { ok: true, storeVersion: 3, backupError: null });
+    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 3 } : { ok: true, storeVersion: 4, backupError: null });
     if (url === '/api/backups') {
       if (this.outdated) return reply({}, 404);
       if (this.backupFails) return reply({ error: 'no space' }, 500);
@@ -54,14 +54,18 @@ export class FakeServer {
     if (opened) {
       const backtest = this.docs.get(`backtests/${decodeURIComponent(opened)}`);
       if (!backtest) return reply({}, 404);
-      return reply({ backtest, trades: this.all('trades').filter(t => t.backtestUid === backtest.uid && !t.deletedAt) });
+      return reply({ backtest, trades: this.all('trades').filter(t => t.backtestUid === backtest.uid && !t.deletedAt),
+        drawings: this.docs.get(`backtest-drawings/${backtest.uid}`) ?? null });
     }
-    const path = url.match(/^\/api\/store\/([^/]+)(?:\/([^/]+))?$/);
+    const path = url.match(/^\/api\/store\/([^/?]+)(?:\/([^/]+))?(\?by=key)?$/);
     if (!path) return reply({ error: 'not found' }, 404);
-    const [, collection, key] = path;
-    if (!key) return this.unreadable.has(collection) ? reply({}, 500) : reply(this.all(collection));
+    const [, collection, key, byKey] = path;
+    if (!key) {
+      if (this.unreadable.has(collection)) return reply({}, 500);
+      return reply(byKey ? Object.fromEntries([...this.docs].flatMap(([id, d]) => id.startsWith(`${collection}/`) ? [[id.slice(collection.length + 1), d]] : [])) : this.all(collection));
+    }
     const id = `${collection}/${decodeURIComponent(key)}`;
-    if (init?.method !== 'PUT' && init?.method !== 'DELETE') return reply(this.docs.get(id) ?? null);
+    if (init?.method !== 'PUT' && init?.method !== 'DELETE') return this.unreadable.has(collection) ? reply({}, 500) : reply(this.docs.get(id) ?? null);
     const doc = init.method === 'PUT' ? JSON.parse(String(init.body)) as Doc : null;
     const current = this.docs.get(id);
     if (collection === 'trades' && (current?.backtestUid || doc?.backtestUid)) return reply({ error: 'belongs to a backtest' }, 409);
@@ -69,7 +73,7 @@ export class FakeServer {
       this.docs.delete(id);
       return reply({ ok: true });
     }
-    if (collection === 'playbooks' || collection === 'backtests') {
+    if (['playbooks', 'backtests', 'backtest-drawings', 'emas'].includes(collection)) {
       const revision = Number(current?.revision ?? 0);
       const follows = current?.saveId !== undefined && ((doc.after ?? []) as unknown[]).includes(current.saveId);
       if (current && Number(doc.revision ?? 0) !== revision && !follows) return reply({ error: 'outdated', current }, 409);

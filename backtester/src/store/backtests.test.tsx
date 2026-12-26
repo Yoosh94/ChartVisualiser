@@ -7,6 +7,7 @@ import { FakeServer } from '../test/fakeServer';
 import type { Backtest, Candle, Trade } from '../types';
 import type { BacktestForm } from '../utils/backtestForm';
 import { resetBacktestStore } from '../utils/backtestStore';
+import { resetEmaStore } from '../utils/emaStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved, watchServer } from '../utils/serverStore';
 import { useStore } from './useStore';
@@ -46,6 +47,7 @@ async function reload() {
   await settle();
   resetServerStore();
   resetBacktestStore();
+  resetEmaStore();
   useStore.setState({
     ...initial, autoScreenshotOnClose: false,
     availableTickers: ['GOLD_DUKA', 'EURUSD_DUKA'].map(symbol => ({ symbol, name: symbol, years: [2024], dataPath: `/data/${symbol}` })),

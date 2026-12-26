@@ -16,6 +16,7 @@ import { chartAxis } from '../../utils/chartAxis';
 import { htfProgress, formatRemaining, formatCloseClock } from '../../utils/htfCountdown';
 import { measureMove, formatPips, formatPoints, formatSpan, priceFormatFor, type Measurement } from '../../utils/pips';
 import { calculateEMA } from '../../utils/tradeCalculations';
+import { reached } from '../../utils/drawings';
 import { barsForDays, completeFirstCandle, DEFAULT_CONTEXT_DAYS, lastTradingDays } from '../../utils/contextWindow';
 import { isNyseRegularHours, convertSpan, formatInZone } from '../../utils/timezone';
 import { dayStartHourFor } from '../../utils/tradingDay';
@@ -730,15 +731,17 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   );
 
   // Drawings are stored in UTC; everything on this chart works on its own time axis. Convert
-  // here, in both directions, so nothing below has to think about it.
+  // here, in both directions, so nothing below has to think about it. Those that replay has not
+  // reached are left out here too, so they are neither drawn nor there to be clicked.
+  const replayTime = useStore((s) => s.replayTime);
   const storedBoxes = useStore((s) => s.boxes);
-  const boxes = useMemo(() => storedBoxes.map((d) => convertSpan(d, axis.toAxis)), [storedBoxes, axis]);
+  const boxes = useMemo(() => reached(storedBoxes, replayTime).map((d) => convertSpan(d, axis.toAxis)), [storedBoxes, replayTime, axis]);
   const storedLines = useStore((s) => s.lines);
-  const lines = useMemo(() => storedLines.map((d) => convertSpan(d, axis.toAxis)), [storedLines, axis]);
+  const lines = useMemo(() => reached(storedLines, replayTime).map((d) => convertSpan(d, axis.toAxis)), [storedLines, replayTime, axis]);
   const storedRays = useStore((s) => s.rays);
-  const rays = useMemo(() => storedRays.map((d) => convertSpan(d, axis.toAxis)), [storedRays, axis]);
+  const rays = useMemo(() => reached(storedRays, replayTime).map((d) => convertSpan(d, axis.toAxis)), [storedRays, replayTime, axis]);
   const storedFibs = useStore((s) => s.fibs);
-  const fibs = useMemo(() => storedFibs.map((d) => convertSpan(d, axis.toAxis)), [storedFibs, axis]);
+  const fibs = useMemo(() => reached(storedFibs, replayTime).map((d) => convertSpan(d, axis.toAxis)), [storedFibs, replayTime, axis]);
   const storeAddBox = useStore((s) => s.addBox);
   const addBox = useCallback((d: ChartBox) => storeAddBox(convertSpan(d, axis.toUtc)), [storeAddBox, axis]);
   const storeUpdateBox = useStore((s) => s.updateBox);
@@ -822,7 +825,6 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
 
   // Looked up in every loaded candle, not just the ones shown: history can start partway through a
   // session, and its first candle here is then not the open.
-  const replayTime = useStore((s) => s.replayTime);
   const sessionSwitches = useStore((s) => s.sessionSwitches);
   const historyStart = (previousDaysCandles[0] ?? visibleCandles[0])?.time;
   const chartSessionMarks = useMemo<SessionMarkData[]>(() => {

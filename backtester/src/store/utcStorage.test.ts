@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
 import { makeBacktest } from '../test/backtests';
-import { db, dbLoadDrawings, dbSaveDrawings } from '../db/database';
+import { db } from '../db/database';
 import type { Candle, ChartBox } from '../types';
 import { convertSpan, formatInZone } from '../utils/timezone';
 
@@ -27,7 +27,7 @@ const initial = useStore.getState();
 beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('no server in tests')));
   useStore.setState({ ...initial, autoScreenshotOnClose: false, openBacktest: makeBacktest({ symbol: 'TEST' }) }, true);
-  await Promise.all([db.trades.clear(), db.drawings.clear(), db.settings.clear()]);
+  await Promise.all([db.trades.clear(), db.settings.clear()]);
   useStore.getState().loadData(candles, 'TEST');
 });
 
@@ -43,39 +43,8 @@ describe('drawings', () => {
     s.setDisplayTimezone('ET', 'America/New_York');
 
     expect(useStore.getState().boxes[0]).toMatchObject({ startTime: box().startTime, endTime: box().endTime });
-    await s.saveDrawings();
-    const saved = await dbLoadDrawings('TEST');
-    expect(saved).toMatchObject({ timeBase: 'utc', boxes: [{ startTime: box().startTime }] });
   });
 
-  it('converts a record saved in chart-timezone time once, and leaves it alone after that', async () => {
-    const jst = 9 * 3600;   // the default chart timezone when those records were saved
-    await dbSaveDrawings('TEST', {
-      boxes: [box({ startTime: box().startTime + jst, endTime: box().endTime + jst })], lines: [], rays: [], fibs: [], emas: [],
-    });
-
-    await useStore.getState().loadDrawings('TEST');
-    expect(useStore.getState().boxes[0].startTime).toBe(box().startTime);
-
-    await vi.waitFor(async () => expect((await dbLoadDrawings('TEST'))?.timeBase).toBe('utc'));
-    await useStore.getState().loadDrawings('TEST');
-    expect(useStore.getState().boxes[0].startTime).toBe(box().startTime);
-  });
-});
-
-describe('tags saved on a drawing', () => {
-  it('stay as they are when the app opens in another zone', async () => {
-    // 02:30 UTC is the morning in Tokyo and the afternoon in Sydney.
-    const startTime = Date.parse('2024-11-04T02:30:00Z') / 1000;
-    await dbSaveDrawings('TEST', {
-      timeBase: 'utc', boxes: [box({ startTime, endTime: startTime + 3600, zoneTags: ['am-session'] })], lines: [], rays: [], fibs: [], emas: [],
-    });
-
-    await useStore.getState().loadDrawings('TEST');
-
-    expect(useStore.getState().displayTimezoneZone).toBe('Australia/Sydney');
-    expect(useStore.getState().boxes[0].zoneTags).toEqual(['am-session']);
-  });
 });
 
 describe('the day shown', () => {

@@ -357,15 +357,12 @@ export interface EMAConfig {
   includeExtendedHours?: boolean;
 }
 
-/** All drawings for persistence */
-export interface ChartDrawings {
-  /** Start/end times are UTC seconds. Absent on older records, which held chart-timezone times. */
-  timeBase?: 'utc';
+/** Everything drawn in one backtest. Times are UTC seconds. */
+export interface BacktestDrawings {
   boxes: ChartBox[];
   lines: ChartLine[];
   rays: ChartRay[];
-  fibs?: ChartFib[];   // optional for backward-compat with pre-fib saved records
-  emas?: EMAConfig[];  // optional for backward-compat
+  fibs: ChartFib[];
 }
 
 /** Split view configuration */

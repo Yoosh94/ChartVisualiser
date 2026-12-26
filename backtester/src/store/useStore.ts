@@ -3,7 +3,7 @@ import type {
   Backtest, Candle, Trade, Playbook, TradeDirection,
   BacktestState, TradePlacement, PlaybookStats,
   TagCategory, TagDefinition, TagDefinitionType, TradeMetadata,
-  SplitViewConfig, ChartBox, ChartLine, ChartRay, ChartFib, ChartTool, ChartDrawings, Timeframe,
+  SplitViewConfig, ChartBox, ChartLine, ChartRay, ChartFib, ChartTool, BacktestDrawings, Timeframe,
   EMAConfig,
 } from '../types';
 import {
@@ -15,20 +15,18 @@ import {
   saveTagDefinition as dbSaveTagDefinition,
   deleteTagDefinition as dbDeleteTagDefinition,
   getOrSeedTagDefinitions,
-  dbSaveDrawings, dbLoadDrawings,
   dbSaveSetting, dbLoadSetting,
   saveTradeScreenshots, getTradeScreenshots, deleteTradeScreenshots,
   getAllTagDefinitions, getDeletedTagDefinitions, addDeletedTagDefinition, forgetDeletedTagDefinitions,
 } from '../db/database';
 import { serverLoadScreenshots } from '../utils/tradeSync';
 import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
-import { DEFAULT_TIMEZONE, isNyseRegularHours, convertSpan, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
+import { DEFAULT_TIMEZONE, isNyseRegularHours, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
 import { dayStartHourFor } from '../utils/tradingDay';
 import {
   calculateTakeProfit, closeTrade, calculatePlaybookStats,
   createPartialExit, createReentry,
   calculatePotentialMaxRR, detectZoneTags,
-  detectTimeBasedZoneTags, TIME_BASED_TAG_IDS,
 } from '../utils/tradeCalculations';
 import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../utils/dataLoader';
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
@@ -38,11 +36,13 @@ import { passMinutes } from '../utils/tradeStep';
 import { ALL_SESSIONS_ON, type SessionId, type SessionSwitches } from '../utils/sessions';
 import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
 import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
-import { hasUnsavedChange, serverLoad, serverSave } from '../utils/serverStore';
 import { DEFAULT_CONTEXT_DAYS, clampContextDays, mergeContextDays, splitViewTimeframes } from '../utils/contextWindow';
 import { captureTradeScreenshots as renderTradeScreenshots } from '../utils/tradeScreenshot';
 import { newTradeUid, serverSaveScreenshots } from '../utils/tradeSync';
-import { createBacktest, loadBacktests, openBacktest, saveBacktest } from '../utils/backtestStore';
+import { createBacktest, loadBacktests, openBacktest, saveBacktest, saveDrawings, type LoadedBacktest } from '../utils/backtestStore';
+import { NO_DRAWINGS, boxLabel, drawingsIn, newBox } from '../utils/drawings';
+import { loadEmas, saveEmas } from '../utils/emaStore';
+import { removeLooseDrawings } from '../utils/looseDrawings';
 import { formProblem, noPricesFrom, type BacktestForm } from '../utils/backtestForm';
 import { cacheBacktestTrades, refreshTradeCache } from '../utils/tradeCache';
 import { removeLooseTrades } from '../utils/looseTrades';
@@ -265,11 +265,12 @@ interface AppStore {
   setSkipInterval: (s: 'auto' | number) => void;
 
   // ---- Drawing Boxes ----
+  // Boxes, lines, rays and fibs are all those of the open backtest, the ones replay has not reached
+  // included. Whatever shows or uses them must pass them through `reached` (utils/drawings.ts).
   boxes: ChartBox[];
   addBox: (box: ChartBox) => void;
   updateBox: (id: string, updates: Partial<ChartBox>) => void;
   removeBox: (id: string) => void;
-  clearBoxes: () => void;
   drawingMode: boolean;
   setDrawingMode: (active: boolean) => void;
   drawingSettings: { fillColor: string; borderColor: string; opacity: number; syncAcrossCharts: boolean };
@@ -288,13 +289,13 @@ interface AppStore {
   addFib: (fib: ChartFib) => void;
   updateFib: (id: string, updates: Partial<ChartFib>) => void;
   removeFib: (id: string) => void;
+  /** Delete every drawing in the open backtest, also those replay has not reached. */
   clearAllDrawings: () => void;
   activeDrawingTool: ChartTool | null;
   setActiveDrawingTool: (tool: ChartTool | null) => void;
-  saveDrawings: () => Promise<void>;
-  loadDrawings: (symbol: string) => Promise<void>;
 
   // ---- EMAs ----
+  /** Those of the open backtest's instrument, shared by every backtest on it. */
   emas: EMAConfig[];
   addEMA: (period: number, color: string, lineWidth: number, includeExtendedHours?: boolean) => void;
   removeEMA: (id: string) => void;
@@ -380,14 +381,6 @@ function contextDaysNeeded(state: {
   return clampContextDays(days);
 }
 
-// Debounced mirror of drawings to the durable server store — batches rapid edits (e.g. dragging
-// a box fires many updates) into a single server write ~400ms after the last change.
-let drawingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
-function scheduleServerDrawingsSave(symbol: string, drawings: ChartDrawings) {
-  if (drawingsSaveTimer) clearTimeout(drawingsSaveTimer);
-  drawingsSaveTimer = setTimeout(() => { void serverSave('drawings', symbol, drawings); }, 400);
-}
-
 const initialPlacement: TradePlacement = {
   step: 'idle',
   direction: 'long',
@@ -469,9 +462,6 @@ export const useStore = create<AppStore>((set, get) => ({
       set({ allTradingDates: [] });
     }
     set({ isLoadingData: false });
-
-    // Load drawings for this symbol
-    get().loadDrawings(ticker.symbol);
   },
 
   ensureYearLoaded: async (year) => {
@@ -581,7 +571,7 @@ export const useStore = create<AppStore>((set, get) => ({
       };
       if (!(await createBacktest(created))) return 'The backtest was not created, because the server did not save it.';
       set({ backtests: [created, ...(get().backtests ?? [])] });
-      await showBacktest(get, set, created, []);
+      await showBacktest(get, set, { backtest: created, trades: [], drawings: NO_DRAWINGS });
       return null;
     });
   },
@@ -589,8 +579,8 @@ export const useStore = create<AppStore>((set, get) => ({
   openSavedBacktest: async (uid) => {
     if (get().openBacktest) get().stopBacktest();
     return tryToOpen(async () => {
-      const { backtest, trades } = await openBacktest(uid);
-      await showBacktest(get, set, backtest, await cacheBacktestTrades(uid, trades));
+      const saved = await openBacktest(uid);
+      await showBacktest(get, set, { ...saved, trades: await cacheBacktestTrades(uid, saved.trades) });
       return null;
     });
   },
@@ -603,6 +593,8 @@ export const useStore = create<AppStore>((set, get) => ({
       backtests: open && backtests ? backtests.map(b => b.uid === open.uid ? { ...open, replayTime } : b) : backtests,
       trades: [],
       currentDayTrades: [],
+      ...NO_DRAWINGS,
+      emas: [],
       backtest: { ...initialBacktest, availableDates: get().backtest.availableDates },
       dayCandles: [],
       visibleCandles: [],
@@ -1126,6 +1118,7 @@ export const useStore = create<AppStore>((set, get) => ({
 
   syncFromServer: async () => {
     await Promise.all([get().syncPlaybooksFromServer(), get().loadBacktests()]).catch(() => {});
+    await removeLooseDrawings();
     return get().syncTradesFromServer();
   },
 
@@ -1369,40 +1362,14 @@ export const useStore = create<AppStore>((set, get) => ({
   drawingSettings: { fillColor: '#4a9eff', borderColor: '#4a9eff', opacity: 0.15, syncAcrossCharts: true },
 
   addBox: (box) => {
-    // Start with manually selected zone tags
-    const manualTags = box.zoneTags?.length ? box.zoneTags : [...get().activeZoneTags];
-
-    // Auto-detect time-based (session + AM/PM) tags from the start edge.
-    const timeTags = detectTimeBasedZoneTags(Math.min(box.startTime, box.endTime), get().displayTimezoneZone);
-
-    // Keep ALL tags (manual + session) for filtering, but build the label from NON-session tags
-    // only — the session/AM-PM tags stay off the box so it isn't auto-labelled.
-    const allTags = [...new Set([...manualTags, ...timeTags])];
-    const tagDefs = get().tagDefinitions;
-    const labelTagNames = allTags
-      .filter(id => !TIME_BASED_TAG_IDS.includes(id))
-      .map(id => tagDefs.find(d => d.id === id)?.name || id);
-    const label = box.label || (labelTagNames.length > 0 ? labelTagNames.join(', ') : undefined);
-
-    const enrichedBox = { ...box, zoneTags: allTags, label };
-    set({ boxes: [...get().boxes, enrichedBox] });
-    get().saveDrawings();
+    const { boxes, activeZoneTags, tagDefinitions, displayTimezoneZone } = get();
+    changeDrawings(get, set, { boxes: [...boxes, newBox(box, activeZoneTags, tagDefinitions, displayTimezoneZone)] });
   },
   updateBox: (id, updates) => {
-    // Auto-update label when zone tags change — from non-session tags only (session/AM-PM tags
-    // are kept for filtering but never printed on the box).
-    if (updates.zoneTags) {
-      const tagDefs = get().tagDefinitions;
-      const labelTagNames = updates.zoneTags
-        .filter(tid => !TIME_BASED_TAG_IDS.includes(tid))
-        .map(tid => tagDefs.find(d => d.id === tid)?.name || tid);
-      updates.label = labelTagNames.length > 0 ? labelTagNames.join(', ') : undefined;
-    }
-    set({ boxes: get().boxes.map(b => b.id === id ? { ...b, ...updates } : b) });
-    get().saveDrawings();
+    const label = updates.zoneTags && { label: boxLabel(updates.zoneTags, get().tagDefinitions) };
+    changeDrawings(get, set, { boxes: withUpdate(get().boxes, id, { ...updates, ...label }) });
   },
-  removeBox: (id) => { set({ boxes: get().boxes.filter(b => b.id !== id) }); get().saveDrawings(); },
-  clearBoxes: () => set({ boxes: [] }),
+  removeBox: (id) => changeDrawings(get, set, { boxes: without(get().boxes, id) }),
   setDrawingMode: (active) => set({ drawingMode: active }),
   setDrawingSettings: (settings) => set({
     drawingSettings: { ...get().drawingSettings, ...settings },
@@ -1411,33 +1378,25 @@ export const useStore = create<AppStore>((set, get) => ({
   // ---- Drawing Lines & Rays ----
   lines: [],
   rays: [],
-  addLine: (line) => { set({ lines: [...get().lines, line] }); get().saveDrawings(); },
-  updateLine: (id, updates) => { set({ lines: get().lines.map(l => l.id === id ? { ...l, ...updates } : l) }); get().saveDrawings(); },
-  removeLine: (id) => { set({ lines: get().lines.filter(l => l.id !== id) }); get().saveDrawings(); },
-  addRay: (ray) => { set({ rays: [...get().rays, ray] }); get().saveDrawings(); },
-  updateRay: (id, updates) => { set({ rays: get().rays.map(r => r.id === id ? { ...r, ...updates } : r) }); get().saveDrawings(); },
-  removeRay: (id) => { set({ rays: get().rays.filter(r => r.id !== id) }); get().saveDrawings(); },
+  addLine: (line) => changeDrawings(get, set, { lines: [...get().lines, line] }),
+  updateLine: (id, updates) => changeDrawings(get, set, { lines: withUpdate(get().lines, id, updates) }),
+  removeLine: (id) => changeDrawings(get, set, { lines: without(get().lines, id) }),
+  addRay: (ray) => changeDrawings(get, set, { rays: [...get().rays, ray] }),
+  updateRay: (id, updates) => changeDrawings(get, set, { rays: withUpdate(get().rays, id, updates) }),
+  removeRay: (id) => changeDrawings(get, set, { rays: without(get().rays, id) }),
   fibs: [],
-  addFib: (fib) => { set({ fibs: [...get().fibs, fib] }); get().saveDrawings(); },
-  updateFib: (id, updates) => { set({ fibs: get().fibs.map(f => f.id === id ? { ...f, ...updates } : f) }); get().saveDrawings(); },
-  removeFib: (id) => { set({ fibs: get().fibs.filter(f => f.id !== id) }); get().saveDrawings(); },
-  clearAllDrawings: () => { set({ boxes: [], lines: [], rays: [], fibs: [], emas: [] }); get().saveDrawings(); },
+  addFib: (fib) => changeDrawings(get, set, { fibs: [...get().fibs, fib] }),
+  updateFib: (id, updates) => changeDrawings(get, set, { fibs: withUpdate(get().fibs, id, updates) }),
+  removeFib: (id) => changeDrawings(get, set, { fibs: without(get().fibs, id) }),
+  clearAllDrawings: () => changeDrawings(get, set, NO_DRAWINGS),
 
   emas: [],
   addEMA: (period, color, lineWidth, includeExtendedHours = true) => {
     const id = `ema-${period}-${Date.now()}`;
-    const ema: EMAConfig = { id, period, color, lineWidth, visible: true, includeExtendedHours };
-    set({ emas: [...get().emas, ema] });
-    get().saveDrawings();
+    changeEmas(get, set, [...get().emas, { id, period, color, lineWidth, visible: true, includeExtendedHours }]);
   },
-  removeEMA: (id) => {
-    set({ emas: get().emas.filter(e => e.id !== id) });
-    get().saveDrawings();
-  },
-  updateEMA: (id, updates) => {
-    set({ emas: get().emas.map(e => e.id === id ? { ...e, ...updates } : e) });
-    get().saveDrawings();
-  },
+  removeEMA: (id) => changeEmas(get, set, without(get().emas, id)),
+  updateEMA: (id, updates) => changeEmas(get, set, withUpdate(get().emas, id, updates)),
 
   activeDrawingTool: null,
   setActiveDrawingTool: (tool) => {
@@ -1445,64 +1404,6 @@ export const useStore = create<AppStore>((set, get) => ({
       activeDrawingTool: tool,
       drawingMode: tool !== null,
     });
-  },
-
-  saveDrawings: async () => {
-    const { symbol, boxes, lines, rays, fibs, emas } = get();
-    if (!symbol) return;
-    const drawings: ChartDrawings = { timeBase: 'utc', boxes, lines, rays, fibs, emas };
-    await dbSaveDrawings(symbol, drawings);           // local cache (works offline)
-    scheduleServerDrawingsSave(symbol, drawings);     // durable server store (debounced)
-  },
-
-  loadDrawings: async (symbol) => {
-    // Server is the source of truth; fall back to the local IndexedDB cache if it's unreachable, or if
-    // the server does not have the latest change yet.
-    const server = hasUnsavedChange('drawings', symbol) ? null : await serverLoad<ChartDrawings>('drawings', symbol);
-    const drawings = server ?? await dbLoadDrawings(symbol);
-    if (drawings) {
-      // Migrate boxes: re-detect session/AM-PM tags correctly (old ones were tz-shifted) and
-      // rebuild the label from NON-session tags only, so drawings aren't auto-labelled with a
-      // session. Box labels are always auto-generated, so this is safe. Manual tags preserved.
-      // Records from before drawings were stored in UTC hold chart-timezone times; convert them once.
-      const legacy = drawings.timeBase !== 'utc';
-      // Their zone was not saved with them, so use the one chosen in this browser, or the old default.
-      const legacyZone = legacy
-        ? (await dbLoadSetting<{ ianaZone?: string }>('displayTimezone'))?.ianaZone ?? 'Asia/Tokyo'
-        : null;
-      const toUtc = <T extends { startTime: number; endTime: number }>(items: T[] = []) =>
-        legacyZone ? items.map(i => convertSpan(i, t => fromZoneTime(t, legacyZone))) : items;
-      const tagDefs = get().tagDefinitions;
-      // Only resave if migration actually changes something. This used to run unconditionally,
-      // which meant EVERY load (including the one every ticker switch triggers via selectTicker)
-      // scheduled a write through the same debounced save used by manual edits — a load that
-      // resolves slowly enough could schedule its (stale) resave AFTER a delete made moments
-      // later, silently resurrecting the deleted drawing. Once a box is migrated it's a no-op
-      // on every subsequent load, so this closes that race down to (at most) the one real pass.
-      const count = [drawings.boxes, drawings.lines, drawings.rays, drawings.fibs].reduce((n, a) => n + (a?.length ?? 0), 0);
-      let changed = legacy && count > 0;
-      const boxes = toUtc(drawings.boxes).map(b => {
-        if (!legacy) return b;   // saved tags stay as they are, whichever zone is on screen now
-        const manual = (b.zoneTags || []).filter(id => !TIME_BASED_TAG_IDS.includes(id));
-        const timeTags = detectTimeBasedZoneTags(Math.min(b.startTime, b.endTime), get().displayTimezoneZone);
-        const zoneTags = [...new Set([...manual, ...timeTags])];
-        const labelNames = manual.map(id => tagDefs.find(d => d.id === id)?.name || id);
-        const label = labelNames.length > 0 ? labelNames.join(', ') : undefined;
-        const prevTags = b.zoneTags || [];
-        const sameTags = zoneTags.length === prevTags.length && zoneTags.every(t => prevTags.includes(t));
-        if (!sameTags || label !== b.label) changed = true;
-        return { ...b, zoneTags, label };
-      });
-      const migrated: ChartDrawings = { timeBase: 'utc', boxes, lines: toUtc(drawings.lines), rays: toUtc(drawings.rays), fibs: toUtc(drawings.fibs), emas: drawings.emas || [] };
-      set({
-        boxes: migrated.boxes, lines: migrated.lines, rays: migrated.rays,
-        fibs: migrated.fibs, emas: migrated.emas,
-      });
-      if (changed) {
-        dbSaveDrawings(symbol, migrated);              // refresh local cache with cleaned data
-        scheduleServerDrawingsSave(symbol, migrated);  // mirror cleaned data to the server
-      }
-    }
   },
 
   // ---- Timezone ----
@@ -1612,6 +1513,27 @@ function saveOpenBacktest(get: Get, ...trades: Trade[]): void {
   if (open) void saveBacktest(open.uid, { replayTime, trades });
 }
 
+/** Change the open backtest's drawings and save them at once, so that they are on their way to the server
+ *  under this backtest before the user can switch to another or close the page. */
+function changeDrawings(get: Get, set: Set, change: Partial<BacktestDrawings>): void {
+  const open = get().openBacktest;
+  if (!open) return;   // a drawing must belong to one
+  set(change);
+  void saveDrawings(open.uid, drawingsIn(get()));
+}
+
+/** The same for the EMAs of its instrument. */
+function changeEmas(get: Get, set: Set, emas: EMAConfig[]): void {
+  const open = get().openBacktest;
+  if (!open) return;
+  set({ emas });
+  saveEmas(open.symbol, emas);
+}
+
+const without = <T extends { id: string }>(items: T[], id: string) => items.filter(item => item.id !== id);
+const withUpdate = <T extends { id: string }>(items: T[], id: string, updates: Partial<T>) =>
+  items.map(item => item.id === id ? { ...item, ...updates } : item);
+
 /** The trade lists with a changed trade in place of its older version. */
 function withTrade(state: AppStore, trade: Trade): Pick<AppStore, 'trades' | 'currentDayTrades'> {
   const swap = (t: Trade) => t.id === trade.id ? trade : t;
@@ -1649,8 +1571,9 @@ async function findFirstDay(get: Get, symbol: string, start: number): Promise<nu
   return null;
 }
 
-/** Show a backtest at its replay time, with its trades. */
-async function showBacktest(get: Get, set: Set, backtest: Backtest, trades: Trade[]): Promise<void> {
+/** Show a backtest at its replay time, with its trades and drawings, and its instrument's EMAs. */
+async function showBacktest(get: Get, set: Set, { backtest, trades, drawings }: LoadedBacktest): Promise<void> {
+  const emas = await loadEmas(backtest.symbol);
   await loadInstrument(get, backtest.symbol, utcYear(backtest.replayTime));
   await loadDay(get, zoneDateOf(backtest.replayTime, get().displayTimezoneZone));
   const view = viewAt(get(), backtest.replayTime);
@@ -1659,6 +1582,8 @@ async function showBacktest(get: Get, set: Set, backtest: Backtest, trades: Trad
     ...view,
     openBacktest: backtest,
     trades,
+    ...drawings,
+    emas,
     activeTrade: trades.find(t => t.status === 'active' || t.status === 'pending') ?? null,
     placement: { ...initialPlacement },
     replayNotice: null,

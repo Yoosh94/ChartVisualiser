@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
 import { dbLoadSetting, dbSaveSetting } from '../db/database';
+import { makeBacktest } from '../test/backtests';
 import type { ChartBox } from '../types';
 
 const initial = useStore.getState();
@@ -8,7 +9,7 @@ const s = () => useStore.getState();
 
 beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('no server in tests')));
-  useStore.setState({ ...initial, symbol: 'GOLD_DUKA', displayTimezoneName: 'GMT', displayTimezoneZone: 'Europe/London' }, true);
+  useStore.setState({ ...initial, symbol: 'GOLD_DUKA', openBacktest: makeBacktest(), displayTimezoneName: 'GMT', displayTimezoneZone: 'Europe/London' }, true);
   await dbSaveSetting('sessionSwitches', null);
 });
 afterEach(() => { vi.unstubAllGlobals(); });

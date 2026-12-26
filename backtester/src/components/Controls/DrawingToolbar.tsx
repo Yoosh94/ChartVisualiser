@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useStore } from '../../store/useStore';
-import type { Timeframe, ChartTool } from '../../types';
+import type { BacktestDrawings, Timeframe, ChartTool } from '../../types';
 import { TIMEFRAMES } from '../../utils/aggregation';
+import { clearAllQuestion, countDrawings, reached } from '../../utils/drawings';
 import { formatInZone } from '../../utils/timezone';
 import { SESSIONS } from '../../utils/sessions';
 import { RETIRED_TAG_IDS } from '../../utils/tradeCalculations';
@@ -144,10 +145,14 @@ function DrawingToolbar() {
   const setActiveDrawingTool = useStore((s) => s.setActiveDrawingTool);
   const drawingSettings = useStore((s) => s.drawingSettings);
   const setDrawingSettings = useStore((s) => s.setDrawingSettings);
-  const boxes = useStore((s) => s.boxes);
-  const lines = useStore((s) => s.lines);
-  const rays = useStore((s) => s.rays);
-  const fibs = useStore((s) => s.fibs);
+  const replayTime = useStore((s) => s.replayTime);
+  const allDrawings: BacktestDrawings = {
+    boxes: useStore((s) => s.boxes), lines: useStore((s) => s.lines), rays: useStore((s) => s.rays), fibs: useStore((s) => s.fibs),
+  };
+  const boxes = reached(allDrawings.boxes, replayTime);
+  const lines = reached(allDrawings.lines, replayTime);
+  const rays = reached(allDrawings.rays, replayTime);
+  const fibs = reached(allDrawings.fibs, replayTime);
   const clearAllDrawings = useStore((s) => s.clearAllDrawings);
   const zoneTags = useStore((s) => s.zoneTags);
   const offeredZoneTags = zoneTags.filter((t) => !RETIRED_TAG_IDS.includes(t.id));
@@ -186,7 +191,10 @@ function DrawingToolbar() {
 
   const { fillColor, borderColor, opacity, syncAcrossCharts } = drawingSettings;
 
-  const totalDrawings = boxes.length + lines.length + rays.length + fibs.length;
+  // Clear All also deletes the drawings that are hidden, so it counts them and stays available for them.
+  const drawingCount = countDrawings(allDrawings, replayTime);
+  const hasDrawings = drawingCount.all > 0;
+  const askToClearAll = () => { if (window.confirm(clearAllQuestion(drawingCount))) clearAllDrawings(); };
 
   const handleToolClick = (tool: ChartTool) => {
     // Clicking the active tool deselects it (turns off drawing mode)
@@ -487,14 +495,14 @@ function DrawingToolbar() {
 
       {/* ---- Clear All ---- */}
       <button
-        onClick={clearAllDrawings}
-        disabled={totalDrawings === 0}
+        onClick={askToClearAll}
+        disabled={!hasDrawings}
         style={{
           ...smallBtn,
-          color: totalDrawings > 0 ? colors.red : colors.muted,
-          borderColor: totalDrawings > 0 ? colors.red : colors.border,
-          cursor: totalDrawings > 0 ? 'pointer' : 'not-allowed',
-          opacity: totalDrawings > 0 ? 1 : 0.5,
+          color: hasDrawings ? colors.red : colors.muted,
+          borderColor: hasDrawings ? colors.red : colors.border,
+          cursor: hasDrawings ? 'pointer' : 'not-allowed',
+          opacity: hasDrawings ? 1 : 0.5,
         }}
       >
         Clear All
@@ -773,7 +781,7 @@ function DrawingToolbar() {
       )}
 
       {/* ===== Drawings Manager Panel ===== */}
-      {showBoxManager && totalDrawings > 0 && (() => {
+      {showBoxManager && hasDrawings && (() => {
         const fmtTime = (t: number) => formatInZone(t, displayTimezoneZone, true);
         const delBtn = { ...smallBtn, padding: '1px 6px', fontSize: 11, background: 'transparent',
           border: `1px solid ${colors.red}`, color: colors.red, cursor: 'pointer' } as const;
@@ -797,9 +805,9 @@ function DrawingToolbar() {
           boxShadow: '0 4px 20px rgba(0,0,0,0.6)',
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <span style={{ fontSize: 11, fontWeight: 600, color: colors.text }}>Drawings ({totalDrawings})</span>
+            <span style={{ fontSize: 11, fontWeight: 600, color: colors.text }}>Drawings ({drawingCount.all - drawingCount.hidden})</span>
             <button
-              onClick={() => { if (window.confirm('Delete ALL drawings (boxes, lines, rays, fibs)?')) clearAllDrawings(); }}
+              onClick={askToClearAll}
               style={{ ...smallBtn, padding: '1px 6px', fontSize: 9, background: colors.red, color: '#fff', borderColor: colors.red }}
             >
               Clear all

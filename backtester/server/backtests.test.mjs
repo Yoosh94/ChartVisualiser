@@ -40,6 +40,17 @@ it('saves the replay time and the trades together, and gives them back together'
   expect(await server.load('none')).toBeNull();
 });
 
+it('gives back the drawings of that backtest only, and none when it never had any', async () => {
+  const server = start();
+  await save(server, undefined, 60);
+  expect((await server.load('b1')).drawings).toBeNull();
+  await fs.mkdir(path.join(root, 'backtest-drawings'));
+  await fs.writeFile(fileOf('backtest-drawings', 'b2'), '{"lines":[]}');
+  expect((await server.load('b1')).drawings).toBeNull();
+  await fs.writeFile(fileOf('backtest-drawings', 'b1'), '{"lines":[{"id":"l"}],"revision":3}');
+  expect((await server.load('b1')).drawings).toEqual({ lines: [{ id: 'l' }], revision: 3 });
+});
+
 it('refuses the replay time and the trades of a save from an older copy', async () => {
   const server = start();
   await save(server, undefined, 60, [trade('t1')]);

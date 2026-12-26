@@ -148,7 +148,7 @@ Shortcuts are disabled when typing in input fields.
 
 ## Data Storage
 
-Playbooks and backtests are stored by the local server only, in `server/data/`. Trades, tags and drawings are stored there too, with a copy in the browser's **IndexedDB**. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
+Playbooks, backtests, their drawings, and each instrument's EMAs are stored by the local server only, in `server/data/`. Trades and tags are stored there too, with a copy in the browser's **IndexedDB**. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
 
 To clear the browser's copy, open the browser console (F12) and run:
 

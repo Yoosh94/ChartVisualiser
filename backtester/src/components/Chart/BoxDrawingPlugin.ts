@@ -154,6 +154,24 @@ export function markToPixel(chart: IChartApi, candles: CandleTime[], time: numbe
   return x + chart.timeScale().options().barSpacing * (beforeGap && along === 1 ? 0.5 : along);
 }
 
+/**
+ * The left and right edge of a box, or null when it is not on this chart. Its right edge stops at the last
+ * candle, as it is a zone still forming. While that leaves it without any width, it gets that of one
+ * candle, because replay has reached it.
+ */
+export function boxToPixels(chart: IChartApi, candles: CandleTime[], start: number, end: number, candleSeconds: number): [number, number] | null {
+  // A box that starts before the first candle would be clamped to the chart's edge and smear across the
+  // whole view. This happens when the candle list is briefly out of sync with the series.
+  if (candles.length === 0 || start < candles[0].time) return null;
+  const last = candles[candles.length - 1].time;
+  const x1 = start < last ? timeToPixel(chart, candles, start) : markToPixel(chart, candles, start, candleSeconds);
+  const x2 = timeToPixel(chart, candles, end);
+  if (x1 == null || x2 == null) return null;
+  if (end > last) return [x1, Math.max(x2, x1 + Math.max(1, chart.timeScale().options().barSpacing))];
+  // Without any width it is too small to see at this zoom, so no sliver is drawn.
+  return Math.abs(x2 - x1) < 1 ? null : [x1, x2];
+}
+
 // ---------------------------------------------------------------------------
 // Helper: apply line dash style
 // ---------------------------------------------------------------------------
@@ -238,30 +256,14 @@ class DrawingsPaneRenderer implements IPrimitivePaneRenderer {
 
       // ---- Boxes ----
       for (const box of this._source.boxes) {
-        const x1Raw = timeToPixel(chart, candles, box.startTime);
-        const x2Raw = timeToPixel(chart, candles, box.endTime);
+        const edges = boxToPixels(chart, candles, box.startTime, box.endTime, this._source.candleSeconds);
         const y1 = series.priceToCoordinate(box.startPrice);
         const y2 = series.priceToCoordinate(box.endPrice);
 
-        if (x1Raw == null || x2Raw == null || y1 == null || y2 == null) continue;
+        if (edges == null || y1 == null || y2 == null) continue;
 
-        // A FILLED box whose START lies outside the current candle range would clamp its left edge
-        // to the chart edge and smear across the whole view — this happens when the primitive's
-        // candle list is briefly out of sync with the series (split-view / context growth). Skip it
-        // rather than bleed. NB: only the START is gated — an END past the last candle is fine, it's
-        // a zone still forming (correctly clamped to the reveal edge).
-        if (candles.length > 0) {
-          const first = candles[0].time;
-          const last = candles[candles.length - 1].time;
-          if (box.startTime < first || box.startTime > last) continue;
-        }
-
-        // A filled box whose start & end collapse to (nearly) the same x is off-screen /
-        // clamped. Skip it so no degenerate sliver is drawn.
-        if (Math.abs(x2Raw - x1Raw) < 1) continue;
-
-        const x1 = Math.round(x1Raw * hr);
-        const x2 = Math.round(x2Raw * hr);
+        const x1 = Math.round(edges[0] * hr);
+        const x2 = Math.round(edges[1] * hr);
         const yTop = Math.round(Math.min(y1, y2) * vr);
         const yBottom = Math.round(Math.max(y1, y2) * vr);
 

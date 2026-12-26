@@ -1,10 +1,14 @@
-// Backtests. Their only saved copy is on the server.
+// Backtests and their drawings. Their only saved copy is on the server.
 //
 // Each save sends the replay time and the trades that changed with it as one document, in
 // `tradeChanges`, and the server keeps or refuses the whole of it (server/backtests.mjs). So the two can
 // never come from different minutes. A trade in a backtest is only ever saved this way.
+//
+// Its drawings are one document of their own, under the same uid. So replay in one window and drawing in
+// another do not get in each other's way, and a save is refused only if the drawings themselves changed.
 
-import type { Backtest, Trade } from '../types';
+import type { Backtest, BacktestDrawings, Trade } from '../types';
+import { drawingsIn } from './drawings';
 import { checkServer } from './serverStatus';
 import {
   hasUnsavedChange, revisionOf, serverList, serverPutVersionedOnce, serverSaveVersioned, setRevision, wasRefused, whenSaved,
@@ -12,6 +16,7 @@ import {
 import { tradeFromJson } from './tradeSync';
 
 const BACKTESTS = 'backtests';
+const DRAWINGS = 'backtest-drawings';
 
 /** A backtest as the server stores it. */
 type SavedBacktest = Backtest & { revision?: number; saveId?: string; tradeChanges?: Trade[] };
@@ -44,8 +49,10 @@ export async function loadBacktests(): Promise<Backtest[] | null> {
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
-/** A backtest and its trades as of its last save. Throws when the server has not got it to give. */
-export async function readBacktest(uid: string): Promise<{ backtest: Backtest; trades: Trade[]; revision: number }> {
+export interface LoadedBacktest { backtest: Backtest; trades: Trade[]; drawings: BacktestDrawings }
+
+/** A backtest, its trades and its drawings as last saved. Throws when the server has not got it to give. */
+export async function readBacktest(uid: string): Promise<LoadedBacktest & { revision: number; drawingsRevision: number }> {
   let resp: Response;
   try {
     resp = await fetch(`/api/backtests/${encodeURIComponent(uid)}`);
@@ -55,22 +62,27 @@ export async function readBacktest(uid: string): Promise<{ backtest: Backtest; t
   }
   if (resp.status === 404) throw new Error('This backtest is no longer on the server.');
   if (!resp.ok) throw new Error('The server could not read this backtest.');
-  const { backtest, trades } = (await resp.json()) as { backtest: SavedBacktest; trades: Trade[] };
-  return { backtest: fromServer(backtest), trades: trades.map(tradeFromJson), revision: backtest.revision ?? 0 };
+  const { backtest, trades, drawings } = (await resp.json()) as
+    { backtest: SavedBacktest; trades: Trade[]; drawings: (BacktestDrawings & { revision?: number }) | null };
+  return {
+    backtest: fromServer(backtest), trades: trades.map(tradeFromJson), drawings: drawingsIn(drawings),
+    revision: backtest.revision ?? 0, drawingsRevision: drawings?.revision ?? 0,
+  };
 }
 
 /** Load a backtest to work on. Later saves are based on this copy. Throws when it cannot be opened. */
-export async function openBacktest(uid: string): Promise<{ backtest: Backtest; trades: Trade[] }> {
+export async function openBacktest(uid: string): Promise<LoadedBacktest> {
   if (await checkServer() === 'outdated') throw new Error('The server is an older version than the app.');
-  if (!(await whenSaved(BACKTESTS, uid))) {
-    throw new Error(wasRefused(BACKTESTS, uid)
+  if (!(await whenBacktestSaved(uid))) {
+    throw new Error(wasRefused(BACKTESTS, uid) || wasRefused(DRAWINGS, uid)
       ? 'This backtest was changed in another window. Reload the page to get the latest version.'
       : 'Your last changes to this backtest are not saved yet.');
   }
-  const { backtest, trades, revision } = await readBacktest(uid);
+  const { backtest, trades, drawings, revision, drawingsRevision } = await readBacktest(uid);
   setRevision(BACKTESTS, uid, revision);
+  setRevision(DRAWINGS, uid, drawingsRevision);
   latest.set(uid, backtest);
-  return { backtest, trades };
+  return { backtest, trades, drawings };
 }
 
 /** Save a new backtest with its trades. False when the server did not take it. */
@@ -100,9 +112,16 @@ export async function saveBacktest(uid: string, changes: { replayTime?: number; 
   return saved;
 }
 
-/** Wait for a backtest's changes to be saved. False when they are not. */
-export function whenBacktestSaved(uid: string): Promise<boolean> {
-  return whenSaved(BACKTESTS, uid);
+/** Save all drawings of a backtest that this page opened or created, the hidden ones too. Resolves like
+ *  saveBacktest. */
+export function saveDrawings(uid: string, drawings: BacktestDrawings): Promise<boolean> {
+  return serverSaveVersioned(DRAWINGS, uid, drawings);
+}
+
+/** Wait for a backtest's changes, its drawings included, to be saved. False when they are not. */
+export async function whenBacktestSaved(uid: string): Promise<boolean> {
+  const saved = await Promise.all([whenSaved(BACKTESTS, uid), whenSaved(DRAWINGS, uid)]);
+  return !saved.includes(false);
 }
 
 /** The backtests with changes this page has not saved. */

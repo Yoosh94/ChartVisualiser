@@ -20,20 +20,21 @@ const box: CSSProperties = {
 
 /** Says what is wrong with saving, for as long as it is wrong. */
 export default function ServerNotice() {
-  const { connection, backupError, unsaved, refused, removalError } = useServerStatus();
+  const { connection, backupError, unsaved, refused, removalError, drawingRemovalError } = useServerStatus();
   const lines: string[] = [];
   if (connection === 'down') lines.push('The server is not running. Start the app with "npm start".');
   if (connection === 'outdated') {
-    lines.push('The server is an older version than the app, so nothing in a backtest or playbook can be saved. Stop it and run "npm start".');
+    lines.push('The server is an older version than the app, so no backtest, drawing, EMA or playbook can be saved. Stop it and run "npm start".');
   }
   if (unsaved > 0) {
     lines.push(`${unsaved === 1 ? '1 change is' : `${unsaved} changes are`} not saved. Still trying; keep this page open.`);
   }
   if (refused > 0) {
-    lines.push('This backtest or playbook was changed in another window, so your changes here are not saved. Reload the page to get the latest version.');
+    lines.push('A backtest, its drawings, an EMA or a playbook was changed in another window, so your changes to it here are not saved. Reload the page to get the latest version.');
   }
   if (backupError) lines.push(`Today's backup failed: ${backupError}. Saving still works.`);
   if (removalError) lines.push(`Old trades without a backtest were not all removed: ${removalError} Reload the page to try again.`);
+  if (drawingRemovalError) lines.push(`Old drawings without a backtest were not all removed: ${drawingRemovalError} Reload the page to try again.`);
   if (lines.length === 0) return null;
   return (
     <div role="alert" style={box}>

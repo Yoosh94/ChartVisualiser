@@ -1,4 +1,5 @@
 import { useStore } from '../../store/useStore';
+import { reached } from '../../utils/drawings';
 import { formatInZone } from '../../utils/timezone';
 
 interface AnalyzeContext {
@@ -23,7 +24,7 @@ export function gatherContext(): AnalyzeContext {
     .map((c) => ({ t: clock(c.time), o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume }));
   const last = s.visibleCandles[s.visibleCandles.length - 1];
 
-  const zones = s.boxes.map((b) => {
+  const zones = reached(s.boxes, s.replayTime).map((b) => {
     const lo = Math.min(b.startPrice, b.endPrice).toFixed(0);
     const hi = Math.max(b.startPrice, b.endPrice).toFixed(0);
     const tags = b.zoneTags?.length ? ` [${b.zoneTags.join(', ')}]` : '';

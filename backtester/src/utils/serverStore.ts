@@ -3,7 +3,7 @@
 // Every save and delete goes through here. One that fails is kept and tried again until it reaches the
 // server or the page is reloaded, and useServerStatus counts it so the user is told meanwhile.
 //
-// Versioned collections (playbooks, backtests) have their only saved copy on the server. Their saves
+// Versioned collections (playbooks, backtests, backtest-drawings, emas) have their only saved copy on the server. Their saves
 // carry the revision they were made from, and the server refuses one made from an older copy. A refused
 // change is not sent again: the user has to reload to get the newer copy.
 
@@ -239,17 +239,43 @@ export async function serverLoad<T>(collection: string, key: string): Promise<T 
   }
 }
 
-/** List every document in a collection. Null when the server cannot say, which is not the same as empty. */
-export async function serverList<T>(collection: string): Promise<T[] | null> {
+/** Read a versioned document and base later saves of it on this copy. It must have no unsaved change. Null
+ *  when there is none; throws when the server cannot say. */
+export async function serverLoadVersioned<T>(collection: string, key: string): Promise<T | null> {
+  let doc: (T & { revision?: number }) | null;
   try {
-    const resp = await fetch(`/api/store/${encodeURIComponent(collection)}`);
-    const data: unknown = resp.ok ? await resp.json() : null;
-    if (Array.isArray(data)) return data as T[];
+    const resp = await fetch(base(collection, key));
+    if (!resp.ok) throw new Error();
+    doc = (await resp.json()) as typeof doc;
+  } catch {
+    void checkServer();
+    throw new Error('The server could not read saved data.');
+  }
+  setRevision(collection, key, doc?.revision ?? 0);
+  return doc;
+}
+
+async function list(url: string): Promise<unknown> {
+  try {
+    const resp = await fetch(url);
+    if (resp.ok) return await resp.json();
   } catch {
     // Reported below.
   }
   void checkServer();
   return null;
+}
+
+/** List every document in a collection. Null when the server cannot say, which is not the same as empty. */
+export async function serverList<T>(collection: string): Promise<T[] | null> {
+  const data = await list(`/api/store/${encodeURIComponent(collection)}`);
+  return Array.isArray(data) ? data as T[] : null;
+}
+
+/** The same, by key, for documents that do not hold their own. */
+export async function serverListByKey<T>(collection: string): Promise<Record<string, T> | null> {
+  const data = await list(`/api/store/${encodeURIComponent(collection)}?by=key`);
+  return data && !Array.isArray(data) ? data as Record<string, T> : null;
 }
 
 export interface VersionedList<T> {
@@ -332,5 +358,5 @@ export function watchServer(onBack: () => void): () => void {
 export function resetServerStore(): void {
   slots.clear();
   revisions.clear();
-  useServerStatus.setState({ connection: 'unknown', backupError: null, unsaved: 0, refused: 0, removalError: null });
+  useServerStatus.setState({ connection: 'unknown', backupError: null, unsaved: 0, refused: 0, removalError: null, drawingRemovalError: null });
 }

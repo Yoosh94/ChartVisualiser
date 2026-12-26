@@ -4,6 +4,8 @@
 // The backtest's own file is written first, with the changed trades in `tradeChanges`. That single write
 // is the save. The trades are then copied to their own files, where everything else reads them. If the
 // server stops in between, the copying is finished when it starts again.
+//
+// Its drawings are a document of their own, backtest-drawings/<uid>, saved with a plain versioned save.
 
 import fsp from 'node:fs/promises';
 import { safeName } from './docStore.mjs';
@@ -97,7 +99,8 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
       });
     },
 
-    /** A backtest and its trades, as of the same save. Null when there is no such backtest. */
+    /** A backtest and its trades, as of the same save, and its drawings (null when it never had any). Null
+     *  when there is no such backtest. */
     async load(uid) {
       await recover();
       await trades.ensureLoaded();
@@ -105,7 +108,8 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
       return store.read(fileOfBacktest(uid), async (backtest) => {
         if (!backtest) return null;
         await copyTrades(uid);
-        return { backtest, trades: trades.list().filter((t) => t.backtestUid === uid && !t.deletedAt) };
+        const drawings = await store.read(fileOf('backtest-drawings', uid), (doc) => doc);
+        return { backtest, trades: trades.list().filter((t) => t.backtestUid === uid && !t.deletedAt), drawings };
       });
     },
   };

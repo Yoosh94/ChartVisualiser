@@ -30,7 +30,7 @@ const docPath = (collection, key) => path.join(DATA_DIR, safeName(collection), s
 
 // Collections whose only saved copy is here. Each document carries a revision number, and a save made
 // from an older revision is refused (409).
-const VERSIONED = new Set(['playbooks', 'backtests']);
+const VERSIONED = new Set(['playbooks', 'backtests', 'backtest-drawings', 'emas']);
 const store = createDocStore();
 /** Every change to saved data goes through `gate.write`, so that none is made during a backup. */
 const gate = createGate();
@@ -44,7 +44,7 @@ const backup = createBackups({
 });
 
 /** Raised when the app depends on something new here, so it can say that an older server is running. */
-const STORE_VERSION = 3;   // keep in step with src/utils/serverStatus.ts
+const STORE_VERSION = 4;   // keep in step with src/utils/serverStatus.ts
 
 // Trades are listed on every page load and paged through by the trade list, so that collection is
 // held in memory (docIndex.mjs). Every other collection is still read from disk per request.
@@ -206,6 +206,7 @@ app.post('/api/analyze', async (req, res) => {
 //      A trade that belongs to a backtest is only changed by saving that backtest (`tradeChanges`, see
 //      backtests.mjs); changing it here answers 409
 // GET  /api/store/:collection            -> array of every document in the collection
+// GET  /api/store/:collection?by=key     -> the same as { key: document }
 class InBacktest extends Error {}
 
 /** For store.put: refuses to change a trade on its own when it belongs to a backtest. */
@@ -217,8 +218,9 @@ const isTrades = (collection) => safeName(collection) === 'trades';
 
 app.get('/api/store/:collection', async (req, res) => {
   try {
+    const byKey = req.query.by === 'key';
     const index = indexFor(req.params.collection);
-    if (index) {
+    if (index && !byKey) {
       await gate.write(() => backtests.settle());
       await index.ensureLoaded();
       if (index.ok) {
@@ -232,17 +234,17 @@ app.get('/api/store/:collection', async (req, res) => {
     try {
       files = await fs.readdir(dir);
     } catch (e) {
-      if (e.code === 'ENOENT') return res.json([]);
+      if (e.code === 'ENOENT') return res.json(byKey ? {} : []);
       throw e;
     }
     const out = [];
     for (const f of files) {
       if (!f.endsWith('.json')) continue;
       try {
-        out.push(JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')));
+        out.push([f.slice(0, -'.json'.length), JSON.parse(await fs.readFile(path.join(dir, f), 'utf8'))]);
       } catch { /* skip a corrupt/partial file */ }
     }
-    res.json(out);
+    res.json(byKey ? Object.fromEntries(out) : out.map(([, doc]) => doc));
   } catch (e) {
     console.error('store list error:', e?.message || e);
     res.status(500).json({ error: String(e?.message || e) });
@@ -299,8 +301,9 @@ app.put('/api/store/:collection/:key', async (req, res) => {
 });
 
 // ---- Backtest + backup routes --------------------------------------------
-// GET  /api/backtests/:uid -> { backtest, trades } as of the same save, or 404. It is saved with
-//                             PUT /api/store/backtests/:uid
+// GET  /api/backtests/:uid -> { backtest, trades } as of the same save, with its { drawings }, or 404.
+//                             They are saved with PUT /api/store/backtests/:uid and
+//                             PUT /api/store/backtest-drawings/:uid
 // POST /api/backups { reason, records } -> { folder }: an extra backup, to make before removing
 //      records. `records` holds the browser's own copies, as { collection: { key: record } }. Any
 //      other answer means there is no backup

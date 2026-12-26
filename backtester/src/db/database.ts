@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Trade, Playbook, TagCategory, TagDefinition, ChartDrawings } from '../types';
+import type { Trade, Playbook, TagCategory, TagDefinition, EMAConfig } from '../types';
 import { DELETED_TAGS_SETTING } from '../utils/tagSync';
 
 /** A playbook as browsers stored it before the server held the only copy. */
@@ -8,9 +8,10 @@ export type BrowserPlaybook = Omit<Playbook, 'uid'> & { id?: number; uid?: strin
 /** Playbooks deleted in this browser before the server held the only copy. */
 const DELETED_PLAYBOOKS_SETTING = 'deletedPlaybookUids';
 
+/** An instrument's drawings, from before each backtest kept its own, with the instrument's EMAs. */
 interface DrawingsRecord {
   symbol: string;
-  data: ChartDrawings;
+  data: { emas?: EMAConfig[] };
 }
 
 interface SettingsRecord {
@@ -36,6 +37,7 @@ class BacktesterDB extends Dexie {
   playbooks!: Table<BrowserPlaybook>;
   tagCategories!: Table<TagCategory>;
   tagDefinitions!: Table<TagDefinition>;
+  /** Only what is still to be removed; see removeLooseDrawings(). */
   drawings!: Table<DrawingsRecord>;
   settings!: Table<SettingsRecord>;
   tradeScreenshots!: Table<TradeScreenshotsRecord>;
@@ -259,19 +261,6 @@ export async function getOrSeedTagDefinitions(): Promise<TagDefinition[]> {
   // keys the first had just written.
   await db.tagDefinitions.bulkPut(defaultTagDefinitions);
   return [...defaultTagDefinitions];
-}
-
-// ============================================================
-// Drawing operations
-// ============================================================
-
-export async function dbSaveDrawings(symbol: string, drawings: ChartDrawings): Promise<void> {
-  await db.drawings.put({ symbol, data: drawings });
-}
-
-export async function dbLoadDrawings(symbol: string): Promise<ChartDrawings | null> {
-  const record = await db.drawings.get(symbol);
-  return record?.data || null;
 }
 
 // ============================================================

@@ -60,3 +60,4 @@ Verify: Rename one backtest and delete another: the deleted one, its trades and 
 - Assumption: the confirmation says how many trades will be deleted.
 - High-risk check: delete one of two gold backtests in a scratch data folder and compare the other's files before and after; they are identical.
 - From 2.2: rename and delete go through the versioned save in src/utils/backtestStore.ts; keep the backtest's file with a deletedAt marker (a missing file lets an old page save it again), leave it out in loadBacktests, delete its trades through tradeChanges, and call backUpBeforeRemoval in src/utils/backups.ts first.
+- From 2.3: a backtest's drawings are saved on the server as backtest-drawings/<backtest uid>, versioned, through saveDrawings in src/utils/backtestStore.ts; the server does not check that the backtest exists, so deleting one must also remove its drawings and refuse late saves of them; EMAs are per instrument in emas/<symbol> and stay.

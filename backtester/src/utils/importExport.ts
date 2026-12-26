@@ -1,9 +1,10 @@
 // Export of all backtests, playbooks and tags to one file, and the import of such a file. Importing always
 // adds its backtests as new ones, and never changes one that is there.
 
-import type { Backtest, Playbook, TagCategory, TagDefinition, Trade } from '../types';
+import type { Backtest, BacktestDrawings, Playbook, TagCategory, TagDefinition, Trade } from '../types';
 import { db, forgetDeletedTagDefinitions, type BrowserPlaybook } from '../db/database';
-import { createBacktest, loadBacktests, readBacktest, whenBacktestSaved } from './backtestStore';
+import { createBacktest, loadBacktests, readBacktest, saveDrawings, whenBacktestSaved } from './backtestStore';
+import { countDrawings, drawingsIn } from './drawings';
 import { importPlaybooks } from './playbookStore';
 import { serverSaveTagDefinition } from './tagSync';
 import { newTradeUid, tradeFromJson } from './tradeSync';
@@ -12,6 +13,8 @@ export interface ExportFile {
   backtests: Backtest[];
   /** The trades of those backtests. */
   trades: Trade[];
+  /** The drawings of those backtests, one entry for each. */
+  drawings: ({ backtestUid: string } & BacktestDrawings)[];
   playbooks: Playbook[];
   tagCategories: TagCategory[];
   tagDefinitions: TagDefinition[];
@@ -21,6 +24,7 @@ export interface ExportFile {
 export interface ImportFile {
   backtests?: Backtest[];
   trades?: Trade[];
+  drawings?: ExportFile['drawings'];
   playbooks?: BrowserPlaybook[];
   tagCategories?: TagCategory[];
   tagDefinitions?: TagDefinition[];
@@ -38,15 +42,17 @@ export async function exportAllData(playbooks: Playbook[]): Promise<ExportFile> 
   if (!listed) throw new Error('the server is not running.');
   const backtests: Backtest[] = [];
   const trades: Trade[] = [];
+  const drawings: ExportFile['drawings'] = [];
   for (const { uid, name } of listed) {
     if (!(await whenBacktestSaved(uid))) throw new Error(`the last changes to "${name}" are not saved.`);
     // One at a time from the server, so that each has its trades as of the same minute.
     const saved = await readBacktest(uid);
     backtests.push(saved.backtest);
     trades.push(...saved.trades);
+    drawings.push({ backtestUid: uid, ...saved.drawings });
   }
   const [tagCategories, tagDefinitions] = await Promise.all([db.tagCategories.toArray(), db.tagDefinitions.toArray()]);
-  return { backtests, trades, playbooks, tagCategories, tagDefinitions };
+  return { backtests, trades, drawings, playbooks, tagCategories, tagDefinitions };
 }
 
 /** Add a file's contents. Tags must be in step with the server first. */
@@ -75,6 +81,9 @@ export async function importAllData(file: ImportFile): Promise<ImportResult> {
       throw new Error(`the server did not save "${original.name}". ${added} of ${backtests.length} backtests were added.`);
     }
     added++;
+    // One that fails is tried again and shown, as any other save.
+    const drawings = drawingsIn(file.drawings?.find(d => d.backtestUid === original.uid));
+    if (countDrawings(drawings, 0).all > 0) await saveDrawings(uid, drawings);
   }
 
   const tagsHere = new Set(await db.tagDefinitions.toCollection().primaryKeys());
