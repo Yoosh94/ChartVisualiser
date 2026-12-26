@@ -1,7 +1,7 @@
 ---
 title: "Trades show as diamonds at their entry and exit prices"
 ticket: "story-trade-diamonds-at-fill-prices"
-status: built
+status: done
 interactive: true
 review: "medium"
 review_model: "opus"

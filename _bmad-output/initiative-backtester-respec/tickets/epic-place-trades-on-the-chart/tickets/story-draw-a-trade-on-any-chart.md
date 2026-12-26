@@ -99,7 +99,6 @@ Verify: With three charts open, click a trade on the smallest one, drag its leve
 - Assumption: a backtest's 1R amount can be changed, and applies to entries placed afterwards.
 - Assumption: the side panel's Risk Amt helper gives way to the choice of R.
 - Assumption: until story 8, an addition in the side panel takes the trade's stop and counts R in proportion to its risk, as in story 3.
-- Unknown: each instrument's lot size, and the conversion to US dollars where it is not priced in them. Settled before story 4 starts.
 - Decision: 2026-12-26, 1R is a money amount set for each backtest, and lot sizes are worked out from it (user).
 - Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
 - From the code, 2026-12-26: only one chart gets showTradeOverlay, in App.tsx. confirmPlacement fills an order at once at its own price when it is within 0.01 of the last price, which on EURUSD is 100 pips; use the instrument's smallest price step. It also stores the clicked candle's time as the entry time.
