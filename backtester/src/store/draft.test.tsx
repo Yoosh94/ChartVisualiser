@@ -154,6 +154,17 @@ describe('the draft on every chart', () => {
     expect(drawn()).toEqual(everywhere(101, 95, 130));
   });
 
+  it('leaves the pointer to a drawing tool', async () => {
+    await open();
+    await showCharts();
+    await draw();
+    const taking = () => [...page.querySelectorAll<HTMLElement>('[data-draft]')].map(e => e.style.pointerEvents);
+    await step(() => useStore.setState({ drawingMode: true }));
+    expect(new Set(taking())).toEqual(new Set(['none']));
+    await step(() => useStore.setState({ drawingMode: false }));
+    expect(new Set(taking())).toEqual(new Set(['auto']));
+  });
+
   it('shows its figures on each chart while it is dragged', async () => {
     await open();
     await showCharts();

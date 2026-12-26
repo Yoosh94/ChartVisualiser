@@ -73,7 +73,6 @@ function resetStore() {
     activeTrade: null,
     placement: { ...initialPlacement },
     trades: [],
-    currentDayTrades: [],
     playbooks: [makePlaybook()],
     playbookStats: [],
     defaultRR: 2,
@@ -463,7 +462,7 @@ async function placeTestTrade(opts?: {
   const waiting = useStore.getState().activeTrade!;
   if (waiting.status === 'pending') {
     const filled = fillOrder(waiting, waiting.entryTime);
-    useStore.setState({ activeTrade: filled, trades: [filled], currentDayTrades: [filled] });
+    useStore.setState({ activeTrade: filled, trades: [filled] });
   }
 
   return useStore.getState().activeTrade!.id!;
@@ -497,9 +496,7 @@ describe('partialExitTrade', () => {
 
     expect(useStore.getState().activeTrade).toBeNull();
 
-    // Verify it's in currentDayTrades as closed
-    const dayTrades = useStore.getState().currentDayTrades;
-    const closed = dayTrades.find(t => t.status === 'closed');
+    const closed = useStore.getState().trades.find(t => t.status === 'closed');
     expect(closed).toBeDefined();
     expect(closed!.legs).toHaveLength(2);
     expect(closed!.legs[1].type).toBe('final_exit');
@@ -576,14 +573,9 @@ describe('manualCloseTrade', () => {
 
     expect(useStore.getState().activeTrade).toBeNull();
 
-    // Verify the trade is updated in currentDayTrades
-    const dayTrades = useStore.getState().currentDayTrades;
-    expect(dayTrades).toHaveLength(1);
-    expect(dayTrades[0].status).toBe('closed');
-    expect(dayTrades[0].closeReason).toBe('manual');
-    expect(dayTrades[0].exitPrice).toBe(108);
-
-    expect(useStore.getState().trades[0].status).toBe('closed');
+    const { trades } = useStore.getState();
+    expect(trades).toHaveLength(1);
+    expect(trades[0]).toMatchObject({ status: 'closed', closeReason: 'manual', exitPrice: 108 });
   });
 
   it('does nothing without an active trade', async () => {
@@ -624,14 +616,10 @@ describe('removeTrade', () => {
     await placeTestTrade();
     await useStore.getState().manualCloseTrade(108, day1Start + 900);
 
-    const tradeId = useStore.getState().currentDayTrades[0].uid;
-
-    // Put trade in the trades array as well (simulating loadTrades)
-    useStore.setState({ trades: [...useStore.getState().currentDayTrades] });
+    const tradeId = useStore.getState().trades[0].uid;
 
     await useStore.getState().removeTrade(tradeId);
 
-    expect(useStore.getState().currentDayTrades).toHaveLength(0);
     expect(useStore.getState().trades).toHaveLength(0);
   });
 });

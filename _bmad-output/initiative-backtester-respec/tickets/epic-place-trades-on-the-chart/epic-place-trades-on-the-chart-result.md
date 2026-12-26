@@ -39,3 +39,49 @@ Baseline checks: 553 tests pass, `npx tsc -b` clean, lint has 13 known problems.
 One fresh `claude-opus-5-6` reviewer per story (user request).
 
 - 3.1: a target moved later still shows after going back. Carried into 3.3, which records target moves.
+
+## Verification
+
+Run in headless Chrome against the real app and server, with synthetic one-minute SPX500 prices and scratch data folders outside the repo.
+
+### A. Upgrade from origin/main (3c912f7)
+
+The old app made the data through its UI in two Chrome profiles: three backtests; closed trades (size 1 closed by three 0.3333 partials, a re-entry, a stop-out, a target exit); a waiting order, an open trade with a partial and a moved stop, a cancelled order, comments, tags, two playbooks, screenshots. The new code then ran on a copy, with the same profiles.
+
+- Passed: a `before-converting-trades` backup identical to the old data was made first; 7 trades converted (the 2 deleted ones were left as they were); no second conversion or backup on restart.
+- Passed: entries, exits, times, status, stops, targets, comments, tags, playbooks and screenshots were kept. Exit comments show as exit notes.
+- Passed: two screenshot files were removed from the server copy to stand for profile-only ones. Each profile backed up, sent its own back byte for byte, then emptied its trade and screenshot tables.
+- Passed: the converted open trade was closed in the new app with the expected R.
+- Old screenshots stay hidden until replay is a day past the exit (E03-REQ-02).
+
+Results that changed:
+
+| Trade | Old | New | Why |
+| --- | --- | --- | --- |
+| Short 2 lots with re-entry | P&L 13.84, R 0.270 | P&L 11.86, R 0.119 | Exits now use the oldest entry's own price, not the average; 11.86 is what the fills add up to. R now divides by size. |
+| Short 2 lots | R 0.083 | R 0.042 | The old R ignored size. |
+| Open long 3 lots | R -0.028 | R -0.0094 | The old R ignored size. |
+| Size 1, three 0.3333 partials | P&L 0.96657, 0.0001 left open | P&L 0.96668, nothing open | The last exit takes all that was left. |
+| Max RR: the four trades above | 0.392, 0.345, 0.063, 0.088 | 0.291, 0.230, 0.032, 0.128 | The old value scaled with the size left, or was stale (the last one). |
+
+Stored Potential Max RR did not change. An open backtest works it out again up to the replay time, so it can show another value.
+
+### B. New app, end to end (three charts)
+
+Passed: a market and a pending trade drawn on different charts; entry, addition, stop-out and exit notes; stop and target dragged on two other charts; an addition with its own stop; a partial close; a stop on one entry only; skips that stopped at the fill, the target and the stop; P&L and R checked by hand; going back showed no later exit, addition, note or marker; reload left the trades unchanged; a second profile showed the same list, screenshots and drawings.
+
+By design: Potential Max RR can be lower than Max RR when a stop was moved further away, because it stops at the stop the entry filled with.
+
+### C. Carried-over items
+
+- Fixed, test first: with a drawing tool on, the draft box and its levels no longer take the pointer. Charts also refused to draw while a draft was up; now only the click that places the draft comes first. Line and box drawn across a draft in the browser.
+- Removed `currentDayTrades` and `showDayTrades`, which only tests read, with three tests of that list.
+- 756 tests pass (758 - 3 + 1), `npx tsc -b` is clean, lint has the 11 known problems.
+
+### NOT VERIFIED
+
+- The user's own data, computer and browser.
+- Export and import, Strategy Builder, AI analysis.
+- Failure paths: server down, failed backup, failed screenshot save.
+- Instruments other than SPX500 (forex and JPY lot money), and a daylight-saving change.
+- In the browser: dragging draft levels, dragging an addition's own stop, cancelling an order in the new app, Ray, Fib and Measure during a draft.

@@ -194,7 +194,7 @@ describe('opening it again', () => {
       expect(s().activeTrade).toBeNull();
       await s().openSavedBacktest(uid);
       expect(plain(s().activeTrade)).toEqual(open);
-      expect(s().currentDayTrades).toHaveLength(1);
+      expect(s().trades).toHaveLength(1);
       expect(now()).toBe('2024-11-04T03:30');
     }
 
@@ -346,7 +346,7 @@ describe('each backtest keeps to itself', () => {
     await s().revealToTime(14, 0);
     await buy(100, 95, 120);
     const second = await create({ name: 'Second' });
-    expect([s().trades, s().currentDayTrades, s().activeTrade]).toEqual([[], [], null]);
+    expect([s().trades, s().activeTrade]).toEqual([[], null]);
     await s().revealToTime(16, 0);
     await buy(100, 90, 130, 1, 'pb2');
     await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
@@ -355,7 +355,6 @@ describe('each backtest keeps to itself', () => {
       await s().openSavedBacktest(uid);
       expect(now()).toBe(time);
       expect(s().trades.map(t => t.status)).toEqual(statuses);
-      expect(s().currentDayTrades.map(t => t.status)).toEqual(statuses);
       expect(s().trades.every(t => t.backtestUid === uid)).toBe(true);
     }
     await s().refreshPlaybookStats();
@@ -380,7 +379,7 @@ describe('each backtest keeps to itself', () => {
     for (const close of [() => s().stopBacktest(), reload]) {
       await close();
       await s().refreshPlaybookStats();
-      expect([s().trades, s().currentDayTrades, s().activeTrade]).toEqual([[], [], null]);
+      expect([s().trades, s().activeTrade]).toEqual([[], null]);
       s().startPlacement('long');
       s().startMarketPlacement('short');
       expect(s().placement.step).toBe('idle');

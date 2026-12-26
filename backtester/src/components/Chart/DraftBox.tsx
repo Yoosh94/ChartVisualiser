@@ -76,6 +76,7 @@ export default function DraftBox(props: Props) {
   const spot = useSpot(props, prices);
   const trades = useStore(s => s.trades);
   const nameOf = useTradeName();
+  const drawingMode = useStore(s => s.drawingMode);
 
   useEffect(() => { void ensureRate(); }, [ensureRate, symbol, replayYear]);
 
@@ -89,6 +90,9 @@ export default function DraftBox(props: Props) {
   const size = figures.size === null ? '--' : figures.size.toFixed(2);
   const risk = figures.risk === null ? '--' : figures.risk.toFixed(2);
   const summary = `Risk ${figures.riskPoints.toFixed(precision)} pts · Target ${figures.targetPoints.toFixed(precision)} pts · R:R ${figures.rr.toFixed(2)} · ${risk}R · ${size} lots`;
+
+  // A drawing tool goes through the box and its levels to the chart. The controls still take the pointer.
+  const pointerEvents = drawingMode ? 'none' : 'auto';
 
   const drag = (event: ReactMouseEvent, move: (price: number, from: number) => void) => {
     if (event.button === 0) updateDraft({ chartId });
@@ -106,7 +110,7 @@ export default function DraftBox(props: Props) {
       })}
       style={{
         position: 'absolute', left, width: BOX_WIDTH, top: Math.min(from, to), height: Math.abs(to - from),
-        background: color, cursor: 'move', pointerEvents: 'auto',
+        background: color, cursor: 'move', pointerEvents,
       }}
     />
   );
@@ -114,7 +118,7 @@ export default function DraftBox(props: Props) {
     <div
       data-draft={name} title={`Drag to move the ${name}`}
       onMouseDown={e => drag(e, price => updateDraft({ [key]: roundPrice(price, symbol) }))}
-      style={{ position: 'absolute', left: 0, width: spot.width, top: y - 4, height: 8, cursor: 'ns-resize', pointerEvents: 'auto' }}
+      style={{ position: 'absolute', left: 0, width: spot.width, top: y - 4, height: 8, cursor: 'ns-resize', pointerEvents }}
     />
   );
 

@@ -980,7 +980,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     const chart = chartRef.current;
     if (!chart) return;
 
-    if (drawingMode && placement.step === 'idle') {
+    if (drawingMode && placement.step !== 'entry') {
       // Disable all mouse-driven chart interactions so drag = draw box
       chart.applyOptions({
         handleScroll: false,
@@ -1065,7 +1065,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   // Drag-based box drawing: mousedown / mousemove / mouseup
   // --------------------------------------------------------------------------
   const handleDrawMouseDown = useCallback((e: React.MouseEvent) => {
-    if (!drawingMode || placement.step !== 'idle') return;
+    if (!drawingMode || placement.step === 'entry') return;
     const container = containerRef.current;
     if (!container) return;
 
@@ -1246,7 +1246,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
 
       // Measure: two-click ruler. Transient — nothing is persisted, so it never touches the
       // drawings store; the readout simply replaces itself on the next measurement.
-      if (activeDrawingTool === 'measure' && placement.step === 'idle') {
+      if (activeDrawingTool === 'measure') {
         if (!lineDrawStart) {
           setLineDrawStart({ time: axis.toUtc(time), price });
           setMeasurement(null);
@@ -1264,7 +1264,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       }
 
       // Line/ray/fib drawing: two-click (start point → end point)
-      if ((activeDrawingTool === 'line' || activeDrawingTool === 'ray' || activeDrawingTool === 'fib') && placement.step === 'idle') {
+      if (activeDrawingTool === 'line' || activeDrawingTool === 'ray' || activeDrawingTool === 'fib') {
         if (!lineDrawStart) {
           setLineDrawStart({ time: axis.toUtc(time), price });
         } else {
@@ -1315,9 +1315,6 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         }
         return;
       }
-
-      // Box drawing handled by drag — skip clicks
-      if (activeDrawingTool === 'box' && placement.step === 'idle') return;
 
     },
     [isActive, placement.step, activeDrawingTool, drawingMode, lineDrawStart, drawingSettings, paneSymbol, timeframe, axis, addLine, addRay, addFib, setActiveDrawingTool, placeDraft, chartId],
@@ -1582,7 +1579,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         style={{
           width: '100%',
           height: '100%',
-          cursor: drawingMode && placement.step === 'idle' ? 'crosshair' : undefined,
+          cursor: drawingMode && placement.step !== 'entry' ? 'crosshair' : undefined,
         }}
       />
 

@@ -15,7 +15,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 /** Forget this browser's memory, as a reload does. */
 function reload() {
   resetServerStore();
-  useStore.setState({ playbooks: [], trades: [], currentDayTrades: [], activeTrade: null });
+  useStore.setState({ playbooks: [], trades: [], activeTrade: null });
 }
 
 /** A fresh Chrome profile. */

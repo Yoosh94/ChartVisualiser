@@ -224,8 +224,6 @@ interface AppStore {
   // ---- Trades ----
   /** Every trade of the open backtest. Empty while none is open. */
   trades: Trade[];
-  /** Those placed or held on the current day, in the chart's time zone. */
-  currentDayTrades: Trade[];
   removeTrade: (uid: string) => Promise<void>;
   /** Edit a trade. Its backtest, instrument and playbook stay as they are. */
   editTrade: (uid: string, updates: Partial<Trade>) => Promise<void>;
@@ -676,7 +674,6 @@ export const useStore = create<AppStore>((set, get) => ({
       openBacktest: null,
       backtests: open && backtests ? backtests.map(b => b.uid === open.uid ? { ...open, replayTime } : b) : backtests,
       trades: [],
-      currentDayTrades: [],
       ...NO_DRAWINGS,
       emas: [],
       backtest: { ...initialBacktest, availableDates: get().backtest.availableDates },
@@ -761,7 +758,6 @@ export const useStore = create<AppStore>((set, get) => ({
       // A trade being placed can hold a price that is now in the future.
       set({ ...view, placement: { ...initialPlacement } });
       saveOpenBacktest(get);
-      if (newDay) showDayTrades(get, set);
     });
   },
 
@@ -1011,7 +1007,6 @@ export const useStore = create<AppStore>((set, get) => ({
       activeTrade: placed,
       placement: { ...initialPlacement },
       trades: [...get().trades, placed],
-      currentDayTrades: [...get().currentDayTrades, placed],
     });
     saveOpenBacktest(get, placed);
     if (filled) askForNotes(get, set, [{ uid: placed.uid, at: null, kind: 'entry' }]);
@@ -1218,7 +1213,6 @@ export const useStore = create<AppStore>((set, get) => ({
 
   // ---- Trades ----
   trades: [],
-  currentDayTrades: [],
 
   removeTrade: async (uid) => {
     releaseResults(get, set, uid);
@@ -1229,7 +1223,6 @@ export const useStore = create<AppStore>((set, get) => ({
     set({
       activeTrade: chosenTrade(trades, get().activeTrade?.uid),
       trades,
-      currentDayTrades: get().currentDayTrades.filter(t => t.uid !== uid),
     });
     const now = new Date();
     saveOpenBacktest(get, { ...trade, deletedAt: now, updatedAt: now });   // removes its screenshots there too
@@ -1622,7 +1615,6 @@ export const useStore = create<AppStore>((set, get) => ({
       // Days start at other times now. The replay time, the trades and the last candle shown stay.
       if (get().backtest.isActive) {
         set(viewAt(get(), get().replayTime, dayStartingAt(get(), get().replayTime)));
-        showDayTrades(get, set);
       }
     }
     // Persist preference — the zone id, not an hour offset, which would depend on the date.
@@ -1775,10 +1767,10 @@ const withUpdate = <T extends { id: string }>(items: T[], id: string, updates: P
 
 /** The trade lists with each changed trade in place of its older version, and the chosen trade with them:
  *  when it has closed, another open one takes its place. */
-function withTrade(state: AppStore, ...changed: Trade[]): Pick<AppStore, 'trades' | 'currentDayTrades' | 'activeTrade'> {
+function withTrade(state: AppStore, ...changed: Trade[]): Pick<AppStore, 'trades' | 'activeTrade'> {
   const swap = (t: Trade) => changed.find(c => c.uid === t.uid) ?? t;
   const trades = state.trades.map(swap);
-  return { trades, currentDayTrades: state.currentDayTrades.map(swap), activeTrade: chosenTrade(trades, state.activeTrade?.uid) };
+  return { trades, activeTrade: chosenTrade(trades, state.activeTrade?.uid) };
 }
 
 /** A trade with an edit made to it. It stays in its backtest, and can move to another playbook but never
@@ -1849,7 +1841,6 @@ async function showBacktest(get: Get, set: Set, { backtest, trades, drawings }: 
     notePrompts: [],
     heldResults: [],
   });
-  showDayTrades(get, set);
 }
 
 /** End a move here if the backtest was closed while it waited. */
@@ -2071,16 +2062,6 @@ function viewAt(state: AppStore, time: number, date?: string): Partial<AppStore>
   };
 }
 
-/** Show the trades placed on the current day, the closed ones held during any of it, and the open ones. */
-function showDayTrades(get: Get, set: Set): void {
-  const { trades, displayTimezoneZone: zone, backtest: { currentDate } } = get();
-  const [dayStart, dayEnd] = [zoneDayStart(currentDate, zone), zoneDayStart(nextDate(currentDate), zone)];
-  set({
-    currentDayTrades: trades.filter(t => t.backtestDate === currentDate || isOpen(t)
-      || (t.status === 'closed' && t.exitTime !== undefined && t.exitTime >= dayStart && t.entryTime < dayEnd)),
-  });
-}
-
 /** Open a day at its start. No trade may be open. */
 async function jumpToDay(get: Get, set: Set, date: string): Promise<void> {
   const { candles, displayTimezoneZone } = get();
@@ -2096,7 +2077,6 @@ async function jumpToDay(get: Get, set: Set, date: string): Promise<void> {
     activeTrade: null, placement: { ...initialPlacement },
   });
   saveOpenBacktest(get, ...raised);
-  showDayTrades(get, set);
 }
 
 async function goToDay(get: Get, set: Set, date: string): Promise<void> {
@@ -2186,12 +2166,6 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
   if (stoppedOut.length) {
     const text = stoppedOut.map(t => `A stop closed part of the ${t.direction} trade. ${t.currentSize.toFixed(2)} lots stays open.`);
     set({ replayNotice: { text: text.join(' ') } });
-  }
-  if (newDay) {
-    showDayTrades(get, set);
-    // One that began on another day and closed on the way still shows.
-    const unlisted = closed.filter(trade => !held.includes(trade) && !get().currentDayTrades.some(t => t.uid === trade.uid));
-    if (unlisted.length) set({ currentDayTrades: [...get().currentDayTrades, ...unlisted] });
   }
 
   for (const trade of closed) get().captureScreenshotsForTrade(trade);   // fire-and-forget (off-screen render + save)
