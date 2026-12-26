@@ -13,8 +13,14 @@ Baseline checks: 553 tests pass, `npx tsc -b` clean, lint has 13 known problems.
 
 ## Items
 
+- 3.1 built: 2a6de5a, review fixes d66e5f3. [result](tickets/story-closed-trades-keep-later-prices-hidden-result.md). Opus 5.6 review: one medium and one low fixed; 570 tests pass.
+
 ## Rulings
 
 - Ruling: work goes on the thread's branch and reaches `main` through a pull request.
 
 ## Review
+
+One fresh `claude-opus-5-6` reviewer per story (user request).
+
+- 3.1: a target moved later still shows after going back. Carried into 3.3, which records target moves.
