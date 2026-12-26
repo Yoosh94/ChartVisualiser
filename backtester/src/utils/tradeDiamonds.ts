@@ -31,7 +31,8 @@ export function placeLabels(fills: (TradeFill & { x: number; y: number })[]): Pl
     next.set(x, { buy: Math.max(at?.buy ?? -Infinity, y + gap), sell: Math.min(at?.sell ?? Infinity, y - gap) });
   }
   // Each side's labels are in the order of their diamonds, nearest the candle's middle first.
-  const order = [...fills].sort((a, b) => (a.side === 'buy' ? b.y - a.y : a.y - b.y));
+  const order = [...fills].sort((a, b) => (a.side !== b.side ? (a.side === 'buy' ? -1 : 1)
+    : a.side === 'buy' ? b.y - a.y : a.y - b.y));
   return order.map((fill) => {
     const at = next.get(fill.x)!;
     const labelY = at[fill.side];

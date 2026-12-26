@@ -59,6 +59,13 @@ it('stacks a candle’s labels clear of all its diamonds, buys below and sells a
   expect(Object.fromEntries(placed.map(f => [f.text, f.labelY]))).toEqual({ b: 143, a: 155, c: 87, d: 75 });
 });
 
+// A short's entry, partial close and addition on one candle.
+it('keeps one side’s labels in the order of their diamonds, with the other side among them', () => {
+  const placed = placeLabels(([['S', 'sell', 100], ['PE', 'buy', 140], ['RE', 'sell', 120]] as const)
+    .map(([text, side, y]) => ({ ...fill(600, 0, side, text), x: 0, y })));
+  expect(Object.fromEntries(placed.map(f => [f.text, f.labelY]))).toEqual({ PE: 153, S: 87, RE: 75 });
+});
+
 it('places the labels of different candles by their own diamonds alone', () => {
   const placed = placeLabels([{ ...fill(600, 0), x: 0, y: 100 }, { ...fill(660, 0), x: 10, y: 300 }]);
   expect(placed.map(f => f.labelY).sort((a, b) => a - b)).toEqual([113, 313]);
