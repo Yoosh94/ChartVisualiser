@@ -34,17 +34,14 @@ function useDrag() {
   /** Where the pointer holds the box, from its top left, while it is being dragged. */
   const held = useRef<Point | null>(null);
 
-  const moveTo = (point: Point) => {
-    const element = box.current;
-    if (!element) return;
-    movedTo = keepInWindow(point, { width: element.offsetWidth, height: element.offsetHeight },
-      { width: window.innerWidth, height: window.innerHeight });
-    setAt(movedTo);
-  };
+  const inWindow = (point: Point) => keepInWindow(point,
+    { width: box.current?.offsetWidth ?? 0, height: box.current?.offsetHeight ?? 0 },
+    { width: window.innerWidth, height: window.innerHeight });
 
-  // A pop-up of another width, one that grows, or a smaller window, must not leave it over the edge.
+  // A pop-up of another width, one that grows, or a smaller window, must not leave it over the edge. This
+  // leaves `movedTo` alone, so that it goes back there when there is room again.
   useLayoutEffect(() => {
-    const fit = () => { if (movedTo) moveTo(movedTo); };
+    const fit = () => { if (movedTo) setAt(inWindow(movedTo)); };
     fit();
     window.addEventListener('resize', fit);
     const grown = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
@@ -63,7 +60,9 @@ function useDrag() {
       e.currentTarget.setPointerCapture?.(e.pointerId);
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
-      if (held.current) moveTo({ x: e.clientX - held.current.x, y: e.clientY - held.current.y });
+      if (!held.current) return;
+      movedTo = inWindow({ x: e.clientX - held.current.x, y: e.clientY - held.current.y });
+      setAt(movedTo);
     },
     onPointerUp: release,
     onPointerCancel: release,
