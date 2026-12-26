@@ -5,7 +5,7 @@ title: "A stop, target or order that price gaps past fills at the opening price"
 context:
   - _bmad-output/initiative-backtester-respec/tickets/epic-place-trades-on-the-chart/epic-place-trades-on-the-chart.md
 after: []
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---
