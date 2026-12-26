@@ -20,7 +20,7 @@ vi.mock('lightweight-charts', () => ({
   ColorType: {}, CrosshairMode: {}, LineStyle: {}, CandlestickSeries: 'candles', LineSeries: 'line',
   createSeriesMarkers: () => {},
   createChart: () => ({
-    addSeries: () => ({ setData: () => {}, createPriceLine: () => {} }),
+    addSeries: () => ({ setData: () => {}, createPriceLine: () => {}, attachPrimitive: () => {} }),
     timeScale: () => ({ setVisibleLogicalRange: () => {} }),
     takeScreenshot: () => ({ toDataURL: () => 'data:image/png;base64,AA==' }),
     remove: () => {},

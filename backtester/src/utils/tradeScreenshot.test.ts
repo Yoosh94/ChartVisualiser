@@ -8,9 +8,8 @@ const drawn = vi.hoisted(() => [] as { kind: string; data: Point[] }[]);
 vi.mock('lightweight-charts', () => ({
   ColorType: {}, CrosshairMode: {}, LineStyle: {},
   CandlestickSeries: 'candles', LineSeries: 'line',
-  createSeriesMarkers: () => {},
   createChart: () => ({
-    addSeries: (kind: string) => ({ setData: (data: Point[]) => drawn.push({ kind, data }), createPriceLine: () => {} }),
+    addSeries: (kind: string) => ({ setData: (data: Point[]) => drawn.push({ kind, data }), createPriceLine: () => {}, attachPrimitive: () => {} }),
     timeScale: () => ({ setVisibleLogicalRange: () => {} }),
     takeScreenshot: () => ({ toDataURL: () => 'data:image/png;base64,AA==' }),
     remove: () => {},
