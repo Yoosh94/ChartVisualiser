@@ -12,6 +12,7 @@ companions:
   - _bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md
 refined: false
 risk: high
+status: done
 ---
 
 # Place trades on the chart
@@ -207,7 +208,6 @@ Write notes at entry and exit (story 6):
 - Decision: 2026-12-26, after going back, a closed trade's exit and result stay hidden until replay reaches the exit again (user).
 - Assumption: going back before a trade's entry hides the whole trade, as INV-3 implies. Playbook statistics and the Strategy Builder, which span backtests, still count it.
 - Decision: 2026-12-26, the user must choose a playbook for every trade, and can change it later (user).
-- Unknown: each instrument's lot size, and the conversion to US dollars where it is not priced in them. Settled before story 4 starts.
 - Decision: 2026-12-26, 1R is a money amount set for each backtest, and lot sizes are worked out from it (user).
 - Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
 - Decision: 2026-12-26, the user picks which entries a partial close comes out of, oldest first unless they say otherwise (user).

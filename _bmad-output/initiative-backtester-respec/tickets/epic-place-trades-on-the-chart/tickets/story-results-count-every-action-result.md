@@ -1,7 +1,7 @@
 ---
 title: "Results count every action"
 ticket: 3
-status: built
+status: done
 interactive: false
 review: "none"
 baseline_revision: "0854fea8cc92ee10c848ba21fdd3bf98d5083eb8"
