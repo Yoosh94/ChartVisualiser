@@ -54,7 +54,7 @@ The user records what they think at the moment they think it. Today there is one
 | E03-REQ-54 | Close trades by hand, by stop and by target | Each asks for an exit note | Automated test and live app |
 | E03-REQ-54 | Partly close a trade | No pop-up opens | Automated test |
 | E03-REQ-55 | An order fills and hits its stop in the same minute, while another trade closes | Three pop-ups in turn, each naming its trade, entry before exit | Automated test |
-| E03-REQ-56 | Look at the entry pop-up in that case | It does not say that the trade has closed, nor its result | Automated test |
+| E03-REQ-56 | Look at the whole screen while the entry pop-up is open in that case | The pop-up, close message, chart marks, side panel and trade list show neither that the trade has closed nor its result | Automated test |
 | E03-REQ-57 | Set the list to bias, supply or demand, timeframe; enter a trade | The three show beside an empty box and can be ignored | Live app |
 | E03-REQ-58 | Change the list in one Chrome profile, enter a trade in the other after a reload | The new list shows | Automated test and live app |
 | E03-REQ-59 | Close both pop-ups without writing | The trade is saved with empty notes | Automated test |

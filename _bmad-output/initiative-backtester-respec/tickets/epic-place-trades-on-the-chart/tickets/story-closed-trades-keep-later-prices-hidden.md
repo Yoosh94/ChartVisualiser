@@ -43,6 +43,7 @@ The user closes a trade and carries on replaying without seeing what happens nex
 | E03-REQ-01 | Close a trade by hand at 10:00, then another by a skip that stops at its target | All three charts end at the replay time, and an unfinished candle holds only the minutes shown | Automated test and live app |
 | E03-REQ-01 | Close a trade while an EMA is shown | The EMA in the screenshot ends at the replay time too | Automated test |
 | E03-REQ-02 | Open a trade whose screenshots were saved before this change, with replay at its exit; then move a full day on | Hidden with a reason at first, then shown | Automated test and live app |
+| E03-REQ-02 | Open a trade closed shortly before the weekend, whose screenshots were saved before this change, with replay a day after the exit; then move past the 240th one-minute candle after it | Still hidden at first, then shown | Automated test |
 | E03-REQ-02 | Close a trade at 11:00, then go back to 10:30 | Its screenshots are hidden until replay reaches 11:00 again | Automated test |
 | E03-REQ-03 | A long closes at +1R at 10:00 and price reaches +5R at 14:00; look at 10:00 | Potential Max RR is what price had reached by 10:00 | Automated test |
 | E03-REQ-04 | Carry on the same trade to 14:00, reload, then open playbook statistics | It shows 5, in the trade list and in the statistics | Automated test |
@@ -60,6 +61,6 @@ Verify: Close a trade and open its screenshots and Potential Max RR at once: nei
 
 - Decision: 2026-12-25, screenshots and Potential Max RR must respect INV-3 (user).
 - Assumption: a new screenshot ends at the exit and is not taken again later, so it no longer shows what happened after the trade.
-- Assumption: a screenshot saved before this change is treated as ending one day after the exit, because it does not record its own end.
+- Assumption: a screenshot saved before this change does not record its own end, so it is treated as ending at the later of one day after the exit and the 240th one-minute candle after the exit. The 1-minute and 3-minute shots run that many candles on, which over a weekend is more than a day.
 - It needs nothing else in this epic, so it can be built first or on its own.
 - From the code, 2026-12-26: renderChart in src/utils/tradeScreenshot.ts reads all loaded candles; candlesWhileHeld in src/store/useStore.ts runs to the end of the exit day, and both manualCloseTrade and withExitDetails use it. partialExitTrade can also close a trade, and then sets neither Potential Max RR nor the exit zone tags.
