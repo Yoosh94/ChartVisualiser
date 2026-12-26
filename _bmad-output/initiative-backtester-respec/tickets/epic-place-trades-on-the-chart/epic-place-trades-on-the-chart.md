@@ -76,6 +76,7 @@ Results count every action (story 3):
 - **E03-REQ-22 — Earlier export files:** WHEN the user imports a file exported before this change, the app shall add its trades with the same entries and exits.
 - **E03-REQ-67 — One trade, one total:** The app shall show a trade with several entries or exits as one trade with its totals in the side panel and trade list, and count it once in playbook statistics and the Strategy Builder.
 - **E03-REQ-68 — Open a trade to see its parts:** WHEN the user expands a trade wherever trades are listed, the app shall show every entry and exit with its time, price and size, each entry's stop, and each exit's profit.
+- **E03-REQ-77 — One Max RR, weighted by R:** The app shall calculate a trade's Max RR and Potential Max RR as the sum over its entries of the R each risked times its best price move in the trade's favour divided by its distance to its stop when it filled.
 
 Draw a trade on any chart (story 4):
 
@@ -146,7 +147,7 @@ Write notes at entry and exit (story 6):
 | --- | --- | --- | --- | --- |
 | **S1** | Closed trades keep later prices hidden | E03-REQ-01 to E03-REQ-04, E03-REQ-63, E03-REQ-64 | INV-3, INV-7 | OKR-2 |
 | **S2** | One copy of every trade | E03-REQ-05 to E03-REQ-11, E03-REQ-76 | INV-4, INV-7 | OKR-2 |
-| **S3** | Results count every action | E03-REQ-12 to E03-REQ-22, E03-REQ-65, E03-REQ-67, E03-REQ-68 | INV-1, INV-4, INV-7 | OKR-2 |
+| **S3** | Results count every action | E03-REQ-12 to E03-REQ-22, E03-REQ-65, E03-REQ-67, E03-REQ-68, E03-REQ-77 | INV-1, INV-4, INV-7 | OKR-2 |
 | **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-34, E03-REQ-72 to E03-REQ-75 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S7** | Manage a trade from any chart | E03-REQ-35 to E03-REQ-38 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S5** | Hold several trades at once | E03-REQ-39 to E03-REQ-42, E03-REQ-46 to E03-REQ-50 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
@@ -186,6 +187,8 @@ Write notes at entry and exit (story 6):
 
 ## Notes
 
+- Decision: 2026-12-26, a trade with several entries has one Max RR and Potential Max RR, each entry weighted by the R it risks (user).
+- Assumption: an entry's best move for Max RR counts only while some of it is open, and for Potential Max RR until its own first stop is hit or the day the trade closed on ends. Partial closes do not reduce its weight, and today's cap of 20 applies to the trade's total.
 - Assumption: this epic moves trades and screenshots to the server only, and export and import keep including them.
 - Assumption: today's tag buttons stay reachable until E05 replaces them.
 - Assumption: this epic calculates R, profit in points and lot sizes. E06 adds profit in US dollars and commission to the same module.

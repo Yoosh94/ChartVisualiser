@@ -3,7 +3,7 @@ id: 3
 type: story
 title: "Results count every action"
 parent: epic-place-trades-on-the-chart
-covers: [E03-REQ-12, E03-REQ-13, E03-REQ-65, E03-REQ-67, E03-REQ-68, E03-REQ-14, E03-REQ-15, E03-REQ-16, E03-REQ-17, E03-REQ-18, E03-REQ-19, E03-REQ-20, E03-REQ-21, E03-REQ-22]
+covers: [E03-REQ-12, E03-REQ-13, E03-REQ-65, E03-REQ-67, E03-REQ-68, E03-REQ-14, E03-REQ-15, E03-REQ-16, E03-REQ-17, E03-REQ-18, E03-REQ-19, E03-REQ-20, E03-REQ-21, E03-REQ-22, E03-REQ-77]
 okrs: [OKR-2]
 invariants: [INV-1, INV-4, INV-7]
 context: [_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md]
@@ -43,6 +43,7 @@ One module calculates every result from the trade's list of actions. Earlier tra
 - **E03-REQ-22 — Earlier export files:** WHEN the user imports a file exported before this change, the app shall add its trades with the same entries and exits.
 - **E03-REQ-67 — One trade, one total:** The app shall show a trade with several entries or exits as one trade with its totals in the side panel and trade list, and count it once in playbook statistics and the Strategy Builder.
 - **E03-REQ-68 — Open a trade to see its parts:** WHEN the user expands a trade wherever trades are listed, the app shall show every entry and exit with its time, price and size, each entry's stop, and each exit's profit.
+- **E03-REQ-77 — One Max RR, weighted by R:** The app shall calculate a trade's Max RR and Potential Max RR as the sum over its entries of the R each risked times its best price move in the trade's favour divided by its distance to its stop when it filled.
 
 ## Invariants & Boundaries
 
@@ -63,6 +64,7 @@ One module calculates every result from the trade's list of actions. Earlier tra
 | E03-REQ-13 | A waiting order's stop is moved from 90 to 95 before it fills at 100; close at 110 | +2R, from the stop at the fill | Automated test |
 | E03-REQ-65 | Add to a trade, then reload in the other Chrome profile | Each entry has its own time, price, size, stop and R risked | Automated test |
 | E03-REQ-14 | Entry 100, stop 90, closed at 120, risking 1R and then 0.5R. Repeat with 1R worth twice as much | +2R and +1R each time, and the same Max RR | Automated test |
+| E03-REQ-77 | Long risking 0.7R at 100, stop 90; add 0.3R at 110, stop 105; price peaks at 120. Repeat at double the size | Max RR is 2R each time (0.7 × 2 + 0.3 × 2) | Automated test |
 | E03-REQ-15 | Long 1 at 100, close half at 110, add half at 105, close all at 120 | 22.5 points | Automated test |
 | E03-REQ-15 | The same moves as a short, mirrored | 22.5 points | Automated test |
 | E03-REQ-16 | Cancel a waiting order | It is kept as cancelled and changes no count, win rate or average | Automated test |
@@ -87,6 +89,8 @@ Verify: Close a trade at a target twice the stop distance, at size 1 and again a
 
 ## Notes
 
+- Decision: 2026-12-26, a trade with several entries has one Max RR and Potential Max RR, each entry weighted by the R it risks (user).
+- Assumption: an entry's best move for Max RR counts only while some of it is open, and for Potential Max RR until its own first stop is hit or the day the trade closed on ends. Partial closes do not reduce its weight, and today's cap of 20 applies to the trade's total.
 - Assumption: a trade saved before this change records no R risked, so its first entry counts as 1R and each addition in proportion to its risk. Its result then stays profit divided by the first risk.
 - Assumption: until story 4 adds the choice, a new trade is counted the same way.
 - Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
