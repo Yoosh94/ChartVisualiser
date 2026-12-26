@@ -20,7 +20,7 @@ const box: CSSProperties = {
 
 /** Says what is wrong with saving, for as long as it is wrong. */
 export default function ServerNotice() {
-  const { connection, backupError, unsaved, refused, deleted, removalError, drawingRemovalError, copiesError } = useServerStatus();
+  const { connection, backupError, conversionError, unsaved, refused, deleted, removalError, drawingRemovalError, copiesError } = useServerStatus();
   const lines: string[] = [];
   if (connection === 'down') lines.push('The server is not running. Start the app with "npm start".');
   if (connection === 'outdated') {
@@ -34,6 +34,9 @@ export default function ServerNotice() {
   }
   if (deleted > 0) {
     lines.push('A backtest you had open was deleted in another window, so your changes to it are not saved. Reload the page to go back to the list.');
+  }
+  if (conversionError) {
+    lines.push(`Saved trades could not be converted: ${conversionError}. No trade was changed. Until this is fixed, backtests cannot be opened.`);
   }
   if (backupError) lines.push(`Today's backup failed: ${backupError}. Saving still works.`);
   if (removalError) lines.push(`Old trades without a backtest were not all removed: ${removalError} Reload the page to try again.`);

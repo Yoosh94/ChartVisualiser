@@ -154,14 +154,15 @@ export function summarizeTradeList(trades) {
   let totalPnl = 0;
   let totalR = 0;
   let potentialSum = 0;
-  for (const t of trades) {
+  const counted = trades.filter((t) => t.status !== 'cancelled');
+  for (const t of counted) {
     const pnl = num(t.pnl);
     if (pnl > 0) wins++;
     totalPnl += pnl;
     totalR += num(t.rMultiple);
     potentialSum += num(t.potentialMaxRR);
   }
-  const count = trades.length;
+  const count = counted.length;
   return {
     count,
     wins,

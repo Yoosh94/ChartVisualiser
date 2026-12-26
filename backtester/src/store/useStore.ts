@@ -23,7 +23,7 @@ import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
 import { DEFAULT_TIMEZONE, isNyseRegularHours, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
 import { dayStartHourFor } from '../utils/tradingDay';
 import {
-  calculateTakeProfit, closeTrade, calculatePlaybookStats,
+  calculateTakeProfit, closeTrade, calculatePlaybookStats, cancelOrder, moveLevels, placeTrade,
   createPartialExit, createReentry,
   detectZoneTags,
 } from '../utils/tradeCalculations';
@@ -173,6 +173,7 @@ interface AppStore {
    *  trail a stop, move to breakeven). `initialStopLoss` is left untouched, so R-multiple/MFE-MAE
    *  math keeps using the risk actually taken at entry, not the adjusted stop. */
   adjustActiveTradeLevels: (updates: { stopLoss?: number; takeProfit?: number }) => Promise<void>;
+  cancelOrder: (uid: string) => Promise<void>;
   manualCloseTrade: (exitPrice: number, exitTime: number) => Promise<void>;
   partialExitTrade: (exitPrice: number, exitTime: number, size: number, comment?: string) => Promise<void>;
   reenterTrade: (entryPrice: number, entryTime: number, size: number, comment?: string) => Promise<void>;
@@ -890,23 +891,15 @@ export const useStore = create<AppStore>((set, get) => ({
       unrealizedPnl: 0,
     };
 
-    // If market order, add entry leg immediately
-    if (!isPending) {
-      trade.legs.push({
-        type: 'entry',
-        time: trade.entryTime,
-        price: trade.entryPrice,
-        size,
-      });
-    }
+    const placed = placeTrade(trade, marketTime(get()), !isPending);
 
     set({
-      activeTrade: trade,
+      activeTrade: placed,
       placement: { ...initialPlacement },
-      trades: [...get().trades, trade],
-      currentDayTrades: [...get().currentDayTrades, trade],
+      trades: [...get().trades, placed],
+      currentDayTrades: [...get().currentDayTrades, placed],
     });
-    saveOpenBacktest(get, trade);
+    saveOpenBacktest(get, placed);
   },
 
   cancelPlacement: () => {
@@ -922,15 +915,30 @@ export const useStore = create<AppStore>((set, get) => ({
     if (!activeTrade) return;
     if (activeTrade.status !== 'active' && activeTrade.status !== 'pending') return;
 
-    const merged: Trade = { ...activeTrade, ...updates, updatedAt: new Date() };
+    // From the saved trade: a level being dragged is already on the one shown.
+    const stored = get().trades.find(t => t.uid === activeTrade.uid) ?? activeTrade;
+    const moved = moveLevels(stored, updates, marketTime(get()));
+    if (moved === stored) {
+      set({ activeTrade: stored });
+      return;
+    }
+    const merged: Trade = { ...moved, updatedAt: new Date() };
 
     set({ activeTrade: merged, ...withTrade(get(), merged) });
     saveOpenBacktest(get, merged);
   },
 
+  cancelOrder: async (uid) => {
+    const trade = get().trades.find(t => t.uid === uid);
+    if (trade?.status !== 'pending') return;
+    const cancelled: Trade = { ...cancelOrder(trade, marketTime(get())), updatedAt: new Date() };
+    set({ ...(get().activeTrade?.uid === uid && { activeTrade: null }), ...withTrade(get(), cancelled) });
+    saveOpenBacktest(get, cancelled);   // it is kept, and counts in no result
+  },
+
   manualCloseTrade: async (exitPrice, exitTime) => {
     const { activeTrade, boxes, candles, displayTimezoneZone } = get();
-    if (!activeTrade) return;
+    if (activeTrade?.status !== 'active') return;   // an order that has not filled is cancelled, not closed
 
     const closeUpdates = closeTrade(activeTrade, exitPrice, exitTime, 'manual');
 
@@ -1657,6 +1665,11 @@ async function markMissedScreenshots(get: Get, backtestUid: string, trades: Trad
   const has = await Promise.all(unmarked.map(serverHasScreenshots));
   const missed = unmarked.filter((_, i) => has[i]);
   if (missed.length > 0) await markWhenPossible(get, backtestUid, missed);
+}
+
+/** When something the user does happens, in market time: the start of the last minute shown. */
+function marketTime({ candles, replayTime }: AppStore): number {
+  return lastEnded(candles, replayTime)?.time ?? replayTime - 60;
 }
 
 /** The trade or waiting order that passing minutes must be checked against. */

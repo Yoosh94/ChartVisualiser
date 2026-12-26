@@ -2,7 +2,7 @@
 // uses this, so one skip and many single steps give the same result.
 
 import type { Candle, Trade } from '../types';
-import { checkTradeHit, closeTrade, updateTradeExcursions } from './tradeCalculations';
+import { checkTradeHit, closeTrade, fillOrder, updateTradeExcursions } from './tradeCalculations';
 
 /** Check one minute, in order: fill, then stop, then target. */
 function passMinute(trade: Trade, candle: Candle): Trade {
@@ -10,13 +10,7 @@ function passMinute(trade: Trade, candle: Candle): Trade {
   if (open.status === 'pending') {
     // The order fills when the candle trades through its price.
     if (candle.low > open.entryPrice || candle.high < open.entryPrice) return open;
-    open = {
-      ...open,
-      status: 'active',
-      entryTime: candle.time,
-      legs: [{ type: 'entry', time: candle.time, price: open.entryPrice, size: open.initialSize }],
-      updatedAt: new Date(),
-    };
+    open = { ...fillOrder(open, candle.time), updatedAt: new Date() };
   }
   if (open.currentSize <= 0) return open;
 

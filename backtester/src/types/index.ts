@@ -90,6 +90,32 @@ export interface TradeLeg {
   pnl?: number;       // P&L for this leg (calculated on exits)
   rMultiple?: number; // R-multiple for this leg (calculated on exits)
   comment?: string;
+  /** Entries only: the entry's own stop when it filled, and the R it risks. */
+  stop?: number;
+  risk?: number;
+}
+
+export type TradeActionType =
+  | 'placed' | 'filled' | 'added' | 'partlyClosed' | 'closed' | 'cancelled' | 'stopMoved' | 'targetMoved';
+
+/** One thing that happened to a trade. */
+export interface TradeAction {
+  type: TradeActionType;
+  /** UTC seconds, in market time. */
+  time: number;
+  /** The order's or fill's price, the exit's, or the new level of a moved stop or target. */
+  price?: number;
+  size?: number;
+  /** `placed`: the stop and target of the order. `filled` and `added`: the entry's own stop. */
+  stop?: number;
+  target?: number;
+  /** `filled` and `added`: the R the entry risks. */
+  risk?: number;
+  /** `filled` and `added`: the furthest price in its favour while some of it was open, for Max RR. */
+  best?: number;
+  /** `partlyClosed` and `closed`: which entry it comes out of, counted from 0. Oldest first when missing. */
+  entry?: number;
+  comment?: string;
 }
 
 /** A single trade record */
@@ -124,7 +150,10 @@ export interface Trade {
   currentSize: number;         // Currently open position size
   direction: TradeDirection;
 
-  // Legs (partial entries/exits)
+  /** Everything that happened to it, in order. All its results follow from this (server/tradeResults.mjs).
+   *  Missing only in export files from before it. */
+  actions?: TradeAction[];
+  /** Its entries and exits, worked out from `actions`. */
   legs: TradeLeg[];
 
   // Results (auto-calculated, updated on each partial and final close)

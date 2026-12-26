@@ -8,6 +8,7 @@
 // another do not get in each other's way, and a save is refused only if the drawings themselves changed.
 
 import type { Backtest, BacktestDrawings, Trade } from '../types';
+import { TRADE_FORMAT } from '../../server/tradeResults.mjs';
 import { drawingsIn } from './drawings';
 import { checkServer } from './serverStatus';
 import {
@@ -68,6 +69,7 @@ export async function readBacktest(uid: string): Promise<LoadedBacktest & { revi
     deleted.add(uid);
     throw new Error('This backtest was deleted.');
   }
+  if (resp.status === 503) void checkServer();   // it says why, in the server notice
   if (!resp.ok) throw new Error('The server could not read this backtest.');
   const { backtest, trades, drawings } = (await resp.json()) as
     { backtest: SavedBacktest; trades: Trade[]; drawings: (BacktestDrawings & { revision?: number }) | null };
@@ -94,7 +96,7 @@ export async function openBacktest(uid: string): Promise<LoadedBacktest> {
 
 /** Save a new backtest with its trades. False when the server did not take it. */
 export async function createBacktest(backtest: Backtest, trades: Trade[] = []): Promise<boolean> {
-  if (await serverPutVersionedOnce(BACKTESTS, backtest.uid, { ...backtest, tradeChanges: trades }) !== 'saved') return false;
+  if (await serverPutVersionedOnce(BACKTESTS, backtest.uid, { ...backtest, tradeChanges: trades, tradeFormat: TRADE_FORMAT }) !== 'saved') return false;
   latest.set(backtest.uid, backtest);
   return true;
 }
@@ -116,7 +118,9 @@ export async function saveBacktest(uid: string, changes: { name?: string; replay
   const trades = unsavedTrades.get(uid) ?? new Map<string, Trade>();
   unsavedTrades.set(uid, trades);
   for (const trade of changes.trades ?? []) trades.set(trade.uid!, trade);
-  const saved = await serverSaveVersioned(BACKTESTS, uid, { ...backtest, tradeChanges: [...trades.values()] });
+  const saved = await serverSaveVersioned(BACKTESTS, uid, {
+    ...backtest, tradeChanges: [...trades.values()], tradeFormat: TRADE_FORMAT,
+  });
   if (wasDeleted(BACKTESTS, uid)) deleted.add(uid);
   return saved;
 }

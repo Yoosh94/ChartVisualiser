@@ -6,7 +6,8 @@ import type { Candle, Trade } from '../types';
 import { countEnded } from './replay';
 import { lowerBoundByTime } from './reveal';
 import { fromZoneTime, toZoneTime } from './timezone';
-import { calculatePotentialMaxRR, recalculateTradeTotals } from './tradeCalculations';
+import { calculatePotentialMaxRR } from './tradeCalculations';
+import { withResults } from '../../server/tradeResults.mjs';
 
 const DAY = 86400;
 /** Screenshots saved before they recorded their own end ran this many one-minute candles past the exit. */
@@ -57,44 +58,50 @@ export function raisedPotentialMaxRR(trades: Trade[], candles: Candle[], from: n
   });
 }
 
-/**
- * A trade as it was at the replay time: null before its entry, and before its exit an open trade without
- * the later legs or any result. Returns the trade itself when nothing has to be left out.
- */
-export function tradeAsOf(trade: Trade, replayTime: number): Trade | null {
-  if (trade.status !== 'active' && trade.status !== 'closed') return trade;   // an order has not traded
-  if (!hasHappened(trade.entryTime, replayTime)) return null;
-  if (trade.status !== 'closed' || trade.exitTime === undefined || hasHappened(trade.exitTime, replayTime)) return trade;
-
-  const legs = trade.legs.filter(leg => hasHappened(leg.time, replayTime));
-  const currentSize = legs.reduce((size, leg) =>
-    leg.type === 'reentry' ? size + leg.size : leg.type === 'entry' ? size : size - leg.size, trade.initialSize);
-  const totals = legs.length > 0 ? recalculateTradeTotals({ ...trade, legs }) : undefined;
-  return {
+/** A trade with only the actions replay has reached, and the stop, target and results they give. */
+function rewound(trade: Trade, replayTime: number): Trade {
+  const actions = (trade.actions ?? [])
+    .filter(action => hasHappened(action.time, replayTime))
+    .map(action => {
+      const known = { ...action };
+      delete known.best;   // it can come from a later minute
+      return known;
+    });
+  const placed = actions.find(a => a.type === 'placed');
+  const moved = (type: 'stopMoved' | 'targetMoved') => actions.filter(a => a.type === type).at(-1)?.price;
+  const view = withResults({
     ...trade,
-    status: 'active',
-    legs,
-    currentSize,
-    weightedEntryPrice: totals?.weightedEntryPrice ?? trade.entryPrice,
-    realizedPnl: totals?.realizedPnl ?? 0,
-    // When a stop was moved is not recorded, so only the one set at entry is sure to be no later news.
-    stopLoss: trade.initialStopLoss ?? trade.stopLoss,
-    exitPrice: undefined,
-    exitTime: undefined,
-    weightedExitPrice: undefined,
-    duration: undefined,
+    actions,
+    stopLoss: moved('stopMoved') ?? placed?.stop ?? trade.initialStopLoss ?? trade.stopLoss,
+    takeProfit: moved('targetMoved') ?? (placed ? placed.target : trade.takeProfit),
     closeReason: undefined,
-    pnl: undefined,
-    pnlPercent: undefined,
-    riskReward: undefined,
-    rMultiple: undefined,
     maxRR: undefined,
     potentialMaxRR: undefined,
     maxFavorableExcursion: undefined,
     maxAdverseExcursion: undefined,
     unrealizedPnl: undefined,
     metadata: trade.metadata && { ...trade.metadata, exitZoneTags: [] },
-  };
+  });
+  // It has no result yet, even where part of it was closed by then.
+  return { ...view, pnl: undefined, pnlPercent: undefined, riskReward: undefined, rMultiple: undefined, weightedExitPrice: undefined };
+}
+
+/**
+ * A trade as it was at the replay time: null before its entry (a cancelled order: before it was placed),
+ * and before its exit an open trade without anything done later or any result. Returns the trade itself
+ * when nothing has to be left out.
+ */
+export function tradeAsOf(trade: Trade, replayTime: number): Trade | null {
+  if (trade.status === 'pending') return trade;
+  if (trade.status === 'cancelled') {
+    const at = (type: 'placed' | 'cancelled') => trade.actions?.find(a => a.type === type)?.time;
+    const [placedAt, cancelledAt] = [at('placed'), at('cancelled')];
+    if (placedAt === undefined || cancelledAt === undefined || hasHappened(cancelledAt, replayTime)) return trade;
+    return hasHappened(placedAt, replayTime) ? rewound(trade, replayTime) : null;
+  }
+  if (!hasHappened(trade.entryTime, replayTime)) return null;
+  if (trade.status !== 'closed' || trade.exitTime === undefined || hasHappened(trade.exitTime, replayTime)) return trade;
+  return rewound(trade, replayTime);
 }
 
 /** The trades of the open backtest as its list may show them at the replay time. */

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
+import TradeParts from './TradeParts';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore, type TradeShots } from '../../store/useStore';
 import { screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
@@ -189,8 +190,6 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
   const { trades, candles, replayTime, selectedTicker } = useStore();
   // `trade` is what may be shown at the replay time. Screenshots and saves go by what is stored.
   const stored = trades.find(t => t.uid === trade.uid) ?? trade;
-  const exitsSoFar = trade.status === 'active' ? trade.legs.filter(l => l.type !== 'entry') : [];
-
   const [isEditing, setIsEditing] = useState(false);
   const [editComment, setEditComment] = useState(trade.comment || '');
   /** The playbook chosen since the edit began, or undefined to leave it as it is. */
@@ -283,12 +282,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
         {trade.status === 'active' && <div><span style={detailLabel}>Open Size:</span>{fmt(trade.currentSize)}</div>}
       </div>
 
-      {exitsSoFar.map((leg, i) => (
-        <div key={i}>
-          <span style={detailLabel}>{leg.type === 'reentry' ? 'Re-entry:' : 'Partial Exit:'}</span>
-          {formatDate(leg.time, timezone)} at {fmt(leg.price)} x{fmt(leg.size)}
-        </div>
-      ))}
+      <TradeParts trade={trade} />
 
       {/* Auto-captured chart screenshots */}
       {trade.hasScreenshots && (
@@ -686,13 +680,14 @@ const TradeList: React.FC = () => {
 
   // ---- Summary ----
   const summary = useMemo(() => {
-    const total = filteredTrades.length;
-    const wins = filteredTrades.filter((t) => (t.pnl ?? 0) > 0).length;
+    const counted = filteredTrades.filter((t) => t.status !== 'cancelled');   // a cancelled order is no result
+    const total = counted.length;
+    const wins = counted.filter((t) => (t.pnl ?? 0) > 0).length;
     const winRate = total > 0 ? wins / total : 0;
-    const totalPnl = filteredTrades.reduce((sum, t) => sum + (t.pnl ?? 0), 0);
-    const totalR = filteredTrades.reduce((sum, t) => sum + (t.rMultiple ?? 0), 0);
+    const totalPnl = counted.reduce((sum, t) => sum + (t.pnl ?? 0), 0);
+    const totalR = counted.reduce((sum, t) => sum + (t.rMultiple ?? 0), 0);
     const avgPotentialMaxRR = total > 0
-      ? filteredTrades.reduce((sum, t) => sum + (t.potentialMaxRR ?? 0), 0) / total
+      ? counted.reduce((sum, t) => sum + (t.potentialMaxRR ?? 0), 0) / total
       : 0;
     return { total, wins, winRate, totalPnl, totalR, avgPotentialMaxRR };
   }, [filteredTrades]);

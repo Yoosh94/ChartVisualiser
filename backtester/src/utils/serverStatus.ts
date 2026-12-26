@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 
 /** Lowest server version this app can save backtests, drawings, EMAs and playbooks to. Keep in step with STORE_VERSION in server/index.mjs. */
-const STORE_VERSION = 6;
+const STORE_VERSION = 7;
 
 export type Connection =
   | 'unknown'
@@ -16,6 +16,8 @@ interface ServerStatus {
   connection: Connection;
   /** Why today's backup is missing, or null. */
   backupError: string | null;
+  /** Why the server could not convert the saved trades, or null. */
+  conversionError: string | null;
   /** Changes that failed to save and are still being tried. */
   unsaved: number;
   /** Changes the server refused because they were made from an older copy. */
@@ -31,7 +33,7 @@ interface ServerStatus {
 }
 
 export const useServerStatus = create<ServerStatus>(() => ({
-  connection: 'unknown', backupError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null,
+  connection: 'unknown', backupError: null, conversionError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null,
   copiesError: null,
 }));
 
@@ -42,17 +44,19 @@ export function checkServer(): Promise<Connection> {
   checking ??= (async () => {
     let connection: Connection = 'down';
     let backupError: string | null = null;
+    let conversionError: string | null = null;
     try {
       const resp = await fetch('/api/health', { signal: AbortSignal.timeout(5000) });
       if (resp.ok) {
-        const health = (await resp.json()) as { storeVersion?: number; backupError?: string | null };
+        const health = (await resp.json()) as { storeVersion?: number; backupError?: string | null; conversionError?: string | null };
         connection = (health.storeVersion ?? 0) >= STORE_VERSION ? 'ok' : 'outdated';
         backupError = health.backupError ?? null;
+        conversionError = health.conversionError ?? null;
       }
     } catch {
       // No answer: it is down.
     }
-    useServerStatus.setState({ connection, backupError });
+    useServerStatus.setState({ connection, backupError, conversionError });
     return connection;
   })().finally(() => { checking = null; });
   return checking;

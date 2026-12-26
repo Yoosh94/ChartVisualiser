@@ -71,6 +71,7 @@ describe('trades', () => {
 
     s.startPlacement('long');
     s.setPlacementEntry(100, candles[0].time);
+    useStore.setState({ placement: { ...useStore.getState().placement, isMarket: true } });
     s.setPlacementStopLoss(95);
     s.setPlacementPlaybook('pb1');
     await s.confirmPlacement('test');

@@ -573,8 +573,8 @@ describe('reenterTrade', () => {
     await useStore.getState().reenterTrade(105, day1Start + 900, 0.5);
 
     const updated = useStore.getState().activeTrade!;
-    // Weighted entry: (100*1.0 + 105*0.5) / (1.0 + 0.5) = 152.5 / 1.5 = ~101.67
-    expect(updated.weightedEntryPrice).toBeCloseTo(101.667, 2);
+    // Open: 0.5 at 100 and 0.5 at 105. The half already closed no longer counts.
+    expect(updated.weightedEntryPrice).toBeCloseTo(102.5, 5);
   });
 
   it('does nothing without an active trade', async () => {

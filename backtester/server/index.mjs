@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BacktestDeleted, InvalidSave, createBacktests } from './backtests.mjs';
 import { backupFolderFor, createBackups, createGate } from './backup.mjs';
+import { createConversion } from './conversion.mjs';
 import { createDocIndex } from './docIndex.mjs';
 import { createDocStore, safeName } from './docStore.mjs';
 import { parseTradeQuery, queryTrades } from './tradeQuery.mjs';
@@ -44,7 +45,7 @@ const backup = createBackups({
 });
 
 /** Raised when the app depends on something new here, so it can say that an older server is running. */
-const STORE_VERSION = 6;   // keep in step with src/utils/serverStatus.ts
+const STORE_VERSION = 7;   // keep in step with src/utils/serverStatus.ts
 
 // Trades are listed on every page load and paged through by the trade list, so that collection is
 // held in memory (docIndex.mjs). Every other collection is still read from disk per request.
@@ -52,6 +53,9 @@ const tradesIndex = createDocIndex(path.join(DATA_DIR, 'trades'));
 const indexFor = (collection) => (safeName(collection) === 'trades' ? tradesIndex : null);
 const backtests = createBacktests({ dir: path.join(DATA_DIR, 'backtests'), fileOf: docPath, store, trades: tradesIndex });
 const screenshots = createScreenshotStore((uid) => docPath('trade-screenshots', uid));
+const conversion = createConversion({
+  fileOf: docPath, store, trades: tradesIndex, backtests, backup, write: (run) => gate.write(run),
+});
 
 // ---- Provider resolution -------------------------------------------------
 function resolveProvider() {
@@ -163,9 +167,22 @@ const app = express();
 app.use('/api/backups', express.json({ limit: '512mb' }));   // may hold every screenshot a browser has
 app.use(express.json({ limit: '32mb' }));   // trade screenshots (base64 PNGs, wide for long trades)
 
-app.get('/api/health', (_req, res) => {
+// Until the saved trades are converted (conversion.mjs), none is given out or changed: these answer 503.
+const holdsTrades = (req) => /^\/api\/(trades|backtests\/|store\/trades(\/|$))/i.test(req.path)
+  || (req.method !== 'GET' && /^\/api\/store\/backtests\//i.test(req.path));
+app.use(async (req, res, next) => {
+  if (!holdsTrades(req)) return next();
+  try {
+    await conversion.ensure();
+    next();
+  } catch (e) {
+    res.status(503).json({ error: `saved trades could not be converted: ${e?.message || e}` });
+  }
+});
+
+app.get('/api/health', async (_req, res) => {
   res.json({
-    ok: true, storeVersion: STORE_VERSION, backupError: backup.error,
+    ok: true, storeVersion: STORE_VERSION, backupError: backup.error, conversionError: await conversion.error(),
     provider: PROVIDER, model: PROVIDER ? MODEL : null, hasKey,
   });
 });
@@ -205,6 +222,7 @@ app.post('/api/analyze', async (req, res) => {
 //                                      body's revision is not the stored one
 //      A trade that belongs to a backtest is only changed by saving that backtest (`tradeChanges`, see
 //      backtests.mjs); changing it here answers 409
+//      A backtest save with trades but without `tradeFormat` comes from an older page, and answers 409
 //      Anything saved to a deleted backtest answers 409 { error: 'deleted' }. A backtest is deleted by
 //      saving it with `deletedAt` (and `drawingsRevision`, see backtests.mjs); DELETE answers 409, because
 //      the marked file must stay
@@ -402,7 +420,7 @@ app.listen(PORT, (e) => {
     process.exit(1);
   }
   void backup.start();
-  backtests.recover().catch((err) => console.error('[backtests] recovery failed:', err?.message || err));
+  conversion.ensure().catch(() => {});   // recovers unfinished saves first; says itself what went wrong
   console.log(`AI proxy listening on http://localhost:${PORT}`);
   console.log(`Document store at ${DATA_DIR}`);
   tradesIndex.ready.then(() => {

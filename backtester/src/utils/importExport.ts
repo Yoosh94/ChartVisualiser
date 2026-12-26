@@ -3,6 +3,7 @@
 
 import type { Backtest, BacktestDrawings, Playbook, TagCategory, TagDefinition, Trade } from '../types';
 import { db, forgetDeletedTagDefinitions, type BrowserPlaybook, type BrowserTrade } from '../db/database';
+import { convertTrade } from '../../server/tradeResults.mjs';
 import { createBacktest, loadBacktests, readBacktest, saveDrawings, whenBacktestSaved } from './backtestStore';
 import { hasUnsavedChange } from './serverStore';
 import { countDrawings, drawingsIn } from './drawings';
@@ -93,7 +94,8 @@ export async function importAllData(file: ImportFile, markScreenshotted: MarkScr
     const trades = tradesOf.get(original.uid)!.map(trade => {
       const playbookUid = playbookUids.get(trade.playbookUid ?? '') ?? trade.playbookUid;
       // It has no screenshots until the server has them.
-      const copy: BrowserTrade & { uid: string } = { ...tradeFromJson(trade), uid: newTradeUid(), backtestUid: uid, playbookUid, hasScreenshots: false };
+      // One from before trades kept their actions gets its list here.
+      const copy: BrowserTrade & { uid: string } = { ...convertTrade(tradeFromJson(trade)), uid: newTradeUid(), backtestUid: uid, playbookUid, hasScreenshots: false };
       delete copy.id;
       const shots = file.screenshots?.[trade.uid];
       if (shots) shotsOf.set(copy.uid, { ...shots, backtestUid: uid });

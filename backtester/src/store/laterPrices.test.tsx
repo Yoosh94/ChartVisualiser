@@ -210,11 +210,11 @@ describe('after going back', () => {
     await showList();
     await click(page.querySelector('tbody tr')!);
     await step(() => backTo('10:30'));
-    expect(page.textContent).toContain('Partial Exit:2024-11-04 10:19 (Mon) at 102.00 x0.50');
+    expect(page.textContent).toContain('Partial exit2024-11-04 10:19 (Mon)102.000.50+1.00');
     expect(page.textContent).toContain('Open Size:0.50');
     expect(results()).toEqual(HIDDEN);
     await step(() => backTo('10:10'));
-    expect(page.textContent).not.toContain('Partial Exit');
+    expect(page.textContent).not.toContain('Partial exit');
     expect(page.textContent).toContain('Open Size:1.00');
   });
 

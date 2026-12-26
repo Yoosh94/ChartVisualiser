@@ -294,7 +294,7 @@ export default function App() {
         else if (lastClosed.closeReason === 'manual') reasonLabel = 'Manual Close';
         else if (lastClosed.closeReason === 'timeout') reasonLabel = 'Timeout';
 
-        const message = `TRADE CLOSED: ${sign}${pnlPts.toFixed(2)} pts (${sign}${rMult.toFixed(1)}R) - ${reasonLabel}`;
+        const message = `TRADE CLOSED: ${sign}${pnlPts.toFixed(2)} pts (${rMult >= 0 ? '+' : ''}${rMult.toFixed(2)}R) - ${reasonLabel}`;
 
         // Clear any existing timer
         if (notificationTimerRef.current) {

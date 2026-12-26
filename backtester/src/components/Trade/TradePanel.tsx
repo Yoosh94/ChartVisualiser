@@ -1,9 +1,11 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
+import TradeParts from './TradeParts';
+import { openR } from '../../../server/tradeResults.mjs';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
-import type { PlacementStep, Trade, TradeLeg, TradeMetadata, TagDefinition } from '../../types';
+import type { PlacementStep, Trade, TradeMetadata, TagDefinition } from '../../types';
 import { lastEnded } from '../../utils/replay';
 import { tradeAsOf } from '../../utils/tradeAsOf';
 import { formatInZone } from '../../utils/timezone';
@@ -81,6 +83,10 @@ const baseInput: CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   outline: 'none',
+};
+
+const partsToggle: CSSProperties = {
+  background: 'none', border: 'none', color: colors.blue, cursor: 'pointer', fontSize: 12, padding: '4px 0',
 };
 
 const smallButton: CSSProperties = {
@@ -173,35 +179,6 @@ function StatRow({ label, value, color }: { label: string; value: string; color?
 
 function Divider() {
   return <hr style={{ border: 'none', borderTop: `1px solid ${colors.border}`, margin: '12px 0' }} />;
-}
-
-/** Single leg display row */
-function LegRow({ leg }: { leg: TradeLeg }) {
-  const timezone = useStore((s) => s.displayTimezoneZone);
-  const isExit = leg.type === 'partial_exit' || leg.type === 'final_exit';
-  const typeLabel = leg.type === 'entry' ? 'Entry' : leg.type === 'reentry' ? 'Re-entry' : leg.type === 'partial_exit' ? 'Partial Exit' : 'Final Exit';
-  const typeColor = isExit ? (leg.pnl != null && leg.pnl >= 0 ? colors.green : colors.red) : colors.blue;
-
-  return (
-    <div style={{
-      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-      padding: '4px 0', fontSize: 12, borderBottom: `1px solid ${colors.border}`,
-    }}>
-      <div>
-        <span style={{ color: typeColor, fontWeight: 600 }}>{typeLabel}</span>
-        <span style={{ color: colors.muted, marginLeft: 6 }}>{formatInZone(leg.time, timezone)}</span>
-      </div>
-      <div style={{ textAlign: 'right' }}>
-        <span style={{ color: colors.text }}>{fmtPrice(leg.price)}</span>
-        <span style={{ color: colors.muted, marginLeft: 6 }}>x{leg.size.toFixed(2)}</span>
-        {leg.pnl != null && (
-          <span style={{ color: leg.pnl >= 0 ? colors.green : colors.red, marginLeft: 6 }}>
-            {leg.pnl >= 0 ? '+' : ''}{leg.pnl.toFixed(2)}
-          </span>
-        )}
-      </div>
-    </div>
-  );
 }
 
 /** Tag multi-select picker */
@@ -333,6 +310,8 @@ function TradePanel() {
   const [lastClosedTrade, setLastClosedTrade] = useState<Trade | null>(null);
   const [closedTradeCountdown, setClosedTradeCountdown] = useState(0);
   const prevActiveTradeRef = useRef<Trade | null>(null);
+  /** Whether the entries and exits are shown. */
+  const [showParts, setShowParts] = useState(false);
 
   // When activeTrade transitions from non-null to null, capture the last closed trade
   useEffect(() => {
@@ -345,12 +324,14 @@ function TradePanel() {
       if (lastClosed && (prev.status === 'active' || lastClosed.closeReason !== 'manual')) {
         setLastClosedTrade(lastClosed);
         setClosedTradeCountdown(5);
+        setShowParts(false);   // or a card expanded before would never count down
       }
     }
   }, [activeTrade, currentDayTrades]);
 
-  // Countdown timer for last closed trade display
+  // Countdown timer for last closed trade display. It waits while the trade is expanded.
   useEffect(() => {
+    if (showParts && closedTradeCountdown > 0) return;
     if (closedTradeCountdown <= 0) {
       if (lastClosedTrade) setLastClosedTrade(null);
       return;
@@ -359,7 +340,7 @@ function TradePanel() {
       setClosedTradeCountdown(prev => prev - 1);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [closedTradeCountdown, lastClosedTrade]);
+  }, [closedTradeCountdown, lastClosedTrade, showParts]);
 
   const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
   // Replay can go back while the result of the last trade is still up.
@@ -395,12 +376,11 @@ function TradePanel() {
     if (!activeTrade || !lastCandle) return null;
     const currentPrice = lastCandle.close;
     const wEntry = activeTrade.weightedEntryPrice || activeTrade.entryPrice;
-    const sl = activeTrade.stopLoss;
-    const risk = Math.abs(wEntry - sl);
     const rawPnl = activeTrade.direction === 'long'
       ? (currentPrice - wEntry) * activeTrade.currentSize
       : (wEntry - currentPrice) * activeTrade.currentSize;
-    const rMultiple = risk > 0 ? rawPnl / (risk * activeTrade.initialSize) : 0;
+    // What has been closed and what is open, each entry measured against its own stop.
+    const rMultiple = (activeTrade.rMultiple ?? 0) + openR(activeTrade, currentPrice);
     const totalPnl = (activeTrade.realizedPnl || 0) + rawPnl;
     const elapsed = lastCandle.time - activeTrade.entryTime;
     return { unrealizedPnl: rawPnl, totalPnl, rMultiple, duration: elapsed };
@@ -559,7 +539,7 @@ function TradePanel() {
                 TRADE CLOSED
               </span>
               <span style={{ fontSize: 11, color: colors.muted }}>
-                {closedTradeCountdown}s
+                {showParts ? '' : `${closedTradeCountdown}s`}
               </span>
             </div>
 
@@ -594,6 +574,11 @@ function TradePanel() {
                 color={colors.purple} />
               <StatRow label="Duration"
                 value={formatDuration(lastClosedTrade.duration ?? 0)} />
+
+              <button onClick={() => setShowParts(!showParts)} aria-expanded={showParts} style={partsToggle}>
+                {showParts ? '▾' : '▸'} Entries and exits
+              </button>
+              {showParts && <TradeParts trade={lastClosedTrade} />}
 
               {/* Show trade tags on closed trade */}
               {lastClosedTrade.metadata && (
@@ -654,7 +639,7 @@ function TradePanel() {
                 Waiting for next candle to reach entry price...
               </div>
               <Divider />
-              <button onClick={() => { void useStore.getState().removeTrade(activeTrade.uid); }}
+              <button onClick={() => { void useStore.getState().cancelOrder(activeTrade.uid); }}
                 style={{ ...baseButton, width: '100%', background: colors.red, color: '#fff', fontSize: 13 }}>
                 Cancel Order
               </button>
@@ -753,16 +738,11 @@ function TradePanel() {
               </>
             )}
 
-            {/* Trade legs history */}
-            {activeTrade.legs.length > 1 && (
-              <>
-                <Divider />
-                <div style={{ fontSize: 12, fontWeight: 600, color: colors.muted, marginBottom: 6 }}>Position Legs</div>
-                {activeTrade.legs.map((leg, i) => (
-                  <LegRow key={i} leg={leg} />
-                ))}
-              </>
-            )}
+            <Divider />
+            <button onClick={() => setShowParts(!showParts)} aria-expanded={showParts} style={partsToggle}>
+              {showParts ? '▾' : '▸'} Entries and exits
+            </button>
+            {showParts && <TradeParts trade={activeTrade} />}
 
             {activeTrade.comment && (
               <>
