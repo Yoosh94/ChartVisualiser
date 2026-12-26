@@ -19,7 +19,7 @@ Do this:
    `--update` with no selector resumes EVERY instrument that already has data (the indices, gold
    and the forex pairs) from its own last bar, re-fetches each partial last day, and
    merges — it never overwrites history. Run `python tools/duka_download.py --list` to see the
-   registry. (N225MC/IB and OANDA have separate downloaders — see `tools/README_DATA.md`.)
+   registry.
 
 2. Report back concisely, per instrument:
    - the new last-bar timestamp and how many bars were added (`+N new`), and

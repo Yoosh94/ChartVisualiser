@@ -14,7 +14,7 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 
 ## Where things are
 
-- App state and actions: `backtester/src/store/useStore.ts`. Chart: `backtester/src/components/Chart/ChartContainer.tsx`. Both are 2,000+ lines; search them, and put new logic in `src/utils/` with a test.
+- App state and actions: `backtester/src/store/useStore.ts`. Chart: `backtester/src/components/Chart/ChartContainer.tsx`. Both are about 2,000 lines; search them, and put new logic in `src/utils/` with a test.
 - Changing saved data: read `src/db/database.ts` (browser), `src/utils/serverStore.ts` and the matching `src/utils/*Store.ts` or `*Sync.ts` first.
 - Changing time handling: use the helpers in `src/utils/timezone.ts`.
 - Downloading or updating prices: follow `.claude/commands/update-data.md`; instruments are registered in `tools/duka_download.py`.
