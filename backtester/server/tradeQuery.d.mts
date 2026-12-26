@@ -1,5 +1,4 @@
-// Types for tradeQuery.mjs — plain JS so the Node server runs it as-is; the browser imports it too
-// (src/utils/tradeQuery.ts). Keep the two in step.
+// Types for tradeQuery.mjs — plain JS so the Node server runs it as-is. Keep the two in step.
 
 export type TradeSortKey =
   | 'entryTime' | 'exitTime' | 'backtestDate' | 'symbol' | 'direction' | 'entryPrice' | 'exitPrice'

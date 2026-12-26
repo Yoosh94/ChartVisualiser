@@ -13,6 +13,7 @@ import { useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved } from '../utils/serverStore';
 import { captureTradeScreenshots } from '../utils/tradeScreenshot';
 import { useStore } from './useStore';
+import { placeTrade } from '../test/trades';
 
 vi.mock('../utils/tradeScreenshot', () => ({ captureTradeScreenshots: vi.fn() }));
 const shots = { chart1m: 'data:1', chart3m: null, chart15m: null };
@@ -47,11 +48,7 @@ const names = () => s().backtests!.map(b => b.name).sort();
 const open = async (uid: string) => expect(await s().openSavedBacktest(uid)).toBeNull();
 const lastMinute = () => s().visibleCandles.at(-1)!.time;
 async function buy() {
-  s().startMarketPlacement('long');
-  s().setPlacementStopLoss(90);
-  s().setPlacementTakeProfit(120);
-  s().setPlacementPlaybook('pb1');
-  await s().confirmPlacement('');
+  await placeTrade({ stop: 90, target: 120 });
 }
 /** Everything the server holds on one backtest, to see that it does not change. */
 const belongings = (uid: string) => {
@@ -59,7 +56,7 @@ const belongings = (uid: string) => {
   return structuredClone([server.get(`backtests/${uid}`), server.get(`backtest-drawings/${uid}`), trades,
     trades.map(t => server.get(`trade-screenshots/${t.uid}`))]);
 };
-const localTrades = async (uid: string) => (await db.trades.toArray()).filter(t => t.backtestUid === uid);
+const liveTrades = (uid: string) => server.all('trades').filter(t => t.backtestUid === uid && !t.deletedAt);
 const counted = async () => {
   await s().refreshPlaybookStats();
   return s().playbookStats[0]?.totalTrades ?? 0;
@@ -207,7 +204,7 @@ describe('deleting', () => {
     expect(confirm.mock.calls).toEqual([['Delete "one" with its 2 trades and 1 drawing? This cannot be undone.']]);
     expect(names()).toEqual(['one', 'two']);
     expect([belongings('one'), server.writes.length, server.backups]).toEqual([before, writes, []]);
-    expect(await localTrades('one')).toHaveLength(2);
+    expect(liveTrades('one')).toHaveLength(2);
     await list.close();
   });
 
@@ -217,45 +214,37 @@ describe('deleting', () => {
     s().stopBacktest();
     await settle();
     const other = belongings('two');
-    const theirCopies = await db.trades.toArray();
     const closed = server.all('trades').find(t => t.backtestUid === 'one' && t.status === 'closed')!;
     expect(server.get(`trade-screenshots/${closed.uid}`)).toMatchObject({ chart1m: 'data:1', backtestUid: 'one' });
     expect(await counted()).toBe(2);
 
     expect(await s().deleteBacktest('one', yes)).toBeNull();
-    expect(server.backups[0].records['trade-screenshots']).toEqual({});   // the server's own are in it already
     expect(names()).toEqual(['two']);
     expect(server.get('backtests/one')).toHaveProperty('deletedAt');
     expect(server.all('trades').filter(t => t.backtestUid === 'one').every(t => t.deletedAt)).toBe(true);
     expect([server.get(`trade-screenshots/${closed.uid}`), server.get('backtest-drawings/one')]).toEqual([undefined, undefined]);
     expect(belongings('two')).toEqual(other);
     expect(await counted()).toBe(1);
-    expect(await db.tradeScreenshots.count()).toBe(1);
 
-    // The other profile still has its copies.
+    // The other profile.
     await Promise.all(db.tables.map(t => t.clear()));
-    await db.trades.bulkAdd(theirCopies);
     const writes = server.writes.length;
     for (let i = 0; i < 2; i++) {
       await reload();
       expect(names()).toEqual(['two']);
-      expect(await localTrades('one')).toEqual([]);
       expect(await counted()).toBe(1);
     }
     expect(server.writes).toHaveLength(writes);
   });
 
-  it('makes a backup first, with what only this browser holds', async () => {
+  it('makes a backup first, of everything that goes', async () => {
     await fill('one');
-    const closed = server.all('trades').find(t => t.status === 'closed')!;
-    server.docs.delete(`trade-screenshots/${closed.uid}`);
     s().stopBacktest();
     await s().deleteBacktest('one', yes);
     const [backup] = server.backups;
     expect(backup.docs.get('backtests/one')).not.toHaveProperty('deletedAt');
     expect(backup.docs.get('backtest-drawings/one')).toBeDefined();
-    expect(Object.keys(backup.records.trades)).toHaveLength(2);
-    expect(Object.keys(backup.records['trade-screenshots'])).toEqual([closed.uid]);
+    expect([...backup.docs.keys()].filter(k => k.startsWith('trade-screenshots/'))).toHaveLength(1);
   });
 
   it.each<[string, () => void, string]>([
@@ -271,7 +260,7 @@ describe('deleting', () => {
     prepare();
     expect(await s().deleteBacktest('one', yes)).toContain(text);
     expect(server.get('backtests/one')).not.toHaveProperty('deletedAt');
-    expect(await localTrades('one')).toHaveLength(2);
+    expect(liveTrades('one')).toHaveLength(2);
     expect(names()).toEqual(['one', 'two']);
     Object.assign(server, { backupFails: false, down: false, outdated: false, delay: null });
     expect(await s().deleteBacktest('one', yes)).toBeNull();
@@ -285,7 +274,6 @@ describe('deleting', () => {
     server.loseNextAnswer = true;
     expect(await s().deleteBacktest('one', yes)).toBeNull();
     expect(names()).toEqual(['two']);
-    expect(await localTrades('one')).toEqual([]);
   });
 
   it('closes the backtest when it is the open one, and waits for its save under way', async () => {
@@ -325,30 +313,7 @@ describe('deleting', () => {
     await settle();
     await settle();
     expect(server.all('trade-screenshots')).toEqual([]);
-    expect(await db.tradeScreenshots.count()).toBe(0);
     expect(status()).toMatchObject({ unsaved: 0, refused: 0, deleted: 0 });
-  });
-
-  it('is not undone in this browser by a list of trades from just before', async () => {
-    await fill('one');
-    s().stopBacktest();
-    await settle();
-    let arrive = () => {};
-    const arrived = new Promise<void>(resolve => { arrive = resolve; });
-    const ask = globalThis.fetch;
-    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      const answer = await ask(url, init);
-      if (url !== '/api/store/trades') return answer;
-      const listed = await answer.json();
-      await arrived;
-      return { ok: true, json: async () => listed };
-    });
-    const syncing = s().syncTradesFromServer();
-    await settle();
-    await s().deleteBacktest('one', yes);
-    arrive();
-    await syncing;
-    expect(await localTrades('one')).toEqual([]);
   });
 
   it('lets a playbook go that only it used', async () => {
@@ -386,7 +351,7 @@ describe('screenshots that are ready while the backtest is opened again', () => 
     await settle();
     await settle();
     expect(s().trades[0].hasScreenshots).toBe(true);
-    await s().editTradeById(s().trades[0].id!, { comment: 'later' });
+    await s().editTrade(s().trades[0].uid!, { comment: 'later' });
     await settle();
     expect(status().refused).toBe(0);
     expect(server.all('trades')[0]).toMatchObject({ hasScreenshots: true, comment: 'later' });
@@ -399,7 +364,7 @@ describe('a backtest deleted in the other profile while it is open here', () => 
   it.each<Case>([
     ['a step', () => s().revealNext()],
     ['a closed trade', () => s().manualCloseTrade(100, lastMinute())],
-    ['a new trade', async () => { await s().removeTradeById(s().activeTrade!.id!); await trade(); }],
+    ['a new trade', async () => { await s().removeTrade(s().activeTrade!.uid!); await trade(); }],
     ['a drawing', () => s().addLine(line('late'))],
   ])('refuses %s with a message, keeps it on screen, and sends nothing again', async (_, change) => {
     await fill('one');
@@ -418,8 +383,6 @@ describe('a backtest deleted in the other profile while it is open here', () => 
     await notice.close();
     expect(s().openBacktest?.uid).toBe('one');
     expect(s().trades.length + s().lines.length).toBeGreaterThan(1);
-    expect(await localTrades('one')).toEqual([]);
-    expect(await db.tradeScreenshots.count()).toBe(1);
     expect(await counted()).toBe(1);
 
     await s().revealNext();
@@ -448,8 +411,7 @@ describe('a backtest deleted in the other profile while it is open here', () => 
     await settle();
     await settle();
     expect(server.all('trade-screenshots')).toEqual([]);
-    expect(status()).toMatchObject({ unsaved: 0, refused: 0, deleted: 1 });
-    expect([await localTrades('one'), await db.tradeScreenshots.count()]).toEqual([[], 0]);
+    expect(status()).toMatchObject({ unsaved: 0, refused: 0 });
   });
 
   it('does not count its trades once it is closed, although nothing was saved', async () => {

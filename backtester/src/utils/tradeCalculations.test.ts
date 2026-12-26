@@ -2,10 +2,6 @@ import {
   calculateRisk,
   calculateTakeProfit,
   calculatePnL,
-  weightedAveragePrice,
-  calculateLegPnL,
-  calculateLegRMultiple,
-  recalculateTradeTotals,
   createPartialExit,
   createReentry,
   updateTradeExcursions,
@@ -45,7 +41,10 @@ function makeTrade(overrides: Partial<Trade> = {}): Trade {
     initialSize,
     currentSize,
     weightedEntryPrice: entryPrice,
-    legs: [entryLeg],
+    // Part closed already, at the entry price.
+    legs: currentSize < initialSize
+      ? [entryLeg, { type: 'partial_exit' as const, time: entryLeg.time, price: entryPrice, size: initialSize - currentSize }]
+      : [entryLeg],
     status: 'active',
     backtestDate: '2026-01-01',
     createdAt: new Date('2026-01-01'),
@@ -154,107 +153,6 @@ describe('calculatePnL', () => {
 });
 
 // ============================================================
-// 4. weightedAveragePrice
-// ============================================================
-
-describe('weightedAveragePrice', () => {
-  it('returns the price when there is a single leg', () => {
-    const legs: TradeLeg[] = [
-      { tradeId: 1, type: 'entry', time: 1000, price: 100, size: 1 },
-    ];
-    expect(weightedAveragePrice(legs)).toBe(100);
-  });
-
-  it('calculates weighted average for two legs of equal size', () => {
-    const legs: TradeLeg[] = [
-      { tradeId: 1, type: 'entry', time: 1000, price: 100, size: 0.5 },
-      { tradeId: 1, type: 'reentry', time: 2000, price: 110, size: 0.5 },
-    ];
-    expect(weightedAveragePrice(legs)).toBe(105);
-  });
-
-  it('weighs larger legs more heavily', () => {
-    const legs: TradeLeg[] = [
-      { tradeId: 1, type: 'entry', time: 1000, price: 100, size: 0.75 },
-      { tradeId: 1, type: 'reentry', time: 2000, price: 120, size: 0.25 },
-    ];
-    // (100 * 0.75 + 120 * 0.25) / (0.75 + 0.25) = (75 + 30) / 1 = 105
-    expect(weightedAveragePrice(legs)).toBe(105);
-  });
-
-  it('returns 0 for an empty array', () => {
-    expect(weightedAveragePrice([])).toBe(0);
-  });
-
-  it('returns 0 when total size is 0', () => {
-    const legs: TradeLeg[] = [
-      { tradeId: 1, type: 'entry', time: 1000, price: 100, size: 0 },
-    ];
-    expect(weightedAveragePrice(legs)).toBe(0);
-  });
-});
-
-// ============================================================
-// 5. calculateLegPnL
-// ============================================================
-
-describe('calculateLegPnL', () => {
-  it('calculates partial exit P&L for long (win)', () => {
-    // Exit half at 110, entry was 100 => (110 - 100) * 0.5 = 5
-    expect(calculateLegPnL(100, 110, 0.5, 'long')).toBe(5);
-  });
-
-  it('calculates partial exit P&L for long (loss)', () => {
-    // Exit half at 90, entry was 100 => (90 - 100) * 0.5 = -5
-    expect(calculateLegPnL(100, 90, 0.5, 'long')).toBe(-5);
-  });
-
-  it('calculates partial exit P&L for short (win)', () => {
-    // Exit half at 90, entry was 100 => (100 - 90) * 0.5 = 5
-    expect(calculateLegPnL(100, 90, 0.5, 'short')).toBe(5);
-  });
-
-  it('calculates partial exit P&L for short (loss)', () => {
-    // Exit half at 110, entry was 100 => (100 - 110) * 0.5 = -5
-    expect(calculateLegPnL(100, 110, 0.5, 'short')).toBe(-5);
-  });
-
-  it('scales linearly with size', () => {
-    expect(calculateLegPnL(100, 110, 1, 'long')).toBe(10);
-    expect(calculateLegPnL(100, 110, 0.25, 'long')).toBe(2.5);
-  });
-});
-
-// ============================================================
-// 6. calculateLegRMultiple
-// ============================================================
-
-describe('calculateLegRMultiple', () => {
-  it('returns 1 * size for a 1R winner (long)', () => {
-    // Entry 100, SL 95, exit 105 => risk = 5, pnl/unit = 5, R = 1, scaled by size 1 => 1
-    expect(calculateLegRMultiple(100, 105, 95, 1, 'long')).toBe(1);
-  });
-
-  it('returns -1 * size for a 1R loser (long)', () => {
-    expect(calculateLegRMultiple(100, 95, 95, 1, 'long')).toBe(-1);
-  });
-
-  it('returns 2 * size for a 2R winner (short)', () => {
-    // Entry 100, SL 105, exit 90 => risk = 5, pnl/unit = 10, R = 2 * 1 = 2
-    expect(calculateLegRMultiple(100, 90, 105, 1, 'short')).toBe(2);
-  });
-
-  it('scales R-multiple by leg size', () => {
-    // Entry 100, SL 95, exit 110 => risk = 5, pnl = 10, R = 2, scaled by 0.5 => 1
-    expect(calculateLegRMultiple(100, 110, 95, 0.5, 'long')).toBe(1);
-  });
-
-  it('returns 0 when risk is 0', () => {
-    expect(calculateLegRMultiple(100, 110, 100, 1, 'long')).toBe(0);
-  });
-});
-
-// ============================================================
 // 7. createPartialExit
 // ============================================================
 
@@ -272,7 +170,7 @@ describe('createPartialExit', () => {
     expect(leg.rMultiple).toBe(0.7);
 
     expect(tradeUpdates.currentSize).toBe(0.5);
-    expect(tradeUpdates.status).toBeUndefined(); // Not closed yet
+    expect(tradeUpdates.status).toBe('active'); // Not closed yet
   });
 
   it('clamps exit size to currentSize', () => {
@@ -335,8 +233,8 @@ describe('createReentry', () => {
     const trade = makeTrade({ entryPrice: 100, stopLoss: 95, initialSize: 1, currentSize: 0.5 });
     const { tradeUpdates } = createReentry(trade, 110, 2500, 0.5);
 
-    // Weighted: (100 * 1 + 110 * 0.5) / (1 + 0.5) = 155 / 1.5 = 103.333...
-    expect(tradeUpdates.weightedEntryPrice).toBeCloseTo(103.3333333, 5);
+    // Only what is open counts: (100 * 0.5 + 110 * 0.5) / 1
+    expect(tradeUpdates.weightedEntryPrice).toBe(105);
   });
 });
 
@@ -369,9 +267,8 @@ describe('Full partial management flow', () => {
     const afterReentry: Trade = { ...afterPartial, ...reentryUpdates };
 
     expect(afterReentry.currentSize).toBe(1);
-    // Weighted entry: original entry leg (size 1 at 100) + reentry leg (size 0.5 at 103)
-    // = (100 * 1 + 103 * 0.5) / (1 + 0.5) = 151.5 / 1.5 = 101
-    expect(afterReentry.weightedEntryPrice).toBe(101);
+    // Open: 0.5 at 100 and 0.5 at 103
+    expect(afterReentry.weightedEntryPrice).toBe(101.5);
 
     // Step 3: Final exit at 112
     const { tradeUpdates: finalUpdates } = createPartialExit(afterReentry, 112, 4000, 1);
@@ -380,10 +277,9 @@ describe('Full partial management flow', () => {
     expect(afterFinal.status).toBe('closed');
     expect(afterFinal.currentSize).toBe(0);
 
-    // Final leg P&L uses weighted entry of 101: (112 - 101) * 1 = 11
-    // Total realized P&L = 3.5 (partial) + 11 (final) = 14.5
-    expect(afterFinal.realizedPnl).toBe(14.5);
-    expect(afterFinal.pnl).toBe(14.5);
+    // Exits brought in 0.5 * 107 + 1 * 112 = 165.5; entries cost 100 + 0.5 * 103 = 151.5
+    expect(afterFinal.realizedPnl).toBe(14);
+    expect(afterFinal.pnl).toBe(14);
     expect(afterFinal.exitPrice).toBe(112);
     expect(afterFinal.duration).toBe(3000); // 4000 - 1000
   });
@@ -474,7 +370,7 @@ describe('updateTradeExcursions', () => {
     expect(result).toEqual({});
   });
 
-  it('scales maxRR by current position size', () => {
+  it('does not lower maxRR when part of the trade has been closed', () => {
     const trade = makeTrade({
       entryPrice: 100,
       stopLoss: 95,
@@ -488,8 +384,8 @@ describe('updateTradeExcursions', () => {
 
     // MFE = 110 - 100 = 10
     expect(result.maxFavorableExcursion).toBe(10);
-    // MaxRR = (10 / 5) * 0.5 = 1
-    expect(result.maxRR).toBe(1);
+    // MaxRR = 10 / 5 on the 1R the entry risked
+    expect(result.maxRR).toBe(2);
     // Unrealized = (105 - 100) * 0.5 = 2.5
     expect(result.unrealizedPnl).toBe(2.5);
   });
@@ -612,49 +508,6 @@ describe('closeTrade', () => {
     expect(updates.closeReason).toBe('take_profit');
     // P&L: (110 - 100) * 1 = 10
     expect(updates.realizedPnl).toBe(10);
-  });
-});
-
-// ============================================================
-// 13. recalculateTradeTotals
-// ============================================================
-
-describe('recalculateTradeTotals', () => {
-  it('computes totals from exit legs', () => {
-    const legs: TradeLeg[] = [
-      { tradeId: 1, type: 'entry', time: 1000, price: 100, size: 1 },
-      { tradeId: 1, type: 'partial_exit', time: 2000, price: 107, size: 0.5, pnl: 3.5, rMultiple: 0.7 },
-      { tradeId: 1, type: 'final_exit', time: 3000, price: 112, size: 0.5, pnl: 6, rMultiple: 1.2 },
-    ];
-    const trade = makeTrade({
-      entryPrice: 100,
-      stopLoss: 95,
-      initialSize: 1,
-      currentSize: 0,
-      direction: 'long',
-      legs,
-    });
-
-    const totals = recalculateTradeTotals(trade);
-
-    expect(totals.realizedPnl).toBe(9.5);
-    expect(totals.pnl).toBe(9.5);
-    expect(totals.rMultiple).toBe(1.9); // 0.7 + 1.2
-    expect(totals.weightedEntryPrice).toBe(100);
-    // Weighted exit: (107 * 0.5 + 112 * 0.5) / 1 = 109.5
-    expect(totals.weightedExitPrice).toBe(109.5);
-    // riskReward: |9.5 / (5 * 1)| = 1.9
-    expect(totals.riskReward).toBe(1.9);
-    // pnlPercent: (9.5 / (100 * 1)) * 100 = 9.5
-    expect(totals.pnlPercent).toBe(9.5);
-  });
-
-  it('returns undefined weightedExitPrice when no exit legs exist', () => {
-    const trade = makeTrade({ entryPrice: 100, stopLoss: 95, initialSize: 1, currentSize: 1 });
-    const totals = recalculateTradeTotals(trade);
-
-    expect(totals.weightedExitPrice).toBeUndefined();
-    expect(totals.realizedPnl).toBe(0);
   });
 });
 

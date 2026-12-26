@@ -12,6 +12,7 @@ import { resetEmaStore } from '../utils/emaStore';
 import { checkServer, useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved, watchServer } from '../utils/serverStore';
 import { useStore } from './useStore';
+import { placeTrade } from '../test/trades';
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Gold on Monday 4 November 2024, from midnight in London, always at 100. */
@@ -125,10 +126,7 @@ describe('a drawing belongs to the backtest it was made in', () => {
     await open('one');
     s().addBox(box('b', '12:00', '14:00'));
     const trade = async () => {
-      s().startMarketPlacement('long');
-      s().setPlacementStopLoss(95);
-      s().setPlacementPlaybook('pb1');
-      await s().confirmPlacement('');
+      await placeTrade({ stop: 95 });
       await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
       return s().trades.at(-1)!.metadata!;
     };

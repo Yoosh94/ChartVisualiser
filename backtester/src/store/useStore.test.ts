@@ -2,6 +2,10 @@ import { useStore } from './useStore';
 import { db } from '../db/database';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import type { Candle, BacktestState, TradePlacement } from '../types';
+import { closeNotesAtOnce, drawTrade, placeTrade, addToTrade } from '../test/trades';
+import { fillOrder } from '../utils/tradeCalculations';
+
+closeNotesAtOnce();
 
 // ---------------------------------------------------------------------------
 // Helper data
@@ -69,7 +73,6 @@ function resetStore() {
     activeTrade: null,
     placement: { ...initialPlacement },
     trades: [],
-    currentDayTrades: [],
     playbooks: [makePlaybook()],
     playbookStats: [],
     defaultRR: 2,
@@ -335,69 +338,48 @@ describe('Trade placement flow', () => {
     await useStore.getState().revealNext();
   });
 
-  it('full flow: startPlacement -> entry -> SL -> TP -> confirm', async () => {
-    const entryPrice = 100;
-    const stopLoss = 95;
-    const entryTime = day1Start;
-
+  it('full flow: startPlacement -> click -> drag -> confirm', async () => {
     // 1. Start
     useStore.getState().startPlacement('long');
     expect(useStore.getState().placement.step).toBe('entry');
     expect(useStore.getState().placement.direction).toBe('long');
     expect(useStore.getState().showTradePanel).toBe(true);
 
-    // 2. Entry
-    useStore.getState().setPlacementEntry(entryPrice, entryTime);
-    expect(useStore.getState().placement.step).toBe('stopLoss');
-    expect(useStore.getState().placement.entryPrice).toBe(entryPrice);
-    expect(useStore.getState().placement.entryTime).toBe(entryTime);
+    // 2. The click draws all three levels, the target at the default R:R of 2
+    useStore.getState().placeDraft(100, 5);
+    expect(useStore.getState().placement).toMatchObject({ step: 'draft', entryPrice: 100, stopLoss: 95, takeProfit: 110 });
 
-    // 3. Stop loss — TP is auto-calculated using defaultRR (2)
-    useStore.getState().setPlacementStopLoss(stopLoss);
-    const afterSL = useStore.getState().placement;
-    expect(afterSL.step).toBe('confirm'); // TP is only a suggestion, so there is no separate step
-    expect(afterSL.stopLoss).toBe(stopLoss);
-    // TP should be entry + risk * RR = 100 + 5 * 2 = 110
-    expect(afterSL.takeProfit).toBe(110);
+    // 3. A level moves by itself
+    useStore.getState().updateDraft({ takeProfit: 112 });
+    expect(useStore.getState().placement).toMatchObject({ entryPrice: 100, stopLoss: 95, takeProfit: 112 });
 
-    // 4. Take profit (override)
-    useStore.getState().setPlacementTakeProfit(112);
-    expect(useStore.getState().placement.step).toBe('confirm');
-    expect(useStore.getState().placement.takeProfit).toBe(112);
-
-    // 5. Confirm
-    useStore.getState().setPlacementPlaybook('pb1');
-    await useStore.getState().confirmPlacement('Test trade');
+    // 4. Confirm
+    useStore.setState({ openBacktest: makeBacktest({ symbol: 'TEST', riskAmount: 5 }) });
+    useStore.getState().updateDraft({ playbookUid: 'pb1' });
+    await useStore.getState().confirmPlacement();
 
     const state = useStore.getState();
     expect(state.placement.step).toBe('idle');
     expect(state.activeTrade).not.toBeNull();
-    expect(state.activeTrade!.entryPrice).toBe(entryPrice);
-    expect(state.activeTrade!.stopLoss).toBe(stopLoss);
+    expect(state.activeTrade!.entryPrice).toBe(100);
+    expect(state.activeTrade!.stopLoss).toBe(95);
     expect(state.activeTrade!.takeProfit).toBe(112);
     expect(state.activeTrade!.direction).toBe('long');
     // Price is 106, so buying at 100 is a limit order: pending, with no entry leg until filled
     expect(state.activeTrade!.status).toBe('pending');
     expect(state.activeTrade!.legs).toHaveLength(0);
-    expect(state.activeTrade!.comment).toBe('Test trade');
-    expect(state.activeTrade!.id).toBeDefined();
+    expect(state.activeTrade!.uid).toBeDefined();
 
-    // Verify persisted to DB
-    const dbTrades = await db.trades.toArray();
-    expect(dbTrades).toHaveLength(1);
-    expect(dbTrades[0].entryPrice).toBe(entryPrice);
+    expect(state.trades).toHaveLength(1);
+    expect(state.trades[0].entryPrice).toBe(100);
+    expect(await db.trades.count()).toBe(0);   // the server holds the only saved copy
   });
 
   it('fills a pending limit order when a later candle trades through the entry', async () => {
     await useStore.getState().goToDate(DAY1);
     await useStore.getState().revealNext(); // close 103
 
-    useStore.getState().startPlacement('long');
-    useStore.getState().setPlacementEntry(102, day1Start);
-    useStore.getState().setPlacementStopLoss(95);
-    useStore.getState().setPlacementTakeProfit(120);
-    useStore.getState().setPlacementPlaybook('pb1');
-    await useStore.getState().confirmPlacement('Limit');
+    await placeTrade({ entry: 102, stop: 95, target: 120 });
     expect(useStore.getState().activeTrade!.status).toBe('pending');
 
     await useStore.getState().revealNext(); // range 101-108 includes 102
@@ -409,18 +391,15 @@ describe('Trade placement flow', () => {
     expect(trade.legs[0]).toMatchObject({ type: 'entry', price: 102 });
   });
 
-  it('short trade placement calculates TP correctly', async () => {
+  it('short trade placement puts the stop above and the target below', () => {
     useStore.getState().startPlacement('short');
-    useStore.getState().setPlacementEntry(200, day1Start);
-    useStore.getState().setPlacementStopLoss(210); // SL above entry for short
-
-    const afterSL = useStore.getState().placement;
-    // risk = 210 - 200 = 10, TP = 200 - 10*2 = 180
-    expect(afterSL.takeProfit).toBe(180);
+    useStore.getState().placeDraft(200, 10);
+    // risk = 10, TP = 200 - 10*2 = 180
+    expect(useStore.getState().placement).toMatchObject({ stopLoss: 210, takeProfit: 180 });
   });
 
-  it('confirmPlacement does nothing without entry/SL', async () => {
-    await useStore.getState().confirmPlacement('No trade');
+  it('confirmPlacement does nothing without a draft', async () => {
+    await useStore.getState().confirmPlacement();
     expect(useStore.getState().activeTrade).toBeNull();
   });
 
@@ -430,12 +409,7 @@ describe('Trade placement flow', () => {
     const playbooks = useStore.getState().playbooks;
     const pbId = playbooks.find(p => p.name === 'Breakout')!.uid;
 
-    useStore.getState().startPlacement('long');
-    useStore.getState().setPlacementEntry(100, day1Start);
-    useStore.getState().setPlacementStopLoss(95);
-    useStore.getState().setPlacementTakeProfit(110);
-    useStore.getState().setPlacementPlaybook(pbId);
-    await useStore.getState().confirmPlacement('With playbook');
+    await placeTrade({ entry: 100, stop: 95, target: 110, playbook: pbId });
 
     const trade = useStore.getState().activeTrade!;
     expect(trade.playbookUid).toBe(pbId);
@@ -450,7 +424,7 @@ describe('Trade placement flow', () => {
 describe('cancelPlacement', () => {
   it('resets placement state to idle', () => {
     useStore.getState().startPlacement('long');
-    useStore.getState().setPlacementEntry(100, day1Start);
+    useStore.getState().placeDraft(100, 5);
 
     useStore.getState().cancelPlacement();
 
@@ -481,14 +455,15 @@ async function placeTestTrade(opts?: {
 
   await startOnDay1();
 
-  useStore.getState().startPlacement(direction);
-  useStore.getState().setPlacementEntry(entry, day1Start);
-  useStore.getState().setPlacementStopLoss(sl);
-  useStore.getState().setPlacementTakeProfit(tp);
   // A market order, so that it fills at once.
-  useStore.setState({ placement: { ...useStore.getState().placement, isMarket: true } });
-  useStore.getState().setPlacementPlaybook('pb1');
-  await useStore.getState().confirmPlacement('test', size);
+  drawTrade({ direction, entry, stop: sl, target: tp, size, playbook: 'pb1' });
+  await useStore.getState().confirmPlacement();
+  // So that it is filled at once, whatever the last price is.
+  const waiting = useStore.getState().activeTrade!;
+  if (waiting.status === 'pending') {
+    const filled = fillOrder(waiting, waiting.entryTime);
+    useStore.setState({ activeTrade: filled, trades: [filled] });
+  }
 
   return useStore.getState().activeTrade!.id!;
 }
@@ -521,9 +496,7 @@ describe('partialExitTrade', () => {
 
     expect(useStore.getState().activeTrade).toBeNull();
 
-    // Verify it's in currentDayTrades as closed
-    const dayTrades = useStore.getState().currentDayTrades;
-    const closed = dayTrades.find(t => t.status === 'closed');
+    const closed = useStore.getState().trades.find(t => t.status === 'closed');
     expect(closed).toBeDefined();
     expect(closed!.legs).toHaveLength(2);
     expect(closed!.legs[1].type).toBe('final_exit');
@@ -542,44 +515,47 @@ describe('partialExitTrade', () => {
 });
 
 // ===========================================================================
-// 11. reenterTrade
+// 11. adding to a trade
 // ===========================================================================
 
-describe('reenterTrade', () => {
+describe('adding to a trade', () => {
   it('re-entry increases currentSize and adds a reentry leg', async () => {
     await placeTestTrade();
+
+    await useStore.getState().revealNext();   // an addition needs a price shown
 
     // Partially exit first
     await useStore.getState().partialExitTrade(108, day1Start + 600, 0.5);
     expect(useStore.getState().activeTrade!.currentSize).toBe(0.5);
 
     // Re-enter
-    await useStore.getState().reenterTrade(105, day1Start + 900, 0.3, 'Re-add');
+    await addToTrade(105, 0.3);
 
     const updated = useStore.getState().activeTrade!;
     expect(updated.currentSize).toBeCloseTo(0.8);
     expect(updated.legs).toHaveLength(3);
     expect(updated.legs[2].type).toBe('reentry');
     expect(updated.legs[2].size).toBe(0.3);
-    expect(updated.legs[2].comment).toBe('Re-add');
   });
 
   it('updates weighted entry price after re-entry', async () => {
     await placeTestTrade({ entry: 100, sl: 95 });
 
+    await useStore.getState().revealNext();
+
     // Partial exit
     await useStore.getState().partialExitTrade(108, day1Start + 600, 0.5);
 
     // Re-enter at different price
-    await useStore.getState().reenterTrade(105, day1Start + 900, 0.5);
+    await addToTrade(105, 0.5);
 
     const updated = useStore.getState().activeTrade!;
-    // Weighted entry: (100*1.0 + 105*0.5) / (1.0 + 0.5) = 152.5 / 1.5 = ~101.67
-    expect(updated.weightedEntryPrice).toBeCloseTo(101.667, 2);
+    // Open: 0.5 at 100 and 0.5 at 105. The half already closed no longer counts.
+    expect(updated.weightedEntryPrice).toBeCloseTo(102.5, 5);
   });
 
   it('does nothing without an active trade', async () => {
-    await useStore.getState().reenterTrade(105, day1Start + 900, 0.5);
+    await addToTrade(105, 0.5);
     expect(useStore.getState().activeTrade).toBeNull();
   });
 });
@@ -597,16 +573,9 @@ describe('manualCloseTrade', () => {
 
     expect(useStore.getState().activeTrade).toBeNull();
 
-    // Verify the trade is updated in currentDayTrades
-    const dayTrades = useStore.getState().currentDayTrades;
-    expect(dayTrades).toHaveLength(1);
-    expect(dayTrades[0].status).toBe('closed');
-    expect(dayTrades[0].closeReason).toBe('manual');
-    expect(dayTrades[0].exitPrice).toBe(108);
-
-    // Verify persisted
-    const dbTrades = await db.trades.toArray();
-    expect(dbTrades[0].status).toBe('closed');
+    const { trades } = useStore.getState();
+    expect(trades).toHaveLength(1);
+    expect(trades[0]).toMatchObject({ status: 'closed', closeReason: 'manual', exitPrice: 108 });
   });
 
   it('does nothing without an active trade', async () => {
@@ -642,23 +611,16 @@ describe('setDefaultRR', () => {
   });
 });
 
-describe('removeTradeById', () => {
-  it('removes a trade from state and DB', async () => {
+describe('removeTrade', () => {
+  it('removes a trade from the state', async () => {
     await placeTestTrade();
     await useStore.getState().manualCloseTrade(108, day1Start + 900);
 
-    const tradeId = useStore.getState().currentDayTrades[0].id!;
+    const tradeId = useStore.getState().trades[0].uid;
 
-    // Put trade in the trades array as well (simulating loadTrades)
-    useStore.setState({ trades: [...useStore.getState().currentDayTrades] });
+    await useStore.getState().removeTrade(tradeId);
 
-    await useStore.getState().removeTradeById(tradeId);
-
-    expect(useStore.getState().currentDayTrades).toHaveLength(0);
     expect(useStore.getState().trades).toHaveLength(0);
-
-    const dbTrades = await db.trades.toArray();
-    expect(dbTrades).toHaveLength(0);
   });
 });
 

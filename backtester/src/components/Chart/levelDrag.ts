@@ -1,0 +1,99 @@
+// Price levels drawn over one chart: where they are on screen, and dragging them.
+
+import { useEffect, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import type { IChartApi, ISeriesApi } from 'lightweight-charts';
+
+export interface ChartRefs {
+  chartRef: RefObject<IChartApi | null>;
+  seriesRef: RefObject<ISeriesApi<'Candlestick'> | null>;
+  containerRef: RefObject<HTMLDivElement | null>;
+}
+
+// Whether a level is being dragged on any chart. No chart's price scale may move under the pointer then.
+let dragging = false;
+const listeners = new Set<() => void>();
+function setDragging(on: boolean): void {
+  dragging = on;
+  listeners.forEach(listener => listener());
+}
+export function useLevelDragging(): boolean {
+  return useSyncExternalStore(listener => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }, () => dragging);
+}
+
+/** Pixels on the pane: the levels, the plot area between the two scales, and the pane's own height. */
+export interface Spot { ys: number[]; width: number; plot: number; height: number }
+
+/** Where the levels are on screen now. Read every frame, because the price scale can be dragged and
+ *  nothing says when. Null until the chart can place every one. */
+export function useSpot({ chartRef, seriesRef, containerRef }: ChartRefs, prices: number[]): Spot | null {
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const wanted = JSON.stringify(prices);
+  useEffect(() => {
+    let frame = 0;
+    let shown = '';
+    const levels = JSON.parse(wanted) as number[];
+    if (!levels.length) return;
+    const read = () => {
+      const chart = chartRef.current;
+      const series = seriesRef.current;
+      if (chart && series) {
+        const ys = levels.map(p => series.priceToCoordinate(p));
+        const width = chart.timeScale().width();
+        const height = containerRef.current?.clientHeight ?? 0;
+        const plot = height - chart.timeScale().height();
+        const next = ys.includes(null) ? null : { ys: ys as number[], width, plot, height };
+        const key = JSON.stringify(next);
+        if (key !== shown) {
+          shown = key;
+          setSpot(next);
+        }
+      }
+      frame = requestAnimationFrame(read);
+    };
+    read();
+    return () => cancelAnimationFrame(frame);
+  }, [chartRef, seriesRef, containerRef, wanted]);
+  return spot?.ys.length === prices.length ? spot : null;
+}
+
+/** Leave the box being typed in, which saves what is in it, before choosing another trade takes it away.
+ *  A press on a chart may not move the focus by itself. */
+export function leaveTypedBox(pressed: Element): void {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && !pressed.contains(focused)) focused.blur();
+}
+
+/** Drag from a mouse press: the chart holds still, `move` is told the price under the pointer and the one
+ *  pressed, and `release` is called when the button is let go. */
+export function dragPrice(
+  event: ReactMouseEvent, { chartRef, seriesRef, containerRef }: ChartRefs,
+  move: (price: number, from: number) => void, release?: () => void,
+): void {
+  const chart = chartRef.current;
+  const series = seriesRef.current;
+  const container = containerRef.current;
+  if (!chart || !series || !container || event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const { top } = container.getBoundingClientRect();
+  const from = series.coordinateToPrice(event.clientY - top);
+  if (from === null) return;
+  chart.applyOptions({ handleScroll: false, handleScale: false });
+  setDragging(true);
+  const onMove = (e: MouseEvent) => {
+    const price = series.coordinateToPrice(e.clientY - top);
+    if (price !== null) move(price, from);
+  };
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    chart.applyOptions({ handleScroll: true, handleScale: true });
+    setDragging(false);
+    release?.();
+  };
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}

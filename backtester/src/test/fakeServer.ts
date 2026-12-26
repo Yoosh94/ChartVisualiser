@@ -59,7 +59,7 @@ export class FakeServer {
     await this.delay?.(url, init);
     if (this.down) throw new TypeError('fetch failed');
     const reply = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => JSON.parse(JSON.stringify(body)) });
-    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 4 } : { ok: true, storeVersion: 5, backupError: null });
+    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 6 } : { ok: true, storeVersion: 9, backupError: null });
     if (url === '/api/backups') {
       if (this.outdated) return reply({}, 404);
       if (this.backupFails) return reply({ error: 'no space' }, 500);
@@ -88,6 +88,9 @@ export class FakeServer {
     const current = this.docs.get(id);
     if (collection === 'trades' && (current?.backtestUid || doc?.backtestUid)) return reply({ error: 'belongs to a backtest' }, 409);
     if (!doc && collection === 'backtests') return reply({}, 409);
+    if (doc && collection === 'trade-screenshots' && this.docs.get(`trades/${decodeURIComponent(key)}`)?.deletedAt) {
+      return reply({ error: 'deleted', current: this.docs.get(`trades/${decodeURIComponent(key)}`) }, 409);
+    }
     if (doc && !this.outdated) {
       const name = decodeURIComponent(key);
       const owner = collection === 'trade-screenshots' ? this.docs.get(`trades/${name}`)?.backtestUid ?? doc.backtestUid : name;
@@ -98,7 +101,7 @@ export class FakeServer {
       this.docs.delete(id);
       return reply({ ok: true });
     }
-    if (['playbooks', 'backtests', 'backtest-drawings', 'emas'].includes(collection)) {
+    if (['playbooks', 'backtests', 'backtest-drawings', 'emas', 'reminders'].includes(collection)) {
       const revision = Number(current?.revision ?? 0);
       const follows = current?.saveId !== undefined && ((doc.after ?? []) as unknown[]).includes(current.saveId);
       if (current && Number(doc.revision ?? 0) !== revision && !follows) return reply({ error: 'outdated', current }, 409);
@@ -108,6 +111,7 @@ export class FakeServer {
         delete doc.drawingsRevision;
       }
       delete doc.after;
+      delete doc.tradeFormat;
       doc.revision = revision + 1;
     }
     this.docs.set(id, doc);

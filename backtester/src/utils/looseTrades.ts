@@ -4,7 +4,6 @@
 // Nothing is deleted until a new backup holds all of it. If anything is uncertain, nothing is deleted at
 // all, the user is told why, and the next page load tries again.
 
-import type { Trade } from '../types';
 import { db, dbLoadSetting, dbSaveSetting } from '../db/database';
 import { backUpBeforeRemoval, createRemoval } from './backups';
 import { loadBacktests } from './backtestStore';
@@ -15,7 +14,7 @@ const REMOVED_SETTING = 'looseTradesRemoved';
 /** A browser runs about this many requests at once; more would wait and could time out. */
 const AT_ONCE = 6;
 
-const isLoose = (trade: Trade) => !trade.backtestUid;
+const isLoose = (trade: { backtestUid?: string }) => !trade.backtestUid;
 
 /** Remove them, unless this browser has done so. Callers at the same time share one pass. */
 export const removeLooseTrades = createRemoval('removalError', async onStart => {

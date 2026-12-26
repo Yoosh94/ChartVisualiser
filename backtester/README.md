@@ -150,15 +150,17 @@ Shortcuts are disabled when typing in input fields.
 
 ## Data Storage
 
-Playbooks, backtests, their drawings, and each instrument's EMAs are stored by the local server only, in `server/data/`. Trades and tags are stored there too, with a copy in the browser's **IndexedDB**. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
+Playbooks, backtests, their trades, screenshots and drawings, and each instrument's EMAs are stored by the local server only, in `server/data/`. Tags are stored there too, with a copy in the browser's **IndexedDB**. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
 
-To clear the browser's copy, open the browser console (F12) and run:
+To clear the browser's database, open the browser console (F12) and run:
 
 ```js
 indexedDB.deleteDatabase('BacktesterDB')
 ```
 
 Then refresh the page. The app loads everything from the server again.
+
+Do not clear it while the app says that this browser's old copies of trades and screenshots, old trades or old drawings were not removed. The browser database may then hold the only copy of something.
 
 ## Resizable Panel
 

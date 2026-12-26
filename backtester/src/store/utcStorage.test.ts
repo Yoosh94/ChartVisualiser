@@ -4,6 +4,7 @@ import { makeBacktest, makePlaybook } from '../test/backtests';
 import { db } from '../db/database';
 import type { Candle, ChartBox } from '../types';
 import { convertSpan, formatInZone } from '../utils/timezone';
+import { drawTrade } from '../test/trades';
 
 // Everything saved is UTC. The chart timezone only changes how a time is displayed.
 
@@ -68,15 +69,13 @@ describe('trades', () => {
     expect(s.displayTimezoneZone).toBe('Australia/Sydney');
     await s.goToDate('2025-01-06');
     s.addBox(box());
+    await s.revealNext();   // the 10:00 minute
 
-    s.startPlacement('long');
-    s.setPlacementEntry(100, candles[0].time);
-    s.setPlacementStopLoss(95);
-    s.setPlacementPlaybook('pb1');
-    await s.confirmPlacement('test');
+    drawTrade({ entry: 100, stop: 95, playbook: 'pb1' });
+    await useStore.getState().confirmPlacement({ atMarket: true });
     await s.manualCloseTrade(101, candles[1].time);
 
-    const [trade] = await db.trades.toArray();
+    const [trade] = useStore.getState().trades;
     expect(trade).toMatchObject({ entryTime: candles[0].time, exitTime: candles[1].time });
     expect(trade.metadata!.entryZoneTags).toContain('demand');
     expect(trade.metadata!.exitZoneTags).toContain('demand');

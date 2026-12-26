@@ -16,7 +16,7 @@ describe('times sent to the AI', () => {
       replayTime: at('2024-10-07T01:01:00Z'),
       visibleCandles: [bar('2024-10-07T01:00:00Z')],
       boxes: [{ id: 'b', startTime: at('2024-10-04T01:00:00Z'), endTime: at('2024-10-04T02:00:00Z'), startPrice: 1, endPrice: 2 } as ChartBox],
-      activeTrade: { direction: 'long', entryPrice: 1, stopLoss: 0, status: 'active', entryTime: at('2024-10-04T01:00:00Z') } as Trade,
+      trades: [{ direction: 'long', entryPrice: 1, stopLoss: 0, status: 'active', entryTime: at('2024-10-04T01:00:00Z') } as Trade],
     });
 
     const context = gatherContext();

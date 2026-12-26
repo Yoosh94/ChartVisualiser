@@ -9,7 +9,15 @@ import type {
   CandlestickData,
 } from 'lightweight-charts';
 import { useStore } from '../../store/useStore';
-import type { Candle, PlacementStep, Timeframe, ChartBox, ChartLine, ChartRay, ChartFib } from '../../types';
+import DraftBox from './DraftBox';
+import TradeHandles from './TradeHandles';
+import TradeLabels from './TradeLabels';
+import { openTrades } from '../../utils/openTrades';
+import { stopLevels } from '../../utils/tradeEntries';
+import { tradeMarkers } from '../../utils/tradeMarkers';
+import { useLevelDragging } from './levelDrag';
+import { levelsToShow, widenRange } from '../../utils/levelRange';
+import type { Candle, Timeframe, ChartBox, ChartLine, ChartRay, ChartFib } from '../../types';
 import { DEFAULT_FIB_LEVELS } from '../../types';
 import { aggregateCandles, candleSpan, TIMEFRAME_SECONDS } from '../../utils/aggregation';
 import { chartAxis } from '../../utils/chartAxis';
@@ -36,7 +44,7 @@ const EXTENDED_HOURS_BAND_COLOR = 'rgba(148, 163, 184, 0.05)';
 interface ChartContainerProps {
   timeframe?: Timeframe;        // Default '1m'
   chartId?: string;             // 'left' | 'right' | 'main' — used to determine which boxes to show
-  showTradeOverlay?: boolean;   // Whether to show trade lines/markers (only on the primary chart)
+  showTradeOverlay?: boolean;   // Whether this is the primary chart, which marks where today starts
 }
 
 // Stable empty array — returning a fresh [] from a Zustand selector makes
@@ -74,22 +82,6 @@ function toCandlestickData(c: Candle): CandlestickData<Time> {
     low: c.low,
     close: c.close,
   };
-}
-
-/** A human-readable label for each placement step. */
-function placementHint(step: PlacementStep): string | null {
-  switch (step) {
-    case 'entry':
-      return 'Click to set entry price';
-    case 'stopLoss':
-      return 'Click to set stop loss';
-    case 'takeProfit':
-      return 'Click to adjust take profit';
-    case 'confirm':
-      return 'Click chart to adjust TP — use panel to confirm';
-    default:
-      return null;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -580,73 +572,6 @@ function SegmentOverlay({ x1, y1, x2, y2, color, isSelected, onSelect, onUpdate,
 }
 
 // ---------------------------------------------------------------------------
-// Draggable handle for an active/pending trade's stop-loss or take-profit. The visible line
-// itself is drawn natively by lightweight-charts (series.createPriceLine, in the price-lines
-// effect below) — createPriceLine has no drag support of its own, so this is an invisible,
-// full-width hit-region positioned over it. Y-only: a SL/TP level has no time/X component.
-// ---------------------------------------------------------------------------
-
-interface TradeLevelHandleProps {
-  y: number;               // current CSS-pixel Y position (from series.priceToCoordinate)
-  color: string;
-  label: string;           // for the title/tooltip only, e.g. "stop-loss"
-  chartRef: React.RefObject<IChartApi | null>;
-  seriesRef: React.RefObject<ISeriesApi<'Candlestick'> | null>;
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  /** Live, unpersisted update fired on every mousemove — moves the native price line in step
-   *  with the drag without hitting IndexedDB/the server on every pixel of motion. */
-  onPreview: (price: number) => void;
-  /** Fired once on mouseup with the final price — this is what actually persists. */
-  onCommit: (price: number) => void;
-}
-
-function TradeLevelHandle({ y, color, label, chartRef, seriesRef, containerRef, onPreview, onCommit }: TradeLevelHandleProps) {
-  const [dragging, setDragging] = useState(false);
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const chart = chartRef.current;
-    const series = seriesRef.current;
-    const container = containerRef.current;
-    if (!chart || !series || !container) return;
-
-    chart.applyOptions({ handleScroll: false, handleScale: false });
-    setDragging(true);
-    const rect = container.getBoundingClientRect();
-    let lastPrice: number | null = null;
-
-    const onMove = (me: MouseEvent) => {
-      const price = series.coordinateToPrice(me.clientY - rect.top);
-      if (price == null) return;
-      lastPrice = price;
-      onPreview(price);
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      chart.applyOptions({ handleScroll: true, handleScale: true });
-      setDragging(false);
-      if (lastPrice != null) onCommit(lastPrice);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  return (
-    <div
-      onMouseDown={handleMouseDown}
-      title={`Drag to move ${label}`}
-      style={{
-        position: 'absolute', left: 0, right: 0, top: y - 4, height: 8,
-        cursor: 'ns-resize', pointerEvents: 'auto', zIndex: 9,
-        background: dragging ? `${color}33` : 'transparent',
-      }}
-    />
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
@@ -700,14 +625,18 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   // How many trading days THIS pane should show (its own timeframe's configured span).
   const contextDays = useStore((s) => s.contextDaysByTimeframe[timeframe] ?? DEFAULT_CONTEXT_DAYS[timeframe]);
   const placement = useStore((s) => s.placement);
-  const activeTrade = useStore((s) => s.activeTrade);
-  const adjustActiveTradeLevels = useStore((s) => s.adjustActiveTradeLevels);
-  const currentDayTrades = useStore((s) => s.currentDayTrades);
+  const trades = useStore((s) => s.trades);
+  const chosenUid = useStore((s) => s.activeTrade?.uid);
+  const levelPreview = useStore((s) => s.levelPreview);
+  const open = useMemo(() => openTrades(trades), [trades]);
+  // As drawn: with the level being dragged where it is now.
+  const drawnTrades = useMemo(
+    () => open.map((t) => (t.uid === levelPreview?.uid ? { ...t, ...levelPreview } : t)),
+    [open, levelPreview],
+  );
   const isActive = useStore((s) => s.backtest.isActive);
 
-  const setPlacementEntry = useStore((s) => s.setPlacementEntry);
-  const setPlacementStopLoss = useStore((s) => s.setPlacementStopLoss);
-  const setPlacementTakeProfit = useStore((s) => s.setPlacementTakeProfit);
+  const placeDraft = useStore((s) => s.placeDraft);
 
   // Drawing store selectors
   const drawingMode = useStore((s) => s.drawingMode);
@@ -1051,7 +980,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     const chart = chartRef.current;
     if (!chart) return;
 
-    if (drawingMode && placement.step === 'idle') {
+    if (drawingMode && placement.step !== 'entry') {
       // Disable all mouse-driven chart interactions so drag = draw box
       chart.applyOptions({
         handleScroll: false,
@@ -1136,7 +1065,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   // Drag-based box drawing: mousedown / mousemove / mouseup
   // --------------------------------------------------------------------------
   const handleDrawMouseDown = useCallback((e: React.MouseEvent) => {
-    if (!drawingMode || placement.step !== 'idle') return;
+    if (!drawingMode || placement.step === 'entry') return;
     const container = containerRef.current;
     if (!container) return;
 
@@ -1298,16 +1227,26 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       if (!isActive) return;
 
       const series = seriesRef.current;
-      if (!series || !param.point || !param.time) return;
+      if (!series || !param.point) return;
 
       const price = series.coordinateToPrice(param.point.y);
       if (price === null) return;
+
+      // A trade can be placed right of the last candle, where there is no time. Drawings need one.
+      if (placement.step === 'entry') {
+        // The stop starts far enough off to be seen and grabbed on this chart.
+        const away = Math.min(60, (containerRef.current?.clientHeight ?? 400) * 0.12);
+        const other = series.coordinateToPrice(param.point.y + away);
+        if (other !== null) placeDraft(price, Math.abs(other - price), chartId ?? 'main');
+        return;
+      }
+      if (!param.time) return;
 
       const time = param.time as unknown as number;
 
       // Measure: two-click ruler. Transient — nothing is persisted, so it never touches the
       // drawings store; the readout simply replaces itself on the next measurement.
-      if (activeDrawingTool === 'measure' && placement.step === 'idle') {
+      if (activeDrawingTool === 'measure') {
         if (!lineDrawStart) {
           setLineDrawStart({ time: axis.toUtc(time), price });
           setMeasurement(null);
@@ -1325,7 +1264,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       }
 
       // Line/ray/fib drawing: two-click (start point → end point)
-      if ((activeDrawingTool === 'line' || activeDrawingTool === 'ray' || activeDrawingTool === 'fib') && placement.step === 'idle') {
+      if (activeDrawingTool === 'line' || activeDrawingTool === 'ray' || activeDrawingTool === 'fib') {
         if (!lineDrawStart) {
           setLineDrawStart({ time: axis.toUtc(time), price });
         } else {
@@ -1377,28 +1316,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         return;
       }
 
-      // Box drawing handled by drag — skip clicks
-      if (activeDrawingTool === 'box' && placement.step === 'idle') return;
-
-      // Trade placement
-      if (placement.step === 'idle') return;
-
-      switch (placement.step) {
-        case 'entry':
-          // `time` is on the chart's axis; store entry time in raw UTC so it matches
-          // candle/fill/exit times used everywhere else in the store.
-          setPlacementEntry(price, axis.toUtc(time));
-          break;
-        case 'stopLoss':
-          setPlacementStopLoss(price);
-          break;
-        case 'takeProfit':
-        case 'confirm':
-          setPlacementTakeProfit(price);
-          break;
-      }
     },
-    [isActive, placement.step, activeDrawingTool, drawingMode, lineDrawStart, drawingSettings, paneSymbol, timeframe, axis, addLine, addRay, addFib, setActiveDrawingTool, setPlacementEntry, setPlacementStopLoss, setPlacementTakeProfit],
+    [isActive, placement.step, activeDrawingTool, drawingMode, lineDrawStart, drawingSettings, paneSymbol, timeframe, axis, addLine, addRay, addFib, setActiveDrawingTool, placeDraft, chartId],
   );
 
   // Subscribe / unsubscribe click handler
@@ -1459,11 +1378,9 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   }, [previousDaysCandles, timeframe, contextDays, fitToContext]);
 
   // --------------------------------------------------------------------------
-  // Price lines: active trade + placement in-progress
+  // Price lines: the trade and the draft, on every chart
   // --------------------------------------------------------------------------
   useEffect(() => {
-    if (showTradeOverlay === false) return;
-
     const series = seriesRef.current;
     if (!series) return;
 
@@ -1478,11 +1395,12 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       color: string,
       title: string,
       style: LightweightCharts.LineStyle = LightweightCharts.LineStyle.Solid,
+      width: 1 | 2 = 1,
     ): void => {
       const pl = series.createPriceLine({
         price,
         color,
-        lineWidth: 1,
+        lineWidth: width,
         lineStyle: style,
         lineVisible: true,
         axisLabelVisible: true,
@@ -1491,27 +1409,27 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       priceLinesRef.current.push(pl);
     };
 
-    // --- Active trade lines (solid) ---
-    if (activeTrade && activeTrade.status === 'active') {
-      createLine(activeTrade.entryPrice, COLORS.entry, 'Entry');
-      createLine(activeTrade.stopLoss, COLORS.stopLoss, 'SL');
-      if (activeTrade.takeProfit != null) {
-        createLine(activeTrade.takeProfit, COLORS.takeProfit, 'TP');
+    // --- Open trades (solid) and waiting orders (dotted) ---
+    // With several, each line carries its trade's number, as its label does, and the chosen one's are thicker.
+    drawnTrades.forEach((trade, i) => {
+      const several = drawnTrades.length > 1;
+      const number = several ? ` ${i + 1}` : '';
+      const width = several && trade.uid === chosenUid ? 2 : 1;
+      const pending = trade.status === 'pending';
+      const style = pending ? LightweightCharts.LineStyle.Dotted : LightweightCharts.LineStyle.Solid;
+      createLine(trade.entryPrice, pending ? '#fb923c' : COLORS.entry, `${pending ? 'Pending Entry' : 'Entry'}${number}`, style, width);
+      // Each entry has its own stop, named by the entry's number when there are several.
+      for (const stop of stopLevels(open[i], levelPreview)) {
+        const which = stop.entry === undefined ? '' : ` E${stop.entry + 1}`;
+        createLine(stop.price, COLORS.stopLoss, `SL${number}${which}`, style, width);
       }
-    }
-
-    // --- Pending order lines (dotted) ---
-    if (activeTrade && activeTrade.status === 'pending') {
-      const dotted = LightweightCharts.LineStyle.Dotted;
-      createLine(activeTrade.entryPrice, '#fb923c', 'Pending Entry', dotted);
-      createLine(activeTrade.stopLoss, COLORS.stopLoss, 'SL', dotted);
-      if (activeTrade.takeProfit != null) {
-        createLine(activeTrade.takeProfit, COLORS.takeProfit, 'TP', dotted);
+      if (trade.takeProfit != null) {
+        createLine(trade.takeProfit, COLORS.takeProfit, `TP${number}`, style, width);
       }
-    }
+    });
 
-    // --- Placement in-progress lines ---
-    if (placement.step !== 'idle') {
+    // --- Draft lines (dashed) ---
+    if (placement.step === 'draft') {
       const dashed = LightweightCharts.LineStyle.Dashed;
 
       if (placement.entryPrice != null) {
@@ -1524,14 +1442,24 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         createLine(placement.takeProfit, COLORS.takeProfit, 'TP', dashed);
       }
     }
-  }, [activeTrade, placement, showTradeOverlay]);
+  }, [drawnTrades, open, levelPreview, chosenUid, placement]);
+
+  // The price scale makes room for the levels, so that each chart shows them. It goes by the saved ones,
+  // and holds still while one is dragged. A scale set by hand stays as it is.
+  const levelDragging = useLevelDragging();
+  const scaleLevels = JSON.stringify(levelsToShow(open, placement));
+  useEffect(() => {
+    if (levelDragging) return;
+    const prices = JSON.parse(scaleLevels) as number[];
+    seriesRef.current?.applyOptions({
+      autoscaleInfoProvider: (original: () => LightweightCharts.AutoscaleInfo | null) => widenRange(original(), prices),
+    });
+  }, [scaleLevels, levelDragging]);
 
   // --------------------------------------------------------------------------
-  // Markers: completed trades + day separator
+  // Markers: entries and exits on every chart, and the day separator on the primary one
   // --------------------------------------------------------------------------
   useEffect(() => {
-    if (showTradeOverlay === false) return;
-
     const series = seriesRef.current;
     if (!series) return;
 
@@ -1544,7 +1472,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       axis.toAxis(candleSpan(t, TIMEFRAME_SECONDS[timeframe], dayStartHour).start) as unknown as Time;
 
     // --- Day separator marker ---
-    if (previousDaysCandles.length > 0 && visibleCandles.length > 0) {
+    if (showTradeOverlay && previousDaysCandles.length > 0 && visibleCandles.length > 0) {
       const separatorTime = toChart(visibleCandles[0].time);
       markers.push({
         time: separatorTime,
@@ -1557,88 +1485,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       });
     }
 
-    // --- Trade markers (only for candles that have been revealed) ---
-    // Determine the latest visible timestamp so we don't show future markers
-    const lastVisibleTime = visibleCandles.length > 0
-      ? visibleCandles[visibleCandles.length - 1].time
-      : 0;
-
-    for (const trade of currentDayTrades) {
-      if (!trade.legs || trade.legs.length === 0) {
-        // Legacy trade without legs — show simple entry/exit markers
-        if (trade.status === 'closed' && trade.exitTime != null && trade.exitPrice != null) {
-          const isWin = (trade.pnl ?? 0) > 0;
-          if (trade.entryTime <= lastVisibleTime) {
-            markers.push({
-              time: toChart(trade.entryTime),
-              position: trade.direction === 'long' ? 'belowBar' : 'aboveBar',
-              shape: trade.direction === 'long' ? 'arrowUp' : 'arrowDown',
-              color: COLORS.entry,
-              id: `trade-entry-${trade.id}`,
-              text: `${trade.direction === 'long' ? 'L' : 'S'} @ ${trade.entryPrice.toFixed(priceFormat.precision)}`,
-              size: 1,
-            });
-          }
-          if (trade.exitTime <= lastVisibleTime) {
-            markers.push({
-              time: toChart(trade.exitTime),
-              position: trade.direction === 'long' ? 'aboveBar' : 'belowBar',
-              shape: isWin ? 'arrowUp' : 'arrowDown',
-              color: isWin ? COLORS.up : COLORS.down,
-              id: `trade-exit-${trade.id}`,
-              text: `${isWin ? 'W' : 'L'} @ ${trade.exitPrice.toFixed(priceFormat.precision)}`,
-              size: 1,
-            });
-          }
-        }
-        continue;
-      }
-
-      // Trade with legs — only show legs whose time is within revealed candles
-      for (let li = 0; li < trade.legs.length; li++) {
-        const leg = trade.legs[li];
-
-        // Skip legs that are in the future (not yet revealed)
-        if (leg.time > lastVisibleTime) continue;
-
-        const isEntry = leg.type === 'entry' || leg.type === 'reentry';
-        const isPartialExit = leg.type === 'partial_exit';
-        const isFinalExit = leg.type === 'final_exit';
-
-        let color: string = COLORS.entry;
-        let shape: 'arrowUp' | 'arrowDown' = trade.direction === 'long' ? 'arrowUp' : 'arrowDown';
-        let position: 'aboveBar' | 'belowBar' = trade.direction === 'long' ? 'belowBar' : 'aboveBar';
-        let label = '';
-
-        if (isEntry) {
-          color = leg.type === 'reentry' ? '#818cf8' : COLORS.entry;
-          shape = trade.direction === 'long' ? 'arrowUp' : 'arrowDown';
-          position = trade.direction === 'long' ? 'belowBar' : 'aboveBar';
-          label = `${leg.type === 'reentry' ? 'RE' : trade.direction === 'long' ? 'L' : 'S'} x${leg.size.toFixed(2)} @ ${leg.price.toFixed(priceFormat.precision)}`;
-        } else if (isPartialExit) {
-          color = '#fb923c';
-          shape = trade.direction === 'long' ? 'arrowDown' : 'arrowUp';
-          position = trade.direction === 'long' ? 'aboveBar' : 'belowBar';
-          label = `PE x${leg.size.toFixed(2)} @ ${leg.price.toFixed(priceFormat.precision)}`;
-        } else if (isFinalExit) {
-          const isWin = (trade.pnl ?? 0) > 0;
-          color = isWin ? COLORS.up : COLORS.down;
-          shape = isWin ? 'arrowUp' : 'arrowDown';
-          position = trade.direction === 'long' ? 'aboveBar' : 'belowBar';
-          label = `${isWin ? 'W' : 'L'} x${leg.size.toFixed(2)} @ ${leg.price.toFixed(priceFormat.precision)}`;
-        }
-
-        markers.push({
-          time: toChart(leg.time),
-          position,
-          shape,
-          color,
-          id: `trade-${trade.id}-leg-${li}`,
-          text: label,
-          size: isEntry && leg.type !== 'reentry' ? 1 : 0.7,
-        });
-      }
-    }
+    // Every trade of the backtest: longer charts still show the candles of earlier days.
+    markers.push(...tradeMarkers(trades, replayTime, toChart, priceFormat.precision, COLORS, allCandles[0]?.time ?? Infinity));
 
     // Sort markers by time (required by lightweight-charts).
     markers.sort((a, b) => (a.time as unknown as number) - (b.time as unknown as number));
@@ -1649,7 +1497,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     } else {
       markersPluginRef.current = LightweightCharts.createSeriesMarkers(series, markers);
     }
-  }, [currentDayTrades, previousDaysCandles, visibleCandles, showTradeOverlay, axis, timeframe, dayStartHour, priceFormat.precision]);
+  }, [trades, replayTime, allCandles, previousDaysCandles, visibleCandles, showTradeOverlay, axis, timeframe, dayStartHour, priceFormat.precision]);
 
   // --------------------------------------------------------------------------
   // EMA overlays
@@ -1703,7 +1551,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   // --------------------------------------------------------------------------
   // Hints
   // --------------------------------------------------------------------------
-  const hint = showTradeOverlay ? placementHint(placement.step) : null;
+  const hint = placement.step === 'entry' ? 'Click to set your entry price' : null;
 
   const drawHint = !drawingMode ? null
     : activeDrawingTool === 'box'
@@ -1731,7 +1579,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         style={{
           width: '100%',
           height: '100%',
-          cursor: drawingMode && placement.step === 'idle' ? 'crosshair' : undefined,
+          cursor: drawingMode && placement.step !== 'entry' ? 'crosshair' : undefined,
         }}
       />
 
@@ -1830,35 +1678,13 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         });
       })()}
 
-      {/* Draggable SL/TP handles for the active/pending trade — invisible hit-regions positioned
-          over the native price lines (createPriceLine has no drag support of its own) so you can
-          grab and move them for risk management (e.g. move to breakeven, trail a stop). */}
-      {showTradeOverlay && activeTrade && (activeTrade.status === 'active' || activeTrade.status === 'pending') && (() => {
-        const series = seriesRef.current;
-        if (!series) return null;
-        const slY = series.priceToCoordinate(activeTrade.stopLoss);
-        const tpY = activeTrade.takeProfit != null ? series.priceToCoordinate(activeTrade.takeProfit) : null;
-        return (
-          <>
-            {slY != null && (
-              <TradeLevelHandle
-                y={slY} color={COLORS.stopLoss} label="stop-loss"
-                chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}
-                onPreview={(price) => useStore.setState((s) => s.activeTrade ? { activeTrade: { ...s.activeTrade, stopLoss: price } } : {})}
-                onCommit={(price) => { void adjustActiveTradeLevels({ stopLoss: price }); }}
-              />
-            )}
-            {tpY != null && (
-              <TradeLevelHandle
-                y={tpY} color={COLORS.takeProfit} label="take-profit"
-                chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}
-                onPreview={(price) => useStore.setState((s) => s.activeTrade ? { activeTrade: { ...s.activeTrade, takeProfit: price } } : {})}
-                onCommit={(price) => { void adjustActiveTradeLevels({ takeProfit: price }); }}
-              />
-            )}
-          </>
-        );
-      })()}
+      <TradeHandles chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef} />
+      <TradeLabels chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef} chartId={chartId ?? 'main'} />
+
+      {placement.step === 'draft' && (
+        <DraftBox chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}
+          chartId={chartId ?? 'main'} isPrimary={showTradeOverlay} />
+      )}
 
       {/* Click-away deselect layer: present when a drawing is selected.
           Sits under overlays (zIndex 6) so handle clicks win, but above the chart. */}
@@ -1999,11 +1825,9 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
           }}
         >
           {hint}
-          {placement.step !== 'idle' && (
-            <span style={{ marginLeft: 8, color: COLORS.textSecondary, fontSize: 12 }}>
-              ({placement.direction.toUpperCase()})
-            </span>
-          )}
+          <span style={{ marginLeft: 8, color: COLORS.textSecondary, fontSize: 12 }}>
+            ({placement.direction.toUpperCase()})
+          </span>
         </div>
       )}
     </div>

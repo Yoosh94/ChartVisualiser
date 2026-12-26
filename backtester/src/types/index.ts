@@ -83,7 +83,6 @@ export type TradeLegType = 'entry' | 'partial_exit' | 'reentry' | 'final_exit';
  */
 export interface TradeLeg {
   id?: number;
-  tradeId: number;
   type: TradeLegType;
   time: number;       // Unix timestamp
   price: number;
@@ -91,14 +90,45 @@ export interface TradeLeg {
   pnl?: number;       // P&L for this leg (calculated on exits)
   rMultiple?: number; // R-multiple for this leg (calculated on exits)
   comment?: string;
+  /** Entries only: the entry's own stop when it filled, and the R it risks. */
+  stop?: number;
+  risk?: number;
+}
+
+export type TradeActionType =
+  | 'placed' | 'filled' | 'added' | 'partlyClosed' | 'closed' | 'cancelled' | 'entryMoved' | 'stopMoved' | 'targetMoved';
+
+/** One thing that happened to a trade. */
+export interface TradeAction {
+  type: TradeActionType;
+  /** UTC seconds, in market time. */
+  time: number;
+  /** The order's or fill's price, the exit's, or the new level of a moved entry, stop or target. */
+  price?: number;
+  size?: number;
+  /** `placed`: the stop and target of the order. `filled` and `added`: the entry's own stop. */
+  stop?: number;
+  target?: number;
+  /** `filled` and `added`: the R the entry risks. `placed`, `entryMoved` and `stopMoved`: the R a waiting
+   *  order's size risks. */
+  risk?: number;
+  /** `placed`: the R chosen, which a waiting order's size is kept to, and what 1R was worth in US dollars. */
+  chosenRisk?: number;
+  riskAmount?: number;
+  /** `filled` and `added`: the furthest price in its favour while some of it was open, for Max RR. */
+  best?: number;
+  /** `partlyClosed` and `closed`: which entry it comes out of, counted from 0. Oldest first when missing.
+   *  `stopMoved`: whose stop moved. Every entry's when missing. */
+  entry?: number;
+  /** `added`: the entry's stop is its own, not the trade's. */
+  own?: boolean;
+  comment?: string;
 }
 
 /** A single trade record */
 export interface Trade {
-  id?: number;
-  /** Stable, browser-independent id used to sync this trade (and its screenshots) across browsers
-   *  via the server. The IndexedDB `id` is auto-increment and differs per browser; `uid` does not. */
-  uid?: string;
+  /** The same in every browser. Names the trade and its screenshots. */
+  uid: string;
   /** The backtest the trade belongs to. Only trades from before backtests have none. */
   backtestUid?: string;
   datasetName: string;
@@ -127,7 +157,10 @@ export interface Trade {
   currentSize: number;         // Currently open position size
   direction: TradeDirection;
 
-  // Legs (partial entries/exits)
+  /** Everything that happened to it, in order. All its results follow from this (server/tradeResults.mjs).
+   *  Missing only in export files from before it. */
+  actions?: TradeAction[];
+  /** Its entries and exits, worked out from `actions`. */
   legs: TradeLeg[];
 
   // Results (auto-calculated, updated on each partial and final close)
@@ -182,6 +215,9 @@ export interface Backtest {
   startDate: string;
   /** US dollars per lot, round trip. */
   commission: number;
+  /** What 1R is worth in US dollars. Backtests started before it was asked have none. It can change, and
+   *  applies to entries placed afterwards. */
+  riskAmount?: number;
   /** Where replay is, in UTC seconds: the end of the last one-minute candle shown, or the start of a day
    *  none of whose candles are shown yet. */
   replayTime: number;
@@ -248,22 +284,30 @@ export interface BacktestState {
 }
 
 /** Trade placement mode */
-export type PlacementStep = 'idle' | 'entry' | 'stopLoss' | 'takeProfit' | 'confirm';
+export type PlacementStep = 'idle' | 'entry' | 'draft';
 
+/** A trade being placed: waiting for the click that sets its entry, or a draft on the charts. */
 export interface TradePlacement {
   step: PlacementStep;
   direction: TradeDirection;
   entryPrice?: number;
   stopLoss?: number;
   takeProfit?: number;
-  entryTime?: number;
-  /** True when the entry is taken at market (immediate fill at the current price) rather than a
-   *  clicked limit/stop level. Set by startMarketPlacement; forces an immediate fill on confirm. */
-  isMarket?: boolean;
+  /** The R chosen for the entry. 1 until another is chosen. */
+  risk?: number;
+  /** A typed size in lots. The R then follows it. */
+  size?: number;
+  /** The open trade this entry adds to; null for a new trade. Missing until the user has chosen, which
+   *  is asked only while there is a trade to add to. */
+  addTo?: string | null;
   /** The playbook chosen for the trade. It cannot be placed without one. */
   playbookUid?: string;
   /** What is still missing, said when the user tried to confirm. */
   problem?: string;
+  patternTags?: string[];
+  interactionTags?: string[];
+  /** The chart that shows the draft's controls: the one last clicked or dragged on. */
+  chartId?: string;
 }
 
 /** CSV column mapping for generic data import */

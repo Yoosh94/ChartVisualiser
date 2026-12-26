@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BacktestDeleted, InvalidSave, createBacktests } from './backtests.mjs';
 import { createDocIndex } from './docIndex.mjs';
 import { createDocStore, safeName } from './docStore.mjs';
+import { TRADE_FORMAT } from './tradeResults.mjs';
 
 let root;
 const fileOf = (collection, key) => path.join(root, collection, `${safeName(key)}.json`);
@@ -26,7 +27,7 @@ function start(fail = () => false, underWay = []) {
 }
 const trade = (uid, over = {}) => ({ uid, backtestUid: 'b1', status: 'active', ...over });
 const save = (server, revision, replayTime, tradeChanges = [], over = {}) =>
-  server.save('b1', { uid: 'b1', revision, replayTime, tradeChanges, ...over });
+  server.save('b1', { uid: 'b1', revision, replayTime, tradeChanges, tradeFormat: TRADE_FORMAT, ...over });
 const summary = async (server) => {
   const { backtest, trades } = await server.load('b1');
   return [backtest.replayTime, trades.map(t => `${t.uid} ${t.status}`).sort()];
@@ -54,6 +55,25 @@ it('gives back the drawings of that backtest only, and none when it never had an
   expect((await server.load('b1')).drawings).toBeNull();
   await fs.writeFile(fileOf('backtest-drawings', 'b1'), '{"lines":[{"id":"l"}],"revision":3}');
   expect((await server.load('b1')).drawings).toEqual({ lines: [{ id: 'l' }], revision: 3 });
+});
+
+it('refuses screenshots that arrive after their trade was deleted', async () => {
+  const server = start();
+  await save(server, undefined, 60, [trade('t1')]);
+  await save(server, 1, 120, [trade('t1', { deletedAt: '2026-12-26T00:00:00.000Z' })]);
+  await expect(server.saveScreenshots('t1', { chart1m: 'late', backtestUid: 'b1' })).rejects.toThrow(BacktestDeleted);
+  expect(await readJson('trade-screenshots', 't1')).toBeNull();
+});
+
+it('refuses screenshots that wait behind the delete of their trade', async () => {
+  const server = start();
+  await save(server, undefined, 60, [trade('t1')]);
+  const [, shots] = await Promise.allSettled([
+    save(server, 1, 120, [trade('t1', { deletedAt: '2026-12-26T00:00:00.000Z' })]),
+    server.saveScreenshots('t1', { chart1m: 'late', backtestUid: 'b1' }),
+  ]);
+  expect(shots.reason).toBeInstanceOf(BacktestDeleted);
+  expect(await readJson('trade-screenshots', 't1')).toBeNull();
 });
 
 it('refuses the replay time and the trades of a save from an older copy', async () => {
@@ -147,7 +167,7 @@ describe('deleting', () => {
   async function twoBacktests() {
     const server = start();
     await save(server, undefined, 60, [trade('t1'), trade('t2'), trade('gone', { deletedAt: 'before' })]);
-    await server.save('b2', { uid: 'b2', replayTime: 60, tradeChanges: [trade('u1', { backtestUid: 'b2' }), trade('u2', { backtestUid: 'b2' })] });
+    await server.save('b2', { uid: 'b2', replayTime: 60, tradeFormat: TRADE_FORMAT, tradeChanges: [trade('u1', { backtestUid: 'b2' }), trade('u2', { backtestUid: 'b2' })] });
     for (const uid of ['b1', 'b2']) await server.saveDrawings(uid, { lines: [{ id: uid }] });
     for (const uid of ['t1', 't2', 'u1']) await server.saveScreenshots(uid, { chart1m: uid, backtestUid: uid[0] === 't' ? 'b1' : 'b2' });
     // Their trades never arrived.

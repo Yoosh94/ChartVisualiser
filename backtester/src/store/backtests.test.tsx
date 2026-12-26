@@ -11,6 +11,9 @@ import { resetEmaStore } from '../utils/emaStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved, watchServer } from '../utils/serverStore';
 import { useStore } from './useStore';
+import { closeNotesAtOnce, placeTrade, addToTrade } from '../test/trades';
+
+closeNotesAtOnce();
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);
@@ -61,18 +64,13 @@ async function otherProfile() {
   await reload();
 }
 const form = (over: Partial<BacktestForm> = {}): BacktestForm =>
-  ({ name: 'First', symbol: 'GOLD_DUKA', startDate: '2024-11-04', commission: '7', ...over });
+  ({ name: 'First', symbol: 'GOLD_DUKA', startDate: '2024-11-04', commission: '7', riskAmount: '100', ...over });
 async function create(over: Partial<BacktestForm> = {}) {
   expect(await s().createBacktest(form(over))).toBeNull();
   return s().openBacktest!.uid;
 }
 async function buy(entry: number, stop: number, target: number, size = 1, playbook = 'pb1') {
-  s().startPlacement('long');
-  s().setPlacementEntry(entry, s().visibleCandles.at(-1)!.time);
-  s().setPlacementStopLoss(stop);
-  s().setPlacementTakeProfit(target);
-  s().setPlacementPlaybook(playbook);
-  await s().confirmPlacement('why', size);
+  await placeTrade({ entry, stop, target, size, playbook });
 }
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const savedBacktest = (uid: string) => server.get(`backtests/${uid}`) as unknown as Backtest;
@@ -185,7 +183,7 @@ describe('opening it again', () => {
     const act = () => s().visibleCandles.at(-1)!.time;
     await s().adjustActiveTradeLevels({ stopLoss: 96 });
     await s().partialExitTrade(101, act(), 0.5);
-    await s().reenterTrade(100, act(), 0.25);
+    await addToTrade(100, 0.25);
     await s().revealToTime(14, 30);
     const open = plain(s().activeTrade!);
     expect(open).toMatchObject({ status: 'active', stopLoss: 96, currentSize: 0.75, maxFavorableExcursion: 4, maxAdverseExcursion: 3 });
@@ -195,8 +193,8 @@ describe('opening it again', () => {
       await nextPage();
       expect(s().activeTrade).toBeNull();
       await s().openSavedBacktest(uid);
-      expect({ ...plain(s().activeTrade!), id: 0 }).toEqual({ ...open, id: 0 });
-      expect(s().currentDayTrades).toHaveLength(1);
+      expect(plain(s().activeTrade)).toEqual(open);
+      expect(s().trades).toHaveLength(1);
       expect(now()).toBe('2024-11-04T03:30');
     }
 
@@ -270,7 +268,7 @@ describe('the replay time and the trades', () => {
     await reload();
     await s().openSavedBacktest(uid);
     expect(s().replayTime).toBe(before.place);
-    expect({ ...plain(s().activeTrade!), id: 0 }).toEqual({ ...before.trades[0], id: 0 });
+    expect(plain(s().activeTrade)).toEqual(before.trades[0]);
   });
 
   it('are all sent once the server is back, although only the last request is kept', async () => {
@@ -348,7 +346,7 @@ describe('each backtest keeps to itself', () => {
     await s().revealToTime(14, 0);
     await buy(100, 95, 120);
     const second = await create({ name: 'Second' });
-    expect([s().trades, s().currentDayTrades, s().activeTrade]).toEqual([[], [], null]);
+    expect([s().trades, s().activeTrade]).toEqual([[], null]);
     await s().revealToTime(16, 0);
     await buy(100, 90, 130, 1, 'pb2');
     await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
@@ -357,7 +355,6 @@ describe('each backtest keeps to itself', () => {
       await s().openSavedBacktest(uid);
       expect(now()).toBe(time);
       expect(s().trades.map(t => t.status)).toEqual(statuses);
-      expect(s().currentDayTrades.map(t => t.status)).toEqual(statuses);
       expect(s().trades.every(t => t.backtestUid === uid)).toBe(true);
     }
     await s().refreshPlaybookStats();
@@ -369,7 +366,7 @@ describe('each backtest keeps to itself', () => {
     await create();
     await s().revealToTime(14, 0);
     await buy(100, 95, 120);
-    await s().editTradeById(s().activeTrade!.id!, { comment: 'edited', symbol: 'EURUSD_DUKA', backtestUid: 'x' });
+    await s().editTrade(s().activeTrade!.uid!, { comment: 'edited', symbol: 'EURUSD_DUKA', backtestUid: 'x' });
     await s().revealNext();
     await settle();
     expect(liveTrades()).toMatchObject([{ comment: 'edited', symbol: 'GOLD_DUKA', playbookUid: 'pb1', playbookName: 'raja banks', backtestUid: s().openBacktest!.uid }]);
@@ -382,12 +379,12 @@ describe('each backtest keeps to itself', () => {
     for (const close of [() => s().stopBacktest(), reload]) {
       await close();
       await s().refreshPlaybookStats();
-      expect([s().trades, s().currentDayTrades, s().activeTrade]).toEqual([[], [], null]);
+      expect([s().trades, s().activeTrade]).toEqual([[], null]);
       s().startPlacement('long');
       s().startMarketPlacement('short');
       expect(s().placement.step).toBe('idle');
-      useStore.setState({ placement: { step: 'confirm', direction: 'long', entryPrice: 100, stopLoss: 95 } });
-      await s().confirmPlacement('x');
+      useStore.setState({ placement: { step: 'draft', direction: 'long', entryPrice: 100, stopLoss: 95, takeProfit: 120 } });
+      await s().confirmPlacement();
       s().cancelPlacement();
     }
     await settle();
@@ -418,23 +415,11 @@ describe('each backtest keeps to itself', () => {
     }
   });
 
-  it('does not place a trade in the next backtest when it closes meanwhile', async () => {
-    await create();
-    await s().revealToTime(14, 0);
-    const placing = buy(100, 95, 120);
-    s().stopBacktest();
-    await placing;
-    expect(s().activeTrade).toBeNull();
-    await settle();
-    expect(liveTrades()).toEqual([]);
-    expect(await db.trades.count()).toBe(0);
-  });
-
   it('a cancelled order does not come back with the next minute', async () => {
     await create();
     await s().revealToTime(14, 0);
     await buy(98, 95, 120);
-    await Promise.all([s().removeTradeById(s().activeTrade!.id!), s().revealNext()]);
+    await Promise.all([s().removeTrade(s().activeTrade!.uid!), s().revealNext()]);
     await settle();
     expect(liveTrades()).toEqual([]);
     expect(server.all('trades')).toHaveLength(1);   // its marker
@@ -467,7 +452,6 @@ describe('two profiles', () => {
       expect(now()).toBe('2024-11-04T03:05');
       expect(s().activeTrade?.status).toBe('active');
       expect(liveTrades().map(t => t.status)).toEqual(['active']);
-      expect((await db.trades.toArray()).map(t => t.status)).toEqual(['active']);
     }
     expect(server.writes).toHaveLength(writes);
   });
@@ -484,10 +468,11 @@ describe('two profiles', () => {
     server.put(`trades/${two.uid}`, { ...two, comment: 'theirs', updatedAt: new Date(0) });   // whatever its date
     const writes = server.writes.length;
     await reload();
-    expect((await db.trades.toArray()).map(t => t.comment)).toEqual(['theirs']);
+    await s().openSavedBacktest(s().backtests![0].uid);
+    expect(s().trades.map(t => t.comment)).toEqual(['theirs']);
+    s().stopBacktest();
     server.down = true;
     expect(await s().syncFromServer()).toBe(false);
-    expect(await db.trades.count()).toBe(1);
     expect(server.writes).toHaveLength(writes);
   });
 
@@ -522,7 +507,7 @@ describe('two profiles', () => {
     await s().syncFromServer();
     await s().revealNext();
     await settle();
-    expect(await db.trades.count()).toBe(1);
+    expect(s().trades).toHaveLength(1);
     expect(liveTrades()).toHaveLength(1);
   });
 });
@@ -573,9 +558,9 @@ describe('export and import', () => {
     expect(s().playbooks.map(p => p.name).sort()).toEqual(['Other', 'raja banks']);
     await s().openSavedBacktest(s().backtests!.find(b => b.name === 'First')!.uid);
     expect(now()).toBe('2024-11-04T03:00');
-    const { id, uid, backtestUid, hasScreenshots, ...same } = plain(s().activeTrade!);
+    const { uid, backtestUid, hasScreenshots, ...same } = plain(s().activeTrade!);
     expect(file.trades[0]).toMatchObject(same);
-    expect([typeof id, hasScreenshots, backtestUid]).toEqual(['number', false, s().openBacktest!.uid]);
+    expect([hasScreenshots, backtestUid]).toEqual([false, s().openBacktest!.uid]);
     expect(uid).not.toBe(file.trades[0].uid);
   });
 

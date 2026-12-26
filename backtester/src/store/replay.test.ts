@@ -4,6 +4,9 @@ import { makeBacktest, makePlaybook } from '../test/backtests';
 import { db } from '../db/database';
 import { aggregateCandles } from '../utils/aggregation';
 import type { Candle, Trade } from '../types';
+import { closeNotesAtOnce, placeTrade } from '../test/trades';
+
+closeNotesAtOnce();
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);
@@ -39,14 +42,9 @@ async function open(candles: Candle[], date: string, hours?: number) {
   if (hours !== undefined) await s().revealToTime(hours, 0);
 }
 async function buy(entry: number, stop: number, target: number) {
-  s().startPlacement('long');
-  s().setPlacementEntry(entry, s().visibleCandles.at(-1)!.time);
-  s().setPlacementStopLoss(stop);
-  s().setPlacementTakeProfit(target);
-  s().setPlacementPlaybook('pb1');
-  await s().confirmPlacement('test');
+  await placeTrade({ entry, stop, target });
 }
-const savedTrade = async () => (await db.trades.toArray())[0];
+const savedTrade = async () => s().trades[0];
 
 describe('skipping to a time today', () => {
   it('shows every minute that ends by then and none after', async () => {
@@ -184,11 +182,13 @@ describe('an open trade while replay moves', () => {
     expect(s().activeTrade!.status).toBe('pending');
 
     await s().goToNextDayAtTime(14, 0);
+    expect(now()).toBe('2024-11-04T12:31');   // it stops where the order fills, for the entry note
+    await s().goToNextDayAtTime(14, 0);
 
     expect(now()).toBe('2024-11-04T16:46');
     const trade = await savedTrade();
     expect(trade).toMatchObject({ status: 'closed', entryTime: at('2024-11-04T12:30:00Z'), exitTime: at('2024-11-04T16:45:00Z') });
-    expect(s().currentDayTrades.map(t => t.id)).toEqual([trade.id]);
+    expect(s().trades.map(t => t.uid)).toEqual([trade.uid]);
   });
 
   it('gives the same result by single steps as by one skip', async () => {
@@ -200,11 +200,14 @@ describe('an open trade while replay moves', () => {
       await buy(98, 95, 120);
       await move();
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { id, uid, createdAt, updatedAt, legs, ...rest } = await savedTrade() as Trade;
+      const { uid, createdAt, updatedAt, legs, ...rest } = await savedTrade() as Trade;
       return { ...rest, legs: legs.map(l => ({ type: l.type, time: l.time, price: l.price, size: l.size })), replay: now() };
     };
     const stepped = await result(async () => { for (let i = 0; i < 400 && s().activeTrade; i++) await s().revealNext(); });
-    const skipped = await result(() => s().goToNextDayAtTime(14, 0));
+    const skipped = await result(async () => {
+      await s().goToNextDayAtTime(14, 0);   // to the fill
+      await s().goToNextDayAtTime(14, 0);
+    });
 
     expect(stepped.status).toBe('closed');
     expect(skipped).toEqual(stepped);
@@ -216,7 +219,7 @@ describe('an open trade while replay moves', () => {
     await s().goToNextDayAtTime(14, 0);
     expect(now()).toBe('2024-11-04T03:00');
     expect(s().activeTrade).toMatchObject({ status: 'active' });
-    expect(s().currentDayTrades).toHaveLength(1);
+    expect(s().trades).toHaveLength(1);
   });
 });
 
@@ -258,7 +261,7 @@ describe('acting on a trade as a move starts', () => {
     await trading(90);
     await Promise.all([s().manualCloseTrade(100, at('2024-11-01T02:59:00Z')), s().revealToTime(20, 0)]);
     expect(await savedTrade()).toMatchObject({ closeReason: 'manual', exitPrice: 100 });
-    expect(s().currentDayTrades[0]).toMatchObject({ closeReason: 'manual', exitPrice: 100 });
+    expect(s().trades[0]).toMatchObject({ closeReason: 'manual', exitPrice: 100 });
   });
 
   it('checks a partly closed trade at its new size', async () => {
@@ -301,7 +304,7 @@ describe('changing the time zone', () => {
     expect(s().backtest.currentDate).toBe('2024-11-03');
     expect(s().visibleCandles.at(-1)).toEqual(last);
     expect(s().activeTrade).toEqual(trade);
-    expect(s().currentDayTrades).toHaveLength(1);
+    expect(s().trades).toHaveLength(1);
     expect(now()).toBe('2024-11-04T03:00');
   });
 
@@ -381,46 +384,7 @@ describe('going back', () => {
     for (let i = 0; i < 4; i++) await s().goBack();
     expect(now()).toBe('2024-10-31T22:30');
     expect(await savedTrade()).toEqual(closed);
-    expect(s().currentDayTrades).toHaveLength(1);
-  });
-
-  it('shows an overnight trade again on the day it began', async () => {
-    await open(dip(week, '2024-11-04T13:05:00Z', 90), '2024-11-04', 23);
-    await buy(100, 95, 120);
-    await s().goToNextDayAtTime(14, 0);
-    expect(s().backtest.currentDate).toBe('2024-11-05');
-    s().setSkipInterval(60);
-    await s().goBack();
-    expect(s().backtest.currentDate).toBe('2024-11-04');
-    expect(s().currentDayTrades).toMatchObject([{ status: 'closed', exitTime: at('2024-11-04T13:05:00Z') }]);
-  });
-
-  it('still shows an overnight trade on the day it closed after going back and forward', async () => {
-    await open(dip(week, '2024-11-04T13:05:00Z', 90), '2024-11-04', 23);
-    await buy(100, 95, 120);
-    await s().goToNextDayAtTime(14, 0);
-    s().setSkipInterval(60);
-    await s().goBack();
-    await s().revealNext();
-    await s().revealNext();
-    expect(s().backtest.currentDate).toBe('2024-11-05');
-    expect(s().currentDayTrades).toMatchObject([{ status: 'closed', exitTime: at('2024-11-04T13:05:00Z') }]);
-    // It was over before the next day, and not begun the day before.
-    for (const date of ['2024-11-06', '2024-11-02']) {
-      await s().goToDate(date);
-      expect(s().currentDayTrades).toEqual([]);
-    }
-  });
-
-  it("shows the earlier day's trades on going back into it", async () => {
-    await open(dip(week, '2024-11-04T03:30:00Z', 90), '2024-11-04', 14);
-    await buy(100, 95, 120);
-    await s().revealToTime(20, 0);
-    await s().goToDate('2024-11-05');
-    await s().revealNext();
-    expect(s().currentDayTrades).toEqual([]);
-    await s().goBack();
-    expect(s().currentDayTrades).toMatchObject([{ status: 'closed', exitTime: at('2024-11-04T03:30:00Z') }]);
+    expect(s().trades).toHaveLength(1);
   });
 
   it('drops a trade that is still being placed', async () => {
@@ -496,11 +460,7 @@ describe("an order placed before the day's first candle", () => {
   async function order(direction: 'long' | 'short', entry: number, stop: number) {
     await open(dip(week, '2024-11-04T13:05:00Z', 95), '2024-11-05');
     expect(s().visibleCandles).toHaveLength(0);
-    s().startPlacement(direction);
-    s().setPlacementEntry(entry, at('2024-11-04T12:59:00Z'));
-    s().setPlacementStopLoss(stop);
-    s().setPlacementPlaybook('pb1');
-    await s().confirmPlacement('test');
+    await placeTrade({ direction, entry, stop });
   }
 
   it.each([['long', 96, 90], ['long', 104, 98], ['short', 104, 110], ['short', 96, 102]] as const)(
@@ -526,11 +486,7 @@ describe("an order placed before the day's first candle", () => {
   it('waits when no price was shown yet at all', async () => {
     await open(week, '2024-11-01');
     useStore.setState({ replayTime: week[0].time });
-    s().startPlacement('long');
-    s().setPlacementEntry(96, week[0].time);
-    s().setPlacementStopLoss(90);
-    s().setPlacementPlaybook('pb1');
-    await s().confirmPlacement('test');
+    await placeTrade({ entry: 96, stop: 90 });
     expect(s().activeTrade!.status).toBe('pending');
   });
 });

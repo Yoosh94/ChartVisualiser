@@ -1,40 +1,42 @@
-// What passing minutes do to the open trade or waiting order. Every way of moving replay forward
+// What passing minutes do to the open trades and waiting orders. Every way of moving replay forward
 // uses this, so one skip and many single steps give the same result.
 
 import type { Candle, Trade } from '../types';
-import { checkTradeHit, closeTrade, updateTradeExcursions } from './tradeCalculations';
+import { closeHits, fillOrder, updateTradeExcursions } from './tradeCalculations';
 
-/** Check one minute, in order: fill, then stop, then target. */
+/** Whether something of the trade was closed between these two states of it. */
+export const gaveUp = (before: Trade, after: Trade): boolean =>
+  after.status === 'closed' || (before.status === 'active' && after.currentSize < before.currentSize);
+
+/** Whether a waiting order filled between these two states of it. Replay stops there, to ask for its note. */
+const filled = (before: Trade, after: Trade): boolean => before.status === 'pending' && after.status !== 'pending';
+
+/** Check one minute of one open trade or order, in order: fill, then stops, then target. */
 function passMinute(trade: Trade, candle: Candle): Trade {
   let open = trade;
   if (open.status === 'pending') {
     // The order fills when the candle trades through its price.
     if (candle.low > open.entryPrice || candle.high < open.entryPrice) return open;
-    open = {
-      ...open,
-      status: 'active',
-      entryTime: candle.time,
-      legs: [{ tradeId: open.id!, type: 'entry', time: candle.time, price: open.entryPrice, size: open.initialSize }],
-      updatedAt: new Date(),
-    };
+    open = { ...fillOrder(open, candle.time), updatedAt: new Date() };
   }
   if (open.currentSize <= 0) return open;
 
   open = { ...open, ...updateTradeExcursions(open, candle) };
-  const hit = checkTradeHit(open, candle);
-  if (!hit) return open;
-  return { ...open, ...closeTrade(open, hit === 'stop_loss' ? open.stopLoss : open.takeProfit!, candle.time, hit) };
+  return closeHits(open, candle);
 }
 
 /**
- * Check an open trade against candles[from] up to, but not including, candles[to]. `end` is where
- * replay may move to: just past the candle that closed the trade, or `to`.
+ * Check the open trades and waiting orders against candles[from] up to, but not including, candles[to],
+ * minute by minute, all of them together. `end` is where replay may move to: just past the first candle
+ * that fills an order or closes any of them or any entry of one, or `to`. Every one has then been checked up to there. `trades` come back in
+ * the order given, one that nothing happened to as the same object.
  */
-export function passMinutes(trade: Trade, candles: Candle[], from: number, to: number): { trade: Trade; end: number } {
-  let current = trade;
+export function passMinutes(trades: Trade[], candles: Candle[], from: number, to: number): { trades: Trade[]; end: number } {
+  let current = trades;
   for (let i = from; i < to; i++) {
-    current = passMinute(current, candles[i]);
-    if (current.status === 'closed') return { trade: current, end: i + 1 };
+    const before = current;
+    current = current.map(trade => passMinute(trade, candles[i]));
+    if (current.some((trade, k) => filled(before[k], trade) || gaveUp(before[k], trade))) return { trades: current, end: i + 1 };
   }
-  return { trade: current, end: to };
+  return { trades: current, end: to };
 }

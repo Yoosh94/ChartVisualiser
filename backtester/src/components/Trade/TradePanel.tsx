@@ -1,10 +1,19 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { Fragment, useState, useMemo, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
+import TradeParts from './TradeParts';
+import EntryChoice from './EntryChoice';
+import PartialForm from './PartialForm';
+import { useTradeName } from './useTradeName';
+import { addCandidates, openEntries } from '../../utils/tradeEntries';
+import { openR } from '../../../server/tradeResults.mjs';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
-import type { PlacementStep, Trade, TradeLeg, TradeMetadata, TagDefinition } from '../../types';
+import { justClosed, openTrades, tradeLabel } from '../../utils/openTrades';
+import { noteParts, noteText } from '../../utils/tradeNotes';
+import type { Trade, TagDefinition } from '../../types';
 import { lastEnded } from '../../utils/replay';
+import { tradeAsOf } from '../../utils/tradeAsOf';
 import { formatInZone } from '../../utils/timezone';
 
 // ============================================================
@@ -47,16 +56,6 @@ function fmtPrice(price: number | undefined): string {
 }
 
 // ============================================================
-// Step metadata
-// ============================================================
-
-const STEP_LABELS: { key: PlacementStep; label: string }[] = [
-  { key: 'entry', label: '1. Entry' },
-  { key: 'stopLoss', label: '2. Stop Loss' },
-  { key: 'confirm', label: '3. Confirm' },
-];
-
-// ============================================================
 // Shared inline styles
 // ============================================================
 
@@ -82,6 +81,10 @@ const baseInput: CSSProperties = {
   outline: 'none',
 };
 
+const partsToggle: CSSProperties = {
+  background: 'none', border: 'none', color: colors.blue, cursor: 'pointer', fontSize: 12, padding: '4px 0',
+};
+
 const smallButton: CSSProperties = {
   ...baseButton,
   padding: '5px 10px',
@@ -104,34 +107,6 @@ const tagButton = (isSelected: boolean, tagColor?: string): CSSProperties => ({
 // Sub-components
 // ============================================================
 
-function StepIndicator({ currentStep }: { currentStep: PlacementStep }) {
-  const currentIdx = STEP_LABELS.findIndex((s) => s.key === currentStep);
-  return (
-    <div style={{ display: 'flex', gap: 4, marginBottom: 16 }}>
-      {STEP_LABELS.map((step, idx) => {
-        const isActive = idx === currentIdx;
-        const isComplete = idx < currentIdx;
-        return (
-          <div key={step.key} style={{ flex: 1, textAlign: 'center' }}>
-            <div
-              style={{
-                height: 4,
-                borderRadius: 2,
-                background: isComplete ? colors.blue : isActive ? colors.blue : colors.border,
-                opacity: isActive ? 1 : isComplete ? 0.6 : 0.3,
-                marginBottom: 4,
-              }}
-            />
-            <span style={{ fontSize: 11, color: isActive ? colors.blue : isComplete ? colors.muted : colors.border, fontWeight: isActive ? 600 : 400 }}>
-              {step.label}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function PriceRow({ label, value, color, editable, onChange }: {
   label: string; value: number | undefined; color?: string;
   editable?: boolean; onChange?: (val: number) => void;
@@ -140,7 +115,12 @@ function PriceRow({ label, value, color, editable, onChange }: {
   React.useEffect(() => { if (value != null) setLocalValue(String(value)); }, [value]);
   const handleBlur = () => {
     const parsed = parseFloat(localValue);
-    if (!isNaN(parsed) && parsed > 0 && onChange) onChange(parsed);
+    // Leaving the box after Enter finds the old value back in it, which must not be sent again.
+    if (!isNaN(parsed) && parsed > 0 && parsed !== value && onChange) {
+      onChange(parsed);
+      // A refused level leaves the value as it was, so the box must go back to it.
+      setLocalValue(String(value));
+    }
   };
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0' }}>
@@ -172,35 +152,6 @@ function StatRow({ label, value, color }: { label: string; value: string; color?
 
 function Divider() {
   return <hr style={{ border: 'none', borderTop: `1px solid ${colors.border}`, margin: '12px 0' }} />;
-}
-
-/** Single leg display row */
-function LegRow({ leg }: { leg: TradeLeg }) {
-  const timezone = useStore((s) => s.displayTimezoneZone);
-  const isExit = leg.type === 'partial_exit' || leg.type === 'final_exit';
-  const typeLabel = leg.type === 'entry' ? 'Entry' : leg.type === 'reentry' ? 'Re-entry' : leg.type === 'partial_exit' ? 'Partial Exit' : 'Final Exit';
-  const typeColor = isExit ? (leg.pnl != null && leg.pnl >= 0 ? colors.green : colors.red) : colors.blue;
-
-  return (
-    <div style={{
-      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-      padding: '4px 0', fontSize: 12, borderBottom: `1px solid ${colors.border}`,
-    }}>
-      <div>
-        <span style={{ color: typeColor, fontWeight: 600 }}>{typeLabel}</span>
-        <span style={{ color: colors.muted, marginLeft: 6 }}>{formatInZone(leg.time, timezone)}</span>
-      </div>
-      <div style={{ textAlign: 'right' }}>
-        <span style={{ color: colors.text }}>{fmtPrice(leg.price)}</span>
-        <span style={{ color: colors.muted, marginLeft: 6 }}>x{leg.size.toFixed(2)}</span>
-        {leg.pnl != null && (
-          <span style={{ color: leg.pnl >= 0 ? colors.green : colors.red, marginLeft: 6 }}>
-            {leg.pnl >= 0 ? '+' : ''}{leg.pnl.toFixed(2)}
-          </span>
-        )}
-      </div>
-    </div>
-  );
 }
 
 /** Tag multi-select picker */
@@ -292,143 +243,97 @@ function TradePanel() {
   const timezone = useStore((s) => s.displayTimezoneZone);
   const lastPrice = useStore((s) => lastEnded(s.candles, s.replayTime)?.close);
   const {
-    placement, activeTrade, playbooks, visibleCandles, defaultRR,
-    showTradePanel, startPlacement, startMarketPlacement,
-    setPlacementEntry, setPlacementStopLoss, setPlacementTakeProfit, setPlacementPlaybook,
-    confirmPlacement, cancelPlacement, manualCloseTrade,
-    partialExitTrade, reenterTrade, adjustActiveTradeLevels, editTradeById,
+    placement, activeTrade, playbooks, visibleCandles, defaultRR, openBacktest,
+    showTradePanel, startPlacement, startMarketPlacement, updateDraft,
+    cancelPlacement, manualCloseTrade, setRiskAmount,
+    startAddition, adjustActiveTradeLevels, editTrade,
     setDefaultRR, setShowTradePanel,
     tagDefinitions, zoneTags, patternTags, interactionTags,
     addTagDefinition, removeTagDefinition,
-    currentDayTrades,
+    trades, chooseTrade,
   } = useStore();
+  const open = openTrades(trades);
+  const nameOf = useTradeName();
 
-  const [comment, setComment] = useState('');
-  const [positionSize, setPositionSize] = useState(1.0);
-  const [riskAmount, setRiskAmount] = useState<number>(0);
+  // The tags of the draft are kept with it, to be saved when it is confirmed on a chart.
+  const selectedPatternTags = placement.patternTags ?? [];
+  const selectedInteractionTags = placement.interactionTags ?? [];
+  /** 1R as being typed; null shows the saved amount. */
+  const [riskDraft, setRiskDraft] = useState<string | null>(null);
   const [showTagManager, setShowTagManager] = useState(false);
-
-  // New tag state
-  const [selectedPatternTags, setSelectedPatternTags] = useState<string[]>([]);
-  const [selectedInteractionTags, setSelectedInteractionTags] = useState<string[]>([]);
 
   // Close dialog
   const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [manualExitPrice, setManualExitPrice] = useState('');
 
-  // Partial exit dialog
   const [showPartialDialog, setShowPartialDialog] = useState(false);
-  const [partialExitPrice, setPartialExitPrice] = useState('');
-  const [partialExitSize, setPartialExitSize] = useState('0.5');
-  const [partialExitComment, setPartialExitComment] = useState('');
 
-  // Re-entry dialog
-  const [showReentryDialog, setShowReentryDialog] = useState(false);
-  const [reentryPrice, setReentryPrice] = useState('');
-  const [reentrySize, setReentrySize] = useState('0.5');
-  const [reentryComment, setReentryComment] = useState('');
-
-  // Last closed trade display
-  const [lastClosedTrade, setLastClosedTrade] = useState<Trade | null>(null);
+  // Last closed trades display: several can close in one minute
+  const [lastClosed, setLastClosed] = useState<Trade[]>([]);
   const [closedTradeCountdown, setClosedTradeCountdown] = useState(0);
-  const prevActiveTradeRef = useRef<Trade | null>(null);
+  const prevOpenRef = useRef<Trade[]>([]);
+  /** Whether the entries and exits are shown. */
+  const [showParts, setShowParts] = useState(false);
 
-  // When activeTrade transitions from non-null to null, capture the last closed trade
+  // When an open trade closes, capture it
   useEffect(() => {
-    const prev = prevActiveTradeRef.current;
-    prevActiveTradeRef.current = activeTrade;
+    const before = prevOpenRef.current;
+    prevOpenRef.current = openTrades(trades);
 
-    // One skip can both fill a waiting order and close it. An order closed by hand never traded.
-    if (prev && activeTrade === null) {
-      const lastClosed = currentDayTrades.find(t => t.id === prev.id && t.status === 'closed');
-      if (lastClosed && (prev.status === 'active' || lastClosed.closeReason !== 'manual')) {
-        setLastClosedTrade(lastClosed);
-        setClosedTradeCountdown(5);
-      }
+    const closed = justClosed(before, trades);
+    if (closed.length) {
+      setLastClosed(closed);
+      setClosedTradeCountdown(5);
+      setShowParts(false);   // or a card expanded before would never count down
     }
-  }, [activeTrade, currentDayTrades]);
+  }, [trades]);
 
-  // Countdown timer for last closed trade display
+  // A dialog, and what was typed in it, belongs to the trade it was opened for. Another can be chosen
+  // while it is open, also by replay closing this one. Reset while rendering, so that no dialog is ever
+  // shown over a trade it was not opened for.
+  const chosenUid = activeTrade?.uid;
+  const [dialogsFor, setDialogsFor] = useState(chosenUid);
+  if (dialogsFor !== chosenUid) {
+    setDialogsFor(chosenUid);
+    setShowCloseDialog(false);
+    setShowPartialDialog(false);
+    setShowParts(false);
+  }
+
+  // Countdown timer for last closed trade display. It waits while the trade is expanded.
   useEffect(() => {
+    if (showParts && closedTradeCountdown > 0) return;
     if (closedTradeCountdown <= 0) {
-      if (lastClosedTrade) setLastClosedTrade(null);
+      if (lastClosed.length) setLastClosed([]);
       return;
     }
     const timer = setTimeout(() => {
       setClosedTradeCountdown(prev => prev - 1);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [closedTradeCountdown, lastClosedTrade]);
+  }, [closedTradeCountdown, lastClosed, showParts]);
 
   const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
-
-  // Risk calculations during placement
-  const riskCalc = useMemo(() => {
-    const entry = placement.entryPrice;
-    const sl = placement.stopLoss;
-    const tp = placement.takeProfit;
-    if (entry == null || sl == null) return null;
-    const riskPoints = Math.abs(entry - sl);
-    const rewardPoints = tp != null ? Math.abs(tp - entry) : 0;
-    const rr = riskPoints > 0 && rewardPoints > 0 ? rewardPoints / riskPoints : 0;
-    const riskPercent = entry > 0 ? (riskPoints / entry) * 100 : 0;
-    return { riskPoints, rewardPoints, rr, riskPercent };
-  }, [placement.entryPrice, placement.stopLoss, placement.takeProfit]);
-
-  // Auto-calculate position size when risk amount is set
-  useEffect(() => {
-    if (riskAmount > 0 && placement.entryPrice != null && placement.stopLoss != null) {
-      const riskPerUnit = Math.abs(placement.entryPrice - placement.stopLoss);
-      if (riskPerUnit > 0) {
-        const calculatedSize = riskAmount / riskPerUnit;
-        setPositionSize(Math.round(calculatedSize * 100) / 100);
-      }
-    }
-  }, [riskAmount, placement.entryPrice, placement.stopLoss]);
+  // Replay can go back while the result of the last trade is still up.
+  const replayTime = useStore((s) => s.replayTime);
+  const results = lastClosed.filter((t) => !openBacktest || tradeAsOf(t, replayTime)?.status === 'closed');
 
   // Active trade live calculations
   const liveStats = useMemo(() => {
     if (!activeTrade || !lastCandle) return null;
     const currentPrice = lastCandle.close;
     const wEntry = activeTrade.weightedEntryPrice || activeTrade.entryPrice;
-    const sl = activeTrade.stopLoss;
-    const risk = Math.abs(wEntry - sl);
     const rawPnl = activeTrade.direction === 'long'
       ? (currentPrice - wEntry) * activeTrade.currentSize
       : (wEntry - currentPrice) * activeTrade.currentSize;
-    const rMultiple = risk > 0 ? rawPnl / (risk * activeTrade.initialSize) : 0;
+    // What has been closed and what is open, each entry measured against its own stop.
+    const rMultiple = (activeTrade.rMultiple ?? 0) + openR(activeTrade, currentPrice);
     const totalPnl = (activeTrade.realizedPnl || 0) + rawPnl;
     const elapsed = lastCandle.time - activeTrade.entryTime;
     return { unrealizedPnl: rawPnl, totalPnl, rMultiple, duration: elapsed };
   }, [activeTrade, lastCandle]);
 
-  // Toggle tag helper
-  const toggleTag = (_list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
-    setList(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
-  };
-
-  // Handlers
-  const handleConfirm = async () => {
-    const metadata: TradeMetadata = {
-      patternTags: selectedPatternTags,
-      entryZoneTags: [], // Auto-detected in store
-      exitZoneTags: [],
-      interactionTags: selectedInteractionTags,
-    };
-    await confirmPlacement(comment, positionSize, metadata);
-    if (useStore.getState().placement.problem) return;   // not placed, so keep what was typed
-    setComment('');
-    setPositionSize(1.0);
-    setSelectedPatternTags([]);
-    setSelectedInteractionTags([]);
-  };
-
-  const handleCancel = () => {
-    cancelPlacement();
-    setComment('');
-    setSelectedPatternTags([]);
-    setSelectedInteractionTags([]);
-  };
+  const toggled = (list: string[], id: string) => (list.includes(id) ? list.filter(t => t !== id) : [...list, id]);
 
   const handleCloseTrade = () => {
     if (!lastCandle) return;
@@ -440,61 +345,27 @@ function TradePanel() {
     if (!lastCandle) return;
     const exitPrice = manualExitPrice ? parseFloat(manualExitPrice) : lastCandle.close;
     if (isNaN(exitPrice) || exitPrice <= 0) return;
-    await manualCloseTrade(exitPrice, lastCandle.time);
+    await manualCloseTrade(exitPrice, lastCandle.time, activeTrade?.uid);
     setShowCloseDialog(false);
     setManualExitPrice('');
-  };
-
-  const handlePartialExit = () => {
-    if (!lastCandle || !activeTrade) return;
-    setPartialExitPrice(String(lastCandle.close));
-    setPartialExitSize(String(Math.min(0.5, activeTrade.currentSize)));
-    setPartialExitComment('');
-    setShowPartialDialog(true);
-  };
-
-  const handleConfirmPartialExit = async () => {
-    if (!lastCandle) return;
-    const price = parseFloat(partialExitPrice);
-    const size = parseFloat(partialExitSize);
-    if (isNaN(price) || isNaN(size) || price <= 0 || size <= 0) return;
-    await partialExitTrade(price, lastCandle.time, size, partialExitComment || undefined);
-    setShowPartialDialog(false);
-  };
-
-  const handleReentry = () => {
-    if (!lastCandle || !activeTrade) return;
-    setReentryPrice(String(lastCandle.close));
-    const maxReentry = activeTrade.initialSize - activeTrade.currentSize;
-    setReentrySize(String(Math.min(0.5, maxReentry)));
-    setReentryComment('');
-    setShowReentryDialog(true);
-  };
-
-  const handleConfirmReentry = async () => {
-    if (!lastCandle) return;
-    const price = parseFloat(reentryPrice);
-    const size = parseFloat(reentrySize);
-    if (isNaN(price) || isNaN(size) || price <= 0 || size <= 0) return;
-    await reenterTrade(price, lastCandle.time, size, reentryComment || undefined);
-    setShowReentryDialog(false);
   };
 
   if (!showTradePanel) return null;
 
   const isPlacing = placement.step !== 'idle';
+  const adding = addCandidates(trades, placement.direction).find(t => t.uid === placement.addTo);
+  const riskAmount = openBacktest?.riskAmount;
   const hasActiveTrade = activeTrade != null && activeTrade.status === 'active';
   const hasPendingTrade = activeTrade != null && activeTrade.status === 'pending';
-  const hasAnyTrade = hasActiveTrade || hasPendingTrade;
+  const stops = activeTrade ? openEntries(activeTrade) : [];
   const canPartialExit = hasActiveTrade && activeTrade!.currentSize > 0;
-  const canReenter = hasActiveTrade && activeTrade!.currentSize < activeTrade!.initialSize;
 
   const activeTradePlaybook = activeTrade && (
     <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginTop: 4 }}>
       Playbook
       <PlaybookSelect
         value={playbookOf(activeTrade, playbooks)?.uid} placeholder={playbookNameOf(activeTrade, playbooks)}
-        onChange={(playbookUid) => void editTradeById(activeTrade.id!, { playbookUid })}
+        onChange={(playbookUid) => void editTrade(activeTrade.uid, { playbookUid })}
         style={{ ...baseInput, marginTop: 4 }}
       />
     </label>
@@ -503,6 +374,8 @@ function TradePanel() {
   return (
     <>
     <style>{`
+      /* A card must keep its height in the scrolling column, not be squashed to fit. */
+      .trade-panel-body > * { flex-shrink: 0; }
       @keyframes tradePanelPulseDot {
         0%, 100% { opacity: 1; transform: scale(1); }
         50% { opacity: 0.4; transform: scale(0.75); }
@@ -531,31 +404,31 @@ function TradePanel() {
       </div>
 
       {/* Scrollable body */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
+      <div className="trade-panel-body" style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column' }}>
 
-        {/* ===== Last Closed Trade Result ===== */}
-        {!hasAnyTrade && lastClosedTrade && (
-          <div style={{
+        {/* ===== Last Closed Trade Results ===== */}
+        {results.map((closedTrade) => (
+          <div key={closedTrade.uid} style={{
             marginBottom: 16,
-            border: `2px solid ${(lastClosedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red}`,
+            border: `2px solid ${(closedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red}`,
             borderRadius: 8,
             overflow: 'hidden',
           }}>
             <div style={{
               padding: '10px 12px',
-              background: (lastClosedTrade.pnl ?? 0) >= 0
+              background: (closedTrade.pnl ?? 0) >= 0
                 ? 'rgba(74, 222, 128, 0.15)'
                 : 'rgba(248, 113, 113, 0.15)',
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
             }}>
               <span style={{
                 fontSize: 13, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1,
-                color: (lastClosedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red,
+                color: (closedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red,
               }}>
                 TRADE CLOSED
               </span>
               <span style={{ fontSize: 11, color: colors.muted }}>
-                {closedTradeCountdown}s
+                {showParts ? '' : `${closedTradeCountdown}s`}
               </span>
             </div>
 
@@ -563,50 +436,71 @@ function TradePanel() {
               <div style={{ textAlign: 'center', marginBottom: 10 }}>
                 <span style={{
                   fontSize: 14, fontWeight: 700,
-                  color: lastClosedTrade.closeReason === 'stop_loss' ? colors.red
-                    : lastClosedTrade.closeReason === 'take_profit' ? colors.green
-                    : lastClosedTrade.closeReason === 'manual' ? colors.blue
+                  color: closedTrade.closeReason === 'stop_loss' ? colors.red
+                    : closedTrade.closeReason === 'take_profit' ? colors.green
+                    : closedTrade.closeReason === 'manual' ? colors.blue
                     : colors.muted,
                 }}>
-                  {lastClosedTrade.closeReason === 'stop_loss' ? 'Stop Loss Hit'
-                    : lastClosedTrade.closeReason === 'take_profit' ? 'Take Profit Hit'
-                    : lastClosedTrade.closeReason === 'manual' ? 'Manual Close'
-                    : lastClosedTrade.closeReason === 'timeout' ? 'Timeout'
+                  {closedTrade.closeReason === 'stop_loss' ? 'Stop Loss Hit'
+                    : closedTrade.closeReason === 'take_profit' ? 'Take Profit Hit'
+                    : closedTrade.closeReason === 'manual' ? 'Manual Close'
+                    : closedTrade.closeReason === 'timeout' ? 'Timeout'
                     : 'Closed'}
                 </span>
               </div>
 
               <StatRow label="P&L"
-                value={`${(lastClosedTrade.pnl ?? 0) >= 0 ? '+' : ''}${(lastClosedTrade.pnl ?? 0).toFixed(2)} pts`}
-                color={(lastClosedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red} />
+                value={`${(closedTrade.pnl ?? 0) >= 0 ? '+' : ''}${(closedTrade.pnl ?? 0).toFixed(2)} pts`}
+                color={(closedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red} />
               <StatRow label="R-Multiple"
-                value={`${(lastClosedTrade.rMultiple ?? 0) >= 0 ? '+' : ''}${(lastClosedTrade.rMultiple ?? 0).toFixed(2)}R`}
-                color={(lastClosedTrade.rMultiple ?? 0) >= 0 ? colors.green : colors.red} />
+                value={`${(closedTrade.rMultiple ?? 0) >= 0 ? '+' : ''}${(closedTrade.rMultiple ?? 0).toFixed(2)}R`}
+                color={(closedTrade.rMultiple ?? 0) >= 0 ? colors.green : colors.red} />
               <StatRow label="Max RR"
-                value={`${(lastClosedTrade.maxRR ?? 0).toFixed(2)}R`}
+                value={`${(closedTrade.maxRR ?? 0).toFixed(2)}R`}
                 color={colors.blue} />
               <StatRow label="Potential Max RR"
-                value={`${(lastClosedTrade.potentialMaxRR ?? lastClosedTrade.maxRR ?? 0).toFixed(2)}R`}
+                value={`${(closedTrade.potentialMaxRR ?? closedTrade.maxRR ?? 0).toFixed(2)}R`}
                 color={colors.purple} />
               <StatRow label="Duration"
-                value={formatDuration(lastClosedTrade.duration ?? 0)} />
+                value={formatDuration(closedTrade.duration ?? 0)} />
+
+              <button onClick={() => setShowParts(!showParts)} aria-expanded={showParts} style={partsToggle}>
+                {showParts ? '▾' : '▸'} Entries and exits
+              </button>
+              {showParts && <TradeParts trade={closedTrade} />}
 
               {/* Show trade tags on closed trade */}
-              {lastClosedTrade.metadata && (
+              {closedTrade.metadata && (
                 <div style={{ marginTop: 6 }}>
-                  <TagDisplay label="Entry Zones" labelColor={colors.green} tagIds={lastClosedTrade.metadata.entryZoneTags || []} allTags={zoneTags} />
-                  <TagDisplay label="Exit Zones" labelColor={colors.red} tagIds={lastClosedTrade.metadata.exitZoneTags || []} allTags={zoneTags} />
-                  <TagDisplay label="Patterns" labelColor={colors.blue} tagIds={lastClosedTrade.metadata.patternTags || []} allTags={patternTags} />
-                  <TagDisplay label="Interactions" labelColor={colors.pink} tagIds={lastClosedTrade.metadata.interactionTags || []} allTags={interactionTags} />
+                  <TagDisplay label="Entry Zones" labelColor={colors.green} tagIds={closedTrade.metadata.entryZoneTags || []} allTags={zoneTags} />
+                  <TagDisplay label="Exit Zones" labelColor={colors.red} tagIds={closedTrade.metadata.exitZoneTags || []} allTags={zoneTags} />
+                  <TagDisplay label="Patterns" labelColor={colors.blue} tagIds={closedTrade.metadata.patternTags || []} allTags={patternTags} />
+                  <TagDisplay label="Interactions" labelColor={colors.pink} tagIds={closedTrade.metadata.interactionTags || []} allTags={interactionTags} />
                 </div>
               )}
             </div>
+          </div>
+        ))}
+
+        {/* ===== Which of several open trades is shown below ===== */}
+        {open.length > 1 && (
+          <div role="group" aria-label="Open trades" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 12 }}>
+            {open.map((trade, i) => (
+              <button key={trade.uid} onClick={() => chooseTrade(trade.uid)} aria-pressed={trade.uid === chosenUid}
+                style={{
+                  ...smallButton, textAlign: 'left', background: trade.uid === chosenUid ? colors.border : 'transparent',
+                  color: trade.direction === 'long' ? colors.green : colors.red,
+                  border: `1px ${trade.status === 'pending' ? 'dashed' : 'solid'} ${trade.uid === chosenUid ? colors.text : colors.border}`,
+                }}>
+                {tradeLabel(trade, playbookNameOf(trade, playbooks), i + 1)}
+              </button>
+            ))}
           </div>
         )}
 
         {/* ===== Pending Order Display ===== */}
         {hasPendingTrade && activeTrade && (
-          <div style={{
+          <div key={activeTrade.uid} style={{
             marginBottom: 16, border: `2px dashed ${colors.orange}`, borderRadius: 8, overflow: 'hidden',
           }}>
             <div style={{
@@ -641,16 +535,16 @@ function TradePanel() {
                 color={colors.orange} />
               <PriceRow label="Entry Price" value={activeTrade.entryPrice} />
               <PriceRow label="Stop Loss" value={activeTrade.stopLoss} color={colors.red}
-                editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val })} />
+                editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val }, activeTrade.uid)} />
               <PriceRow label="Take Profit" value={activeTrade.takeProfit} color={colors.green}
-                editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val })} />
+                editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val }, activeTrade.uid)} />
               {activeTradePlaybook}
               <Divider />
               <div style={{ fontSize: 12, color: colors.muted, fontStyle: 'italic' }}>
                 Waiting for next candle to reach entry price...
               </div>
               <Divider />
-              <button onClick={() => { if (activeTrade.id) void useStore.getState().removeTradeById(activeTrade.id); }}
+              <button onClick={() => { void useStore.getState().cancelOrder(activeTrade.uid); }}
                 style={{ ...baseButton, width: '100%', background: colors.red, color: '#fff', fontSize: 13 }}>
                 Cancel Order
               </button>
@@ -660,7 +554,7 @@ function TradePanel() {
 
         {/* ===== Active Trade Display ===== */}
         {hasActiveTrade && activeTrade && (
-          <>
+          <Fragment key={activeTrade.uid}>
             {/* Status banner */}
             <div style={{
               padding: '10px 12px',
@@ -703,19 +597,20 @@ function TradePanel() {
                   </span>
                 )}
               </div>
-              {riskAmount > 0 && (
-                <div style={{ marginTop: 4, fontSize: 11, color: colors.orange }}>
-                  Risk Amount: ${riskAmount.toFixed(2)}
-                </div>
-              )}
             </div>
 
             <PriceRow label="Entry" value={activeTrade.entryPrice} />
             <PriceRow label="Weighted Entry" value={activeTrade.weightedEntryPrice} color={colors.blue} />
-            <PriceRow label="Stop Loss" value={activeTrade.stopLoss} color={colors.red}
-              editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val })} />
+            {stops.length > 1 ? stops.map(entry => (
+              <PriceRow key={entry.index} label={`Stop, entry ${entry.index + 1} (${entry.open.toFixed(2)})`} value={entry.stop}
+                color={colors.red} editable
+                onChange={(val) => adjustActiveTradeLevels({ stopLoss: val }, activeTrade.uid, entry.index)} />
+            )) : (
+              <PriceRow label="Stop Loss" value={activeTrade.stopLoss} color={colors.red}
+                editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val }, activeTrade.uid)} />
+            )}
             <PriceRow label="Take Profit" value={activeTrade.takeProfit} color={colors.green}
-              editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val })} />
+              editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val }, activeTrade.uid)} />
 
             <Divider />
 
@@ -749,25 +644,23 @@ function TradePanel() {
               </>
             )}
 
-            {/* Trade legs history */}
-            {activeTrade.legs.length > 1 && (
-              <>
-                <Divider />
-                <div style={{ fontSize: 12, fontWeight: 600, color: colors.muted, marginBottom: 6 }}>Position Legs</div>
-                {activeTrade.legs.map((leg, i) => (
-                  <LegRow key={i} leg={leg} />
-                ))}
-              </>
-            )}
+            <Divider />
+            <button onClick={() => setShowParts(!showParts)} aria-expanded={showParts} style={partsToggle}>
+              {showParts ? '▾' : '▸'} Entries and exits
+            </button>
+            {showParts && <TradeParts trade={activeTrade} />}
 
-            {activeTrade.comment && (
-              <>
-                <Divider />
-                <div style={{ fontSize: 12, color: colors.muted }}>
-                  <span style={{ fontWeight: 600 }}>Note:</span> {activeTrade.comment}
-                </div>
-              </>
-            )}
+            {(['entry', 'exit'] as const).map((side) => {
+              const text = noteText(noteParts(activeTrade), side);
+              return text && (
+                <Fragment key={side}>
+                  <Divider />
+                  <div style={{ fontSize: 12, color: colors.muted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    <span style={{ fontWeight: 600 }}>{side === 'entry' ? 'Entry note:' : 'Exit note:'}</span> {text}
+                  </div>
+                </Fragment>
+              );
+            })}
 
             {activeTradePlaybook}
 
@@ -792,111 +685,24 @@ function TradePanel() {
             {/* Action buttons */}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {canPartialExit && (
-                <button onClick={handlePartialExit}
+                <button onClick={() => setShowPartialDialog(true)}
                   style={{ ...smallButton, flex: 1, background: colors.orange, color: '#000' }}>
                   Partial Exit
                 </button>
               )}
-              {canReenter && (
-                <button onClick={handleReentry}
-                  style={{ ...smallButton, flex: 1, background: colors.blue, color: '#fff' }}>
-                  Re-enter
-                </button>
-              )}
+              <button onClick={() => startAddition(activeTrade.uid)}
+                style={{ ...smallButton, flex: 1, background: colors.blue, color: '#fff' }}>
+                Add to trade
+              </button>
               <button onClick={handleCloseTrade}
                 style={{ ...smallButton, flex: canPartialExit ? undefined : 1, background: colors.red, color: '#fff', minWidth: canPartialExit ? 'auto' : '100%' }}>
                 Close All
               </button>
             </div>
 
-            {/* Partial Exit Dialog */}
             {showPartialDialog && (
-              <div style={{ background: colors.inputBg, border: `1px solid ${colors.border}`, borderRadius: 6, padding: 12, marginTop: 10 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: colors.orange, marginBottom: 8 }}>Partial Exit</div>
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Exit Price</label>
-                <input type="number" step="any" value={partialExitPrice}
-                  onChange={(e) => setPartialExitPrice(e.target.value)}
-                  style={{ ...baseInput, marginBottom: 8 }} />
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>
-                  Size to Exit (current: {activeTrade.currentSize.toFixed(2)})
-                </label>
-                <input type="number" step="0.1" min="0.1" max={activeTrade.currentSize}
-                  value={partialExitSize}
-                  onChange={(e) => setPartialExitSize(e.target.value)}
-                  style={{ ...baseInput, marginBottom: 8 }} />
-                <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
-                  {[0.25, 0.33, 0.5, 0.75].map(frac => {
-                    const size = Math.min(frac * activeTrade.initialSize, activeTrade.currentSize);
-                    return (
-                      <button key={frac} onClick={() => setPartialExitSize(size.toFixed(2))}
-                        style={{ ...smallButton, flex: 1, background: colors.border, color: colors.text, fontSize: 11 }}>
-                        {Math.round(frac * 100)}%
-                      </button>
-                    );
-                  })}
-                </div>
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Comment (optional)</label>
-                <input type="text" value={partialExitComment}
-                  onChange={(e) => setPartialExitComment(e.target.value)}
-                  placeholder="e.g., Taking profit at resistance"
-                  style={{ ...baseInput, marginBottom: 10 }} />
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={handleConfirmPartialExit}
-                    style={{ ...smallButton, flex: 1, background: colors.orange, color: '#000' }}>
-                    Confirm Exit
-                  </button>
-                  <button onClick={() => setShowPartialDialog(false)}
-                    style={{ ...smallButton, flex: 1, background: colors.border, color: colors.text }}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Re-entry Dialog */}
-            {showReentryDialog && (
-              <div style={{ background: colors.inputBg, border: `1px solid ${colors.border}`, borderRadius: 6, padding: 12, marginTop: 10 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: colors.blue, marginBottom: 8 }}>Re-enter Position</div>
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Entry Price</label>
-                <input type="number" step="any" value={reentryPrice}
-                  onChange={(e) => setReentryPrice(e.target.value)}
-                  style={{ ...baseInput, marginBottom: 8 }} />
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>
-                  Size to Add (max: {(activeTrade.initialSize - activeTrade.currentSize).toFixed(2)})
-                </label>
-                <input type="number" step="0.1" min="0.1"
-                  max={activeTrade.initialSize - activeTrade.currentSize}
-                  value={reentrySize}
-                  onChange={(e) => setReentrySize(e.target.value)}
-                  style={{ ...baseInput, marginBottom: 8 }} />
-                <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
-                  {[0.25, 0.5, 0.75, 1.0].map(frac => {
-                    const available = activeTrade.initialSize - activeTrade.currentSize;
-                    const size = Math.min(frac * activeTrade.initialSize, available);
-                    if (size <= 0) return null;
-                    return (
-                      <button key={frac} onClick={() => setReentrySize(size.toFixed(2))}
-                        style={{ ...smallButton, flex: 1, background: colors.border, color: colors.text, fontSize: 11 }}>
-                        {Math.round(frac * 100)}%
-                      </button>
-                    );
-                  })}
-                </div>
-                <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Comment (optional)</label>
-                <input type="text" value={reentryComment}
-                  onChange={(e) => setReentryComment(e.target.value)}
-                  placeholder="e.g., Re-entering on pullback"
-                  style={{ ...baseInput, marginBottom: 10 }} />
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={handleConfirmReentry}
-                    style={{ ...smallButton, flex: 1, background: colors.blue, color: '#fff' }}>
-                    Confirm Re-entry
-                  </button>
-                  <button onClick={() => setShowReentryDialog(false)}
-                    style={{ ...smallButton, flex: 1, background: colors.border, color: colors.text }}>
-                    Cancel
-                  </button>
-                </div>
+              <div style={{ background: colors.inputBg, border: `1px solid ${colors.border}`, borderRadius: 6, padding: 12, marginTop: 10, fontSize: 12, color: colors.muted }}>
+                <PartialForm trade={activeTrade} onDone={() => setShowPartialDialog(false)} />
               </div>
             )}
 
@@ -916,77 +722,54 @@ function TradePanel() {
                 </div>
               </div>
             )}
-          </>
+          </Fragment>
         )}
 
         {/* ===== Placement Flow ===== */}
-        {!hasAnyTrade && (
-          <>
+        <div style={{ order: isPlacing ? -1 : 0, marginTop: !isPlacing && open.length ? 16 : 0 }}>
             {placement.step === 'idle' && (
               <>
                 <div style={{ marginBottom: 12, fontSize: 13, color: colors.muted }}>Start a new trade:</div>
 
-                {/* Market orders — fill immediately at the current price */}
-                <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
-                  <button onClick={() => startMarketPlacement('long')} disabled={!lastCandle}
-                    title={lastCandle ? `Buy now at ${fmtPrice(lastCandle.close)}` : 'Reveal a candle first'}
-                    style={{ ...baseButton, flex: 1, background: colors.green, color: '#000', opacity: lastCandle ? 1 : 0.4, cursor: lastCandle ? 'pointer' : 'not-allowed' }}>
-                    ⚡ Market Long
-                  </button>
-                  <button onClick={() => startMarketPlacement('short')} disabled={!lastCandle}
-                    title={lastCandle ? `Sell now at ${fmtPrice(lastCandle.close)}` : 'Reveal a candle first'}
-                    style={{ ...baseButton, flex: 1, background: colors.red, color: '#fff', opacity: lastCandle ? 1 : 0.4, cursor: lastCandle ? 'pointer' : 'not-allowed' }}>
-                    ⚡ Market Short
-                  </button>
-                </div>
-                <div style={{ fontSize: 10, color: colors.muted, marginBottom: 12, textAlign: 'center' }}>
-                  {lastCandle ? `Fills now @ ${fmtPrice(lastCandle.close)}, then set your stop` : 'Reveal a candle to enable market orders'}
-                </div>
-
-                {/* Limit / stop orders — click the chart to set the entry level */}
                 <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
                   <button onClick={() => startPlacement('long')}
-                    style={{ ...baseButton, flex: 1, background: 'transparent', color: colors.green, border: `1px solid ${colors.green}` }}>Long (limit)</button>
+                    style={{ ...baseButton, flex: 1, background: colors.green, color: '#000' }}>Long</button>
                   <button onClick={() => startPlacement('short')}
-                    style={{ ...baseButton, flex: 1, background: 'transparent', color: colors.red, border: `1px solid ${colors.red}` }}>Short (limit)</button>
+                    style={{ ...baseButton, flex: 1, background: colors.red, color: '#fff' }}>Short</button>
                 </div>
-                <div style={{ fontSize: 10, color: colors.muted, marginBottom: 16, textAlign: 'center' }}>
-                  Click the chart to set your entry price
+                <div style={{ fontSize: 10, color: colors.muted, marginBottom: 12, textAlign: 'center' }}>
+                  Then click a chart to draw the trade there (or press L or S)
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+                  <button onClick={() => startMarketPlacement('long')} disabled={!lastCandle}
+                    title={lastCandle ? `Draw a long at ${lastCandle.close}` : 'Reveal a candle first'}
+                    style={{ ...baseButton, flex: 1, background: 'transparent', color: colors.green, border: `1px solid ${colors.green}`, opacity: lastCandle ? 1 : 0.4 }}>
+                    Market Long
+                  </button>
+                  <button onClick={() => startMarketPlacement('short')} disabled={!lastCandle}
+                    title={lastCandle ? `Draw a short at ${lastCandle.close}` : 'Reveal a candle first'}
+                    style={{ ...baseButton, flex: 1, background: 'transparent', color: colors.red, border: `1px solid ${colors.red}`, opacity: lastCandle ? 1 : 0.4 }}>
+                    Market Short
+                  </button>
                 </div>
 
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Default R:R</label>
+                  <label style={{ flex: 1, fontSize: 12, color: colors.muted }}>
+                    Default R:R
                     <input type="number" step="0.1" min="0.1" value={defaultRR}
                       onChange={(e) => { const val = parseFloat(e.target.value); if (!isNaN(val) && val > 0) setDefaultRR(val); }}
-                      style={{ ...baseInput, width: '100%' }} />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Risk Amt</label>
-                    <input type="number" step="1" min="0" value={riskAmount}
-                      onChange={(e) => { const val = parseFloat(e.target.value); if (!isNaN(val) && val >= 0) setRiskAmount(val); }}
-                      style={{ ...baseInput, width: '100%' }}
-                      title="Dollar/points risk amount. Set > 0 to auto-calculate position size." />
-                  </div>
-                  <div style={{ flex: 1, position: 'relative' }}>
-                    <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>
-                      Position Size
-                      {riskAmount > 0 && (
-                        <span style={{
-                          marginLeft: 4, fontSize: 9, fontWeight: 700,
-                          background: colors.blue, color: '#fff',
-                          padding: '1px 4px', borderRadius: 3, verticalAlign: 'middle',
-                        }}>AUTO</span>
-                      )}
-                    </label>
-                    <input type="number" step="0.1" min="0.1" max="10" value={positionSize}
-                      onChange={(e) => { const val = parseFloat(e.target.value); if (!isNaN(val) && val > 0) setPositionSize(val); }}
-                      readOnly={riskAmount > 0}
-                      style={{
-                        ...baseInput, width: '100%',
-                        ...(riskAmount > 0 ? { background: '#1a1a2e', color: colors.blue, cursor: 'default' } : {}),
-                      }} />
-                  </div>
+                      style={{ ...baseInput, marginTop: 4 }} />
+                  </label>
+                  <label style={{ flex: 1, fontSize: 12, color: colors.muted }}>
+                    1R (US dollars)
+                    <input type="number" step="any" min="0" value={riskDraft ?? riskAmount ?? ''} placeholder="Not set"
+                      onChange={(e) => setRiskDraft(e.target.value)}
+                      // Saved on leaving the box, not at each key, so that a half-typed amount is never used.
+                      onBlur={() => { if (riskDraft !== null) setRiskAmount(Number(riskDraft)); setRiskDraft(null); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                      style={{ ...baseInput, marginTop: 4 }} />
+                  </label>
                 </div>
               </>
             )}
@@ -997,82 +780,20 @@ function TradePanel() {
                   <span style={{
                     fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1,
                     color: placement.direction === 'long' ? colors.green : colors.red,
-                  }}>Placing {placement.isMarket ? 'market ' : ''}{placement.direction}</span>
+                  }}>{adding ? `Adding to ${nameOf(adding)}` : `Placing ${placement.direction}`}</span>
                 </div>
-
-                <StepIndicator currentStep={placement.step} />
-
-                {placement.isMarket && (
-                  <div style={{ fontSize: 12, color: colors.muted, marginBottom: 8 }}>
-                    Market entry @ {fmtPrice(placement.entryPrice)} — fills immediately on confirm.
-                  </div>
-                )}
-
+                <EntryChoice />
                 <div style={{ fontSize: 13, color: colors.blue, marginBottom: 12, fontStyle: 'italic' }}>
-                  {placement.step === 'entry' && 'Step 1: Click on the chart to set your entry price.'}
-                  {placement.step === 'stopLoss' && 'Click on the chart to set your stop loss.'}
-                  {placement.step === 'confirm' && 'TP auto-set. Click chart to adjust TP, or confirm below.'}
+                  {placement.step === 'entry'
+                    ? 'Click a chart to set your entry price.'
+                    : 'Drag the levels on any chart, then confirm beside the box.'}
                 </div>
 
-                {/* Prominent confirm button, with the playbook it needs */}
-                {placement.step === 'confirm' && (
-                  <div style={{ marginBottom: 12 }}>
-                    <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 10 }}>
-                      Playbook
-                      <PlaybookSelect value={placement.playbookUid} onChange={setPlacementPlaybook}
-                        style={{ ...baseInput, marginTop: 4, ...(placement.problem && { border: `1px solid ${colors.red}` }) }} />
-                    </label>
-                    {placement.problem && (
-                      <div role="alert" style={{ fontSize: 12, color: colors.red, marginBottom: 10 }}>{placement.problem}</div>
-                    )}
-                    <button onClick={handleConfirm}
-                      style={{
-                        ...baseButton, width: '100%', padding: '12px 16px', fontSize: 16,
-                        background: placement.direction === 'long' ? colors.green : colors.red,
-                        color: placement.direction === 'long' ? '#000' : '#fff',
-                        fontWeight: 700, letterSpacing: 0.5,
-                        boxShadow: `0 0 12px ${placement.direction === 'long' ? 'rgba(74,222,128,0.3)' : 'rgba(248,113,113,0.3)'}`,
-                      }}>
-                      CONFIRM {placement.direction.toUpperCase()} TRADE
-                    </button>
-                    <button onClick={handleCancel}
-                      style={{ ...baseButton, width: '100%', marginTop: 6, background: 'transparent', color: colors.muted, border: `1px solid ${colors.border}`, fontSize: 12 }}>
-                      Cancel
-                    </button>
-                  </div>
-                )}
-
-                <PriceRow label="Entry" value={placement.entryPrice}
-                  editable={placement.step === 'confirm'}
-                  onChange={(val) => { if (placement.entryTime != null) setPlacementEntry(val, placement.entryTime); }} />
-                <PriceRow label="Stop Loss" value={placement.stopLoss} color={colors.red}
-                  editable={placement.step === 'confirm'}
-                  onChange={(val) => setPlacementStopLoss(val)} />
-                <PriceRow label="Take Profit" value={placement.takeProfit} color={colors.green}
-                  editable={placement.step === 'confirm'}
-                  onChange={(val) => setPlacementTakeProfit(val)} />
-
-                {riskCalc && (
+                {placement.step === 'draft' && (
                   <>
-                    <Divider />
-                    <StatRow label="Risk" value={`${riskCalc.riskPoints.toFixed(2)} pts`} color={colors.red} />
-                    <StatRow label="Reward" value={riskCalc.rewardPoints > 0 ? `${riskCalc.rewardPoints.toFixed(2)} pts` : '--'} color={colors.green} />
-                    <StatRow label="R:R" value={riskCalc.rr > 0 ? `1:${riskCalc.rr.toFixed(2)}` : '--'} color={colors.blue} />
-                    <StatRow label="Risk %" value={`${riskCalc.riskPercent.toFixed(2)}%`} />
-                    <StatRow label="Risk per Unit" value={`${riskCalc.riskPoints.toFixed(2)} pts`} />
-                    {riskAmount > 0 && (
-                      <>
-                        <Divider />
-                        <StatRow label="Risk Amount" value={`$${riskAmount.toFixed(2)}`} color={colors.orange} />
-                        <StatRow label="Calculated Size" value={`${positionSize}`} color={colors.blue} />
-                      </>
-                    )}
-                  </>
-                )}
-
-                {placement.step === 'confirm' && (
-                  <>
-                    <Divider />
+                    {/* An addition is tagged as its trade is. */}
+                    {!adding && (
+                    <>
                     {/* ===== TAG SECTION ===== */}
                     <div style={{
                       marginBottom: 10, padding: 10, background: colors.inputBg,
@@ -1092,7 +813,7 @@ function TradePanel() {
                         labelColor={colors.blue}
                         tags={patternTags}
                         selectedIds={selectedPatternTags}
-                        onToggle={(id) => toggleTag(selectedPatternTags, setSelectedPatternTags, id)}
+                        onToggle={(id) => updateDraft({ patternTags: toggled(selectedPatternTags, id) })}
                         onAdd={showTagManager ? (name) => addTagDefinition(name, 'pattern', colors.blue) : undefined}
                         addPlaceholder="e.g., Engulfing, BOS..."
                       />
@@ -1103,7 +824,7 @@ function TradePanel() {
                         labelColor={colors.pink}
                         tags={interactionTags}
                         selectedIds={selectedInteractionTags}
-                        onToggle={(id) => toggleTag(selectedInteractionTags, setSelectedInteractionTags, id)}
+                        onToggle={(id) => updateDraft({ interactionTags: toggled(selectedInteractionTags, id) })}
                         onAdd={showTagManager ? (name) => addTagDefinition(name, 'interaction', colors.pink) : undefined}
                         addPlaceholder="e.g., 1st Touch, Q2..."
                       />
@@ -1139,28 +860,21 @@ function TradePanel() {
                         </div>
                       )}
                     </div>
+                    </>
+                    )}
 
-                    <div style={{ marginBottom: 12 }}>
-                      <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Comment</label>
-                      <textarea value={comment} onChange={(e) => setComment(e.target.value)}
-                        placeholder="Trade notes..." rows={3}
-                        style={{ ...baseInput, resize: 'vertical', fontFamily: 'inherit' }} />
-                    </div>
                   </>
                 )}
 
-                {placement.step !== 'confirm' && (
-                  <div style={{ marginTop: 16 }}>
-                    <button onClick={handleCancel}
-                      style={{ ...baseButton, width: '100%', background: colors.border, color: colors.text }}>
-                      Cancel Placement
-                    </button>
-                  </div>
-                )}
+                <div style={{ marginTop: 8 }}>
+                  <button onClick={cancelPlacement}
+                    style={{ ...baseButton, width: '100%', background: colors.border, color: colors.text }}>
+                    Cancel Placement
+                  </button>
+                </div>
               </>
             )}
-          </>
-        )}
+        </div>
       </div>
     </div>
     </>

@@ -1,9 +1,14 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
+import TradeParts from './TradeParts';
+import { cannotBeSaved, COPY_AND_RELOAD } from '../../utils/backtestStore';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
-import { useStore } from '../../store/useStore';
+import { useStore, type TradeShots } from '../../store/useStore';
+import { hasHappened, screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
+import { noteParts, noteText } from '../../utils/tradeNotes';
 import type { Trade, TradeMetadata } from '../../types';
 import { formatInZone } from '../../utils/timezone';
+import { checkServer, useServerStatus } from '../../utils/serverStatus';
 
 // ============================================================
 // Helpers
@@ -183,16 +188,26 @@ const detailLabel: React.CSSProperties = {
 // ============================================================
 
 function TradeExpandedRow({ trade }: { trade: Trade }) {
-  const { playbooks, zoneTags, patternTags, interactionTags, editTradeById, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
-
+  const { playbooks, zoneTags, patternTags, interactionTags, saveTradeNotes, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
+  const { trades, candles, replayTime, selectedTicker } = useStore();
+  // `trade` is what may be shown at the replay time. Screenshots and saves go by what is stored.
+  const stored = trades.find(t => t.uid === trade.uid) ?? trade;
   const [isEditing, setIsEditing] = useState(false);
-  const [editComment, setEditComment] = useState(trade.comment || '');
+  // The notes that may be shown: going back hides one with the addition or exit it is about.
+  const notes = noteParts(stored).filter(p => trade === stored || p.at === null || hasHappened(p.time, replayTime));
+  /** What has been typed in the note boxes since the edit began, by the note's `at`. */
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [problem, setProblem] = useState<'failed' | 'refused' | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** Whether the last save left out a note that was hidden. */
+  const [leftOut, setLeftOut] = useState(false);
   /** The playbook chosen since the edit began, or undefined to leave it as it is. */
   const [editPlaybookUid, setEditPlaybookUid] = useState<string>();
-  // Lazy-load the (potentially large) screenshots only when this row is expanded. Server-first
-  // (by uid) so they show even on a browser that didn't capture them, then the local cache.
-  const [shots, setShots] = useState<{ chart1m?: string; chart3m?: string; chart15m?: string } | null>(null);
+  // Lazy-load the (potentially large) screenshots from the server only when this row is expanded.
+  const [shots, setShots] = useState<TradeShots | null>(null);
   const [loadingShots, setLoadingShots] = useState(false);
+  const [shotsFailed, setShotsFailed] = useState(false);
+  const connection = useServerStatus(s => s.connection);   // to try again once the server is back
   const [enlarged, setEnlarged] = useState<{ url: string; label: string } | null>(null);
 
   useEffect(() => {
@@ -200,11 +215,14 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     if (trade.hasScreenshots) {
       setLoadingShots(true);
       loadTradeScreenshots(trade)
-        .then((rec) => { if (!cancelled) { setShots(rec); setLoadingShots(false); } })
-        .catch(() => { if (!cancelled) setLoadingShots(false); });
+        .then((rec) => { if (!cancelled) { setShots(rec); setShotsFailed(false); setLoadingShots(false); } })
+        .catch(() => {
+          void checkServer();
+          if (!cancelled) { setShotsFailed(true); setLoadingShots(false); }
+        });
     }
     return () => { cancelled = true; };
-  }, [trade.id, trade.uid, trade.hasScreenshots, loadTradeScreenshots]);
+  }, [trade.uid, trade.hasScreenshots, loadTradeScreenshots, connection]);
   const [editPatternTags, setEditPatternTags] = useState<string[]>(
     trade.metadata?.patternTags || []
   );
@@ -221,25 +239,41 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     setList(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
   };
 
+  /** Notes typed before replay went back past what they are about. They have no box until it is there again. */
+  const hidden = Object.keys(typed).filter(at => !notes.some(p => String(p.at) === at));
+
+  // They can draw prices that replay has gone back to before.
+  const shotsHidden = shots !== null
+    && replayTime < screenshotsEnd(shots, stored.exitTime, candles, selectedTicker?.years.at(-1));
+
   const handleSave = async () => {
-    const existingMeta = trade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
+    const existingMeta = stored.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
     const metadata: TradeMetadata = {
       ...existingMeta,
       patternTags: editPatternTags,
       interactionTags: editInteractionTags,
     };
 
-    await editTradeById(trade.id!, {
-      comment: editComment || undefined,
-      metadata,
-      playbookUid: editPlaybookUid,
-    });
+    const changed = notes.flatMap(p => (typed[String(p.at)] === undefined ? [] : [{ at: p.at, text: typed[String(p.at)] }]));
+    setProblem(null);
+    setSaving(true);
+    const uid = useStore.getState().openBacktest?.uid;
+    const saved = await saveTradeNotes(trade.uid, { metadata, playbookUid: editPlaybookUid }, changed);
+    setSaving(false);
+    if (!saved) {
+      setProblem(uid && cannotBeSaved(uid) ? 'refused' : 'failed');
+      return;
+    }
     setEditPlaybookUid(undefined);
-    setIsEditing(false);
+    setLeftOut(hidden.length > 0);
+    setTyped(Object.fromEntries(hidden.map(at => [at, typed[at]])));
+    if (!hidden.length) setIsEditing(false);
   };
 
   const handleCancel = () => {
-    setEditComment(trade.comment || '');
+    setTyped({});
+    setProblem(null);
+    setLeftOut(false);
     setEditPlaybookUid(undefined);
     setEditPatternTags(trade.metadata?.patternTags || []);
     setEditInteractionTags(trade.metadata?.interactionTags || []);
@@ -266,38 +300,45 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
         <div><span style={detailLabel}>Max R:R:</span>{fmt(trade.maxRR)}</div>
         <div><span style={detailLabel}>Potential Max RR:</span>{fmt(trade.potentialMaxRR)}</div>
         <div><span style={detailLabel}>Close Reason:</span>{trade.closeReason || '—'}</div>
+        {trade.status === 'active' && <div><span style={detailLabel}>Open Size:</span>{fmt(trade.currentSize)}</div>}
       </div>
+
+      <TradeParts trade={trade} />
 
       {/* Auto-captured chart screenshots */}
       {trade.hasScreenshots && (
         <div style={{ borderTop: '1px solid #333', marginTop: 8, paddingTop: 8 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: '#a0a0a0', marginBottom: 6 }}>📷 Charts</div>
-          {loadingShots ? (
+          {loadingShots && !shots ? (
             <div style={{ fontSize: 12, color: '#888' }}>Loading…</div>
+          ) : shotsHidden ? (
+            <div style={{ fontSize: 12, color: '#888' }}>Hidden, because they show prices after the replay time. Move replay on to see them.</div>
           ) : shots && (shots.chart15m || shots.chart3m || shots.chart1m) ? (
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               {shots.chart15m && (
-                <div onClick={() => setEnlarged({ url: shots.chart15m!, label: '15m — 3 days before entry → 1 day after close' })}
+                <div onClick={() => setEnlarged({ url: shots.chart15m!, label: '15m — from 3 days before entry' })}
                   style={{ cursor: 'zoom-in' }} title="Click to enlarge">
                   <img src={shots.chart15m} alt="15m chart" style={{ width: 340, height: 'auto', display: 'block', border: '1px solid #333', borderRadius: 4 }} />
-                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>15m · 3d before → 1d after close</div>
+                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>15m · from 3d before entry</div>
                 </div>
               )}
               {shots.chart3m && (
-                <div onClick={() => setEnlarged({ url: shots.chart3m!, label: '3m — ~8 hours before entry → ~4 hours after close' })}
+                <div onClick={() => setEnlarged({ url: shots.chart3m!, label: '3m — from ~8 hours before entry' })}
                   style={{ cursor: 'zoom-in' }} title="Click to enlarge">
                   <img src={shots.chart3m} alt="3m chart" style={{ width: 340, height: 'auto', display: 'block', border: '1px solid #333', borderRadius: 4 }} />
-                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>3m · ~8h before → ~4h after close</div>
+                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>3m · from ~8h before entry</div>
                 </div>
               )}
               {shots.chart1m && (
-                <div onClick={() => setEnlarged({ url: shots.chart1m!, label: '1m — 4 hours before entry → 4 hours after close' })}
+                <div onClick={() => setEnlarged({ url: shots.chart1m!, label: '1m — from ~5 hours before entry' })}
                   style={{ cursor: 'zoom-in' }} title="Click to enlarge">
                   <img src={shots.chart1m} alt="1m chart" style={{ width: 340, height: 'auto', display: 'block', border: '1px solid #333', borderRadius: 4 }} />
-                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>1m · ±4h around trade</div>
+                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>1m · from ~5h before entry</div>
                 </div>
               )}
             </div>
+          ) : shotsFailed ? (
+            <div style={{ fontSize: 12, color: '#888' }}>Screenshots cannot be loaded because the server cannot be reached.</div>
           ) : (
             <div style={{ fontSize: 12, color: '#888' }}>No screenshots stored.</div>
           )}
@@ -305,7 +346,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
       )}
 
       {/* Full-screen image viewer */}
-      {enlarged && (
+      {enlarged && !shotsHidden && (
         <div onClick={() => setEnlarged(null)}
           style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.88)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 20, cursor: 'zoom-out' }}>
           <div style={{ color: '#e0e0e0', marginBottom: 8, fontSize: 13 }}>{enlarged.label} — click anywhere to close</div>
@@ -321,10 +362,12 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
               <span style={detailLabel}>Playbook: </span>
               <span>{playbookNameOf(trade, playbooks) || '—'}</span>
             </div>
-            <div style={{ marginBottom: 6 }}>
-              <span style={detailLabel}>Comment: </span>
-              <span>{trade.comment || '—'}</span>
-            </div>
+            {(['entry', 'exit'] as const).map(side => (
+              <div key={side} style={{ marginBottom: 6, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                <span style={detailLabel}>{side === 'entry' ? 'Entry note: ' : 'Exit note: '}</span>
+                <span>{noteText(notes, side) || '—'}</span>
+              </div>
+            ))}
             {/* Show metadata tags */}
             {trade.metadata && (
               <div style={{ marginBottom: 6 }}>
@@ -515,16 +558,35 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
               </div>
             )}
 
-            {/* Comment */}
-            <div style={{ marginBottom: 8 }}>
-              <label style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 3 }}>Comment</label>
-              <textarea value={editComment} onChange={e => setEditComment(e.target.value)}
-                rows={2} style={{ ...selectStyle, width: '100%', resize: 'vertical', fontFamily: 'inherit', fontSize: 11 }} />
-            </div>
+            {/* One box for the entry note, and one for each addition and exit */}
+            {notes.map(p => {
+              const label = p.kind === 'entry' ? 'Entry note' : p.kind === 'exit' ? 'Exit note'
+                : `Note on the ${p.kind === 'addition' ? 'addition' : 'part closed'}, ${formatInZone(p.time, timezone, true)}`;
+              return (
+                <label key={String(p.at)} style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 8 }}>
+                  {label}
+                  <textarea value={typed[String(p.at)] ?? p.text} readOnly={saving}
+                    onChange={e => setTyped({ ...typed, [String(p.at)]: e.target.value })}
+                    rows={2} style={{ ...selectStyle, display: 'block', width: '100%', marginTop: 3, resize: 'vertical', fontFamily: 'inherit', fontSize: 11 }} />
+                </label>
+              );
+            })}
+
+            {problem && (
+              <div role="alert" style={{ color: '#f87171', fontSize: 12, marginBottom: 6 }}>
+                {problem === 'refused' ? COPY_AND_RELOAD
+                  : 'Your changes could not be saved yet. Your text is still here, and the app keeps trying to save it, also if you press Cancel.'}
+              </div>
+            )}
+            {leftOut && hidden.length > 0 && (
+              <div role="alert" style={{ color: '#f87171', fontSize: 12, marginBottom: 6 }}>
+                A note you typed is about something after the replay time, so it was not saved. Move replay on and save again, or press Cancel to drop it.
+              </div>
+            )}
 
             {/* Save/Cancel */}
             <div style={{ display: 'flex', gap: 6 }}>
-              <button onClick={handleSave} style={{
+              <button onClick={handleSave} disabled={saving} style={{
                 background: '#4ade80', color: '#000', border: 'none', borderRadius: 4,
                 padding: '5px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
               }}>Save</button>
@@ -546,12 +608,16 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
 
 const TradeList: React.FC = () => {
   const {
-    trades,
+    trades: storedTrades,
+    candles,
+    replayTime,
+    openBacktest,
+    displayTimezoneZone,
     playbooks,
     showTradeList,
     setShowTradeList,
     loadPlaybooks,
-    removeTradeById,
+    removeTrade,
   } = useStore();
 
   // ---- Panel height ----
@@ -573,10 +639,10 @@ const TradeList: React.FC = () => {
   const [sortDir, setSortDir] = useState<SortDir>('desc');
 
   // ---- Expanded row ----
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // ---- Delete confirmation ----
-  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // ---- Load on mount ----
   useEffect(() => {
@@ -606,6 +672,12 @@ const TradeList: React.FC = () => {
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mouseup', onMouseUp);
   }, [panelHeight]);
+
+  // Replay can have gone back to before a trade closed or began.
+  const trades = useMemo(
+    () => (openBacktest ? tradesAsOf(storedTrades, candles, replayTime, displayTimezoneZone) : storedTrades),
+    [openBacktest, storedTrades, candles, replayTime, displayTimezoneZone],
+  );
 
   // ---- Filtering ----
   const filteredTrades = useMemo(() => {
@@ -650,13 +722,14 @@ const TradeList: React.FC = () => {
 
   // ---- Summary ----
   const summary = useMemo(() => {
-    const total = filteredTrades.length;
-    const wins = filteredTrades.filter((t) => (t.pnl ?? 0) > 0).length;
+    const counted = filteredTrades.filter((t) => t.status !== 'cancelled');   // a cancelled order is no result
+    const total = counted.length;
+    const wins = counted.filter((t) => (t.pnl ?? 0) > 0).length;
     const winRate = total > 0 ? wins / total : 0;
-    const totalPnl = filteredTrades.reduce((sum, t) => sum + (t.pnl ?? 0), 0);
-    const totalR = filteredTrades.reduce((sum, t) => sum + (t.rMultiple ?? 0), 0);
+    const totalPnl = counted.reduce((sum, t) => sum + (t.pnl ?? 0), 0);
+    const totalR = counted.reduce((sum, t) => sum + (t.rMultiple ?? 0), 0);
     const avgPotentialMaxRR = total > 0
-      ? filteredTrades.reduce((sum, t) => sum + (t.potentialMaxRR ?? 0), 0) / total
+      ? counted.reduce((sum, t) => sum + (t.potentialMaxRR ?? 0), 0) / total
       : 0;
     return { total, wins, winRate, totalPnl, totalR, avgPotentialMaxRR };
   }, [filteredTrades]);
@@ -677,11 +750,11 @@ const TradeList: React.FC = () => {
   };
 
   // ---- Delete handler ----
-  const handleDelete = useCallback(async (id: number) => {
-    await removeTradeById(id);
+  const handleDelete = useCallback(async (uid: string) => {
+    await removeTrade(uid);
     setDeleteConfirmId(null);
     setExpandedId(null);
-  }, [removeTradeById]);
+  }, [removeTrade]);
 
   // ---- Render ----
   if (!showTradeList) return null;
@@ -796,7 +869,7 @@ const TradeList: React.FC = () => {
               <th style={thStyle} onClick={() => handleSort('duration')}>Duration{sortIndicator('duration')}</th>
               <th style={thStyle} onClick={() => handleSort('playbookName')}>Playbook{sortIndicator('playbookName')}</th>
               <th style={thStyle} onClick={() => handleSort('closeReason')}>Reason{sortIndicator('closeReason')}</th>
-              <th style={thStyle}>Comment</th>
+              <th style={thStyle}>Entry note</th>
               <th style={{ ...thStyle, cursor: 'default' }}>Actions</th>
             </tr>
           </thead>
@@ -809,19 +882,19 @@ const TradeList: React.FC = () => {
               </tr>
             )}
             {sortedTrades.map((trade) => {
-              const isExpanded = expandedId === trade.id;
+              const isExpanded = expandedId === trade.uid;
               const pnlColor = (trade.pnl ?? 0) >= 0 ? '#4ade80' : '#f87171';
               const dirColor = trade.direction === 'long' ? '#4ade80' : '#f87171';
 
               return (
-                <React.Fragment key={trade.id}>
+                <React.Fragment key={trade.uid}>
                   <tr
                     style={{ cursor: 'pointer', background: isExpanded ? '#252540' : undefined }}
-                    onClick={() => setExpandedId(isExpanded ? null : (trade.id ?? null))}
+                    onClick={() => setExpandedId(isExpanded ? null : trade.uid)}
                   >
                     <td style={tdStyle}>
                       {trade.backtestDate}
-                      {trade.hasScreenshots && <span title="Chart screenshots saved — expand to view" style={{ marginLeft: 4 }}>📷</span>}
+                      {trade.hasScreenshots && trade.status === 'closed' && <span title="Chart screenshots saved — expand to view" style={{ marginLeft: 4 }}>📷</span>}
                     </td>
                     <td style={tdStyle}>{trade.symbol}</td>
                     <td style={{ ...tdStyle, color: dirColor, textTransform: 'uppercase', fontWeight: 500 }}>{trade.direction}</td>
@@ -836,13 +909,13 @@ const TradeList: React.FC = () => {
                     <td style={tdStyle}>{formatDuration(trade.duration)}</td>
                     <td style={tdStyle}>{playbookNameOf(trade, playbooks) || '—'}</td>
                     <td style={tdStyle}>{trade.closeReason || '—'}</td>
-                    <td style={{ ...tdStyle, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }} title={trade.comment}>
-                      {truncate(trade.comment, 30)}
+                    <td style={{ ...tdStyle, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }} title={noteText(noteParts(trade), 'entry')}>
+                      {truncate(noteText(noteParts(trade), 'entry'), 30)}
                     </td>
                     <td style={tdStyle} onClick={(e) => e.stopPropagation()}>
-                      {deleteConfirmId === trade.id ? (
+                      {deleteConfirmId === trade.uid ? (
                         <>
-                          <button style={btnDanger} onClick={() => handleDelete(trade.id!)}>Yes</button>
+                          <button style={btnDanger} onClick={() => handleDelete(trade.uid)}>Yes</button>
                           <button
                             style={{ background: '#333', color: '#e0e0e0', border: '1px solid #555', borderRadius: 3, padding: '2px 6px', cursor: 'pointer', fontSize: 11, marginLeft: 4 }}
                             onClick={() => setDeleteConfirmId(null)}
@@ -851,7 +924,7 @@ const TradeList: React.FC = () => {
                           </button>
                         </>
                       ) : (
-                        <button style={btnDanger} onClick={() => setDeleteConfirmId(trade.id!)}>Delete</button>
+                        <button style={btnDanger} onClick={() => setDeleteConfirmId(trade.uid)}>Delete</button>
                       )}
                     </td>
                   </tr>

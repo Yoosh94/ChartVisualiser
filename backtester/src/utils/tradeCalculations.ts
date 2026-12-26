@@ -1,9 +1,7 @@
-import type { Trade, TradeLeg, Candle, PlaybookStats, TradeDirection, ChartBox } from '../types';
+import type { Trade, TradeAction, TradeLeg, Candle, PlaybookStats, TradeDirection, ChartBox } from '../types';
+import { MAX_RR_CAP, convertTrade, hasOwnStops, partsOf, riskOfEntry, withResults } from '../../server/tradeResults.mjs';
 import { SESSIONS, sessionsAt } from './sessions';
 import { toZoneTime } from './timezone';
-
-/** Maximum allowed RR value (cap for maxRR and potentialMaxRR) */
-const MAX_RR_CAP = 20;
 
 // ============================================================
 // Time-based zone tag auto-detection
@@ -91,186 +89,155 @@ export function calculatePnL(
 }
 
 // ============================================================
-// Partial position helpers
+// Actions on a trade. Each is added to its list, and the results follow from the list.
 // ============================================================
 
-/**
- * Calculate size-weighted average price for a set of legs.
- */
-export function weightedAveragePrice(legs: TradeLeg[]): number {
-  if (legs.length === 0) return 0;
-  const totalSize = legs.reduce((sum, leg) => sum + leg.size, 0);
-  if (totalSize === 0) return 0;
-  return legs.reduce((sum, leg) => sum + leg.price * leg.size, 0) / totalSize;
+/** A trade from before lists of actions gets one first. */
+function withAction(trade: Trade, ...actions: TradeAction[]): Trade {
+  const base = convertTrade(trade);
+  return withResults({ ...base, actions: [...base.actions!, ...actions] });
+}
+
+const note = (comment?: string) => (comment === undefined ? {} : { comment });
+
+/** A new trade: an order waiting at its price, or with `filled` one that has filled there. */
+export function placeTrade(
+  trade: Trade, placedAt: number, filled: boolean, sizing?: { risk: number; chosenRisk: number; riskAmount: number },
+): Trade {
+  const { entryPrice: price, initialSize: size, stopLoss: stop, takeProfit: target } = trade;
+  const { risk, chosenRisk, riskAmount } = sizing ?? {};
+  const placed = withAction({ ...trade, actions: [] }, {
+    type: 'placed', time: placedAt, price, size, stop, target, ...(sizing && { risk, chosenRisk, riskAmount }),
+  });
+  return filled ? fillOrder(placed, trade.entryTime) : placed;
+}
+
+/** The stop an entry at this price is measured by: the trade's, or its first one where that one is no
+ *  longer on the losing side of the price. */
+function entryStop(trade: Trade, price: number): number {
+  return calculateRisk(price, trade.stopLoss, trade.direction) > 0 ? trade.stopLoss : effectiveRiskStop(trade);
+}
+
+/** The order fills at its price, with the R its size was last worked out to risk. */
+export function fillOrder(trade: Trade, time: number): Trade {
+  // The last action that sized the order: placing it, or a move of its entry or stop.
+  const sized = trade.actions?.findLast(a => a.type !== 'filled' && a.type !== 'added' && a.risk !== undefined);
+  return withAction(trade, {
+    type: 'filled', time, price: trade.entryPrice, size: trade.initialSize, stop: entryStop(trade, trade.entryPrice),
+    risk: sized?.risk ?? 1,
+  });
+}
+
+export function cancelOrder(trade: Trade, time: number): Trade {
+  return withAction(trade, { type: 'cancelled', time });
 }
 
 /**
- * Get all entry-type legs (initial entry + re-entries)
+ * Move the stop or target, or a waiting order's entry. Returns the trade itself when nothing changes.
+ * `resize` is the new size of a waiting order whose entry or stop moves.
  */
-export function getEntryLegs(trade: Trade): TradeLeg[] {
-  return trade.legs.filter(l => l.type === 'entry' || l.type === 'reentry');
+export function moveLevels(
+  trade: Trade, levels: { entryPrice?: number; stopLoss?: number; takeProfit?: number }, time: number,
+  resize?: { size: number; risk: number },
+): Trade {
+  let moved = trade;
+  const sizes = resize && { initialSize: resize.size, currentSize: resize.size };
+  const entry = levels.entryPrice;
+  // A filled order's entry is where it filled.
+  if (entry !== undefined && entry !== moved.entryPrice && moved.status === 'pending') {
+    moved = {
+      ...withAction(moved, { type: 'entryMoved', time, price: entry, ...resize }),
+      entryPrice: entry,
+      weightedEntryPrice: entry,
+      ...sizes,
+    };
+  }
+  if (levels.stopLoss !== undefined && levels.stopLoss !== moved.stopLoss) {
+    moved = {
+      ...withAction(moved, { type: 'stopMoved', time, price: levels.stopLoss, ...resize }),
+      stopLoss: levels.stopLoss,
+      ...sizes,
+    };
+  }
+  if (levels.takeProfit !== undefined && levels.takeProfit !== moved.takeProfit) {
+    moved = { ...withAction(moved, { type: 'targetMoved', time, price: levels.takeProfit }), takeProfit: levels.takeProfit };
+  }
+  return moved;
 }
 
-/**
- * Get all exit-type legs (partial exits + final exit)
- */
-export function getExitLegs(trade: Trade): TradeLeg[] {
-  return trade.legs.filter(l => l.type === 'partial_exit' || l.type === 'final_exit');
-}
-
-/**
- * Calculate the P&L for a single exit leg, relative to the weighted entry price
- * at the time the exit happens.
- */
-export function calculateLegPnL(
-  weightedEntry: number,
-  exitPrice: number,
-  size: number,
-  direction: TradeDirection
-): number {
-  const perUnit = calculatePnL(weightedEntry, exitPrice, direction);
-  return perUnit * size;
-}
-
-/**
- * Calculate R-multiple for a single exit leg.
- * R-multiple = (P&L per unit) / risk per unit, scaled by leg size.
- */
-export function calculateLegRMultiple(
-  weightedEntry: number,
-  exitPrice: number,
-  stopLoss: number,
-  size: number,
-  direction: TradeDirection
-): number {
-  const risk = calculateRisk(weightedEntry, stopLoss, direction);
-  if (risk === 0) return 0;
-  const pnlPerUnit = calculatePnL(weightedEntry, exitPrice, direction);
-  return (pnlPerUnit / risk) * size;
-}
-
-/**
- * Recalculate total realized P&L and R-multiple from all closed legs.
- */
-export function recalculateTradeTotals(trade: Trade): Pick<Trade, 'realizedPnl' | 'pnl' | 'rMultiple' | 'pnlPercent' | 'riskReward' | 'weightedEntryPrice' | 'weightedExitPrice'> {
-  const entryLegs = getEntryLegs(trade);
-  const exitLegs = getExitLegs(trade);
-
-  const weightedEntryPrice = weightedAveragePrice(entryLegs);
-  const weightedExitPrice = exitLegs.length > 0 ? weightedAveragePrice(exitLegs) : undefined;
-
-  const realizedPnl = exitLegs.reduce((sum, leg) => sum + (leg.pnl || 0), 0);
-  const totalRMultiple = exitLegs.reduce((sum, leg) => sum + (leg.rMultiple || 0), 0);
-
-  const risk = calculateRisk(trade.entryPrice, effectiveRiskStop(trade), trade.direction);
-  const riskReward = risk !== 0 ? Math.abs(realizedPnl / (risk * trade.initialSize)) : 0;
-  const pnlPercent = weightedEntryPrice > 0 ? (realizedPnl / (weightedEntryPrice * trade.initialSize)) * 100 : 0;
-
-  return {
-    realizedPnl,
-    pnl: realizedPnl,
-    rMultiple: totalRMultiple,
-    pnlPercent,
-    riskReward,
-    weightedEntryPrice,
-    weightedExitPrice,
-  };
-}
-
-/**
- * Create a partial exit leg and update the trade.
- * Returns the leg and the trade updates to apply.
- */
+/** Close part of the open size, or all of it. Returns the leg and the trade updates to apply. */
 export function createPartialExit(
   trade: Trade,
   exitPrice: number,
   exitTime: number,
   size: number,
-  comment?: string
+  comment?: string,
+  /** The entries to take it from, counted from 0, the oldest of them first. All, when left out. */
+  entries?: number[],
 ): { leg: TradeLeg; tradeUpdates: Partial<Trade> } {
-  if (size > trade.currentSize) {
-    size = trade.currentSize; // Clamp to available
-  }
-
-  const entryLegs = getEntryLegs(trade);
-  const wEntry = weightedAveragePrice(entryLegs);
-
-  const legPnl = calculateLegPnL(wEntry, exitPrice, size, trade.direction);
-  const legRMult = calculateLegRMultiple(wEntry, exitPrice, effectiveRiskStop(trade), size, trade.direction);
-
   const isFinalExit = (trade.currentSize - size) <= 0.001; // Float tolerance
-
-  const leg: TradeLeg = {
-    tradeId: trade.id!,
-    type: isFinalExit ? 'final_exit' : 'partial_exit',
-    time: exitTime,
-    price: exitPrice,
-    size,
-    pnl: legPnl,
-    rMultiple: legRMult,
-    comment,
-  };
-
-  const newLegs = [...trade.legs, leg];
-  const newCurrentSize = Math.max(0, trade.currentSize - size);
-
-  // Build a temp trade to recalculate totals
-  const tempTrade = { ...trade, legs: newLegs, currentSize: newCurrentSize };
-  const totals = recalculateTradeTotals(tempTrade);
-
-  const tradeUpdates: Partial<Trade> = {
-    legs: newLegs,
-    currentSize: newCurrentSize,
-    ...totals,
-    updatedAt: new Date(),
-  };
-
-  if (isFinalExit) {
-    tradeUpdates.exitPrice = exitPrice;
-    tradeUpdates.exitTime = exitTime;
-    tradeUpdates.duration = exitTime - trade.entryTime;
-    tradeUpdates.status = 'closed';
-    tradeUpdates.closeReason = 'manual';
+  if (isFinalExit) size = trade.currentSize;
+  const exit = { time: exitTime, price: exitPrice, ...note(comment) };
+  let actions: TradeAction[] = [{ type: isFinalExit ? 'closed' : 'partlyClosed', size, ...exit }];
+  if (entries?.length) {
+    // One exit for each entry it comes out of.
+    const parts = partsOf(convertTrade(trade)).entries;
+    let left = size;
+    actions = [...entries].sort((a, b) => a - b).flatMap((entry) => {
+      const take = Math.round(Math.min(left, parts[entry]?.open ?? 0) * 1e8) / 1e8;
+      if (take <= 0) return [];
+      left -= take;
+      return [{ type: 'partlyClosed' as const, size: take, entry, ...exit }];
+    });
+    if (isFinalExit) actions[actions.length - 1].type = 'closed';
   }
-
-  return { leg, tradeUpdates };
+  const updated = withAction(trade, ...actions);
+  const tradeUpdates: Partial<Trade> = { ...updated, updatedAt: new Date() };
+  if (isFinalExit) tradeUpdates.closeReason = 'manual';
+  return { leg: updated.legs[updated.legs.length - 1], tradeUpdates };
 }
 
 /**
- * Create a re-entry leg (add back to a partially closed position).
+ * The moves that give each open entry the stop it has, before one entry first gets a stop of its own. Until
+ * then the trade's stop is every entry's, which its list need not say of a trade converted from before.
+ */
+function pinnedStops(trade: Trade, time: number): TradeAction[] {
+  if (hasOwnStops(trade)) return [];
+  return partsOf(trade, true).entries.flatMap((e, entry) =>
+    (e.open > 0 && e.liveStop !== trade.stopLoss ? [{ type: 'stopMoved' as const, time, price: trade.stopLoss, entry }] : []));
+}
+
+/** Move the stop of one entry, counted from 0, and no other. Returns the trade itself when nothing changes. */
+export function moveEntryStop(trade: Trade, entry: number, price: number, time: number): Trade {
+  const base = convertTrade(trade);
+  const part = partsOf(base).entries[entry];
+  if (!part || part.open <= 0 || part.liveStop === price) return trade;
+  return withAction(base, ...pinnedStops(base, time), { type: 'stopMoved', time, price, entry });
+}
+
+/**
+ * Add to an open trade. With `own`, the entry has its own stop and risks what is given, and `target` is the
+ * trade's from now on. Without, it takes the trade's stop and risks in proportion to what it can lose.
  */
 export function createReentry(
   trade: Trade,
   entryPrice: number,
   entryTime: number,
   size: number,
-  comment?: string
+  comment?: string,
+  own?: { stop: number; risk: number; target?: number },
 ): { leg: TradeLeg; tradeUpdates: Partial<Trade> } {
-  const leg: TradeLeg = {
-    tradeId: trade.id!,
-    type: 'reentry',
-    time: entryTime,
-    price: entryPrice,
-    size,
-    comment,
-  };
-
-  const newLegs = [...trade.legs, leg];
-  const newCurrentSize = trade.currentSize + size;
-
-  // Recalculate weighted entry
-  const tempTrade = { ...trade, legs: newLegs, currentSize: newCurrentSize };
-  const entryLegs = getEntryLegs(tempTrade);
-  const weightedEntryPrice = weightedAveragePrice(entryLegs);
-
-  const tradeUpdates: Partial<Trade> = {
-    legs: newLegs,
-    currentSize: newCurrentSize,
-    weightedEntryPrice,
-    updatedAt: new Date(),
-  };
-
-  return { leg, tradeUpdates };
+  const base = convertTrade(trade);
+  const stop = own?.stop ?? entryStop(base, entryPrice);
+  const target = own?.target !== undefined && own.target !== base.takeProfit ? own.target : undefined;
+  const actions: TradeAction[] = own ? pinnedStops(base, entryTime) : [];
+  if (target !== undefined) actions.push({ type: 'targetMoved', time: entryTime, price: target });
+  actions.push({
+    type: 'added', time: entryTime, price: entryPrice, size, stop,
+    risk: own?.risk ?? riskOfEntry(base, entryPrice, stop, size), ...(own && { own: true }), ...note(comment),
+  });
+  const updated = { ...withAction(base, ...actions), ...(target !== undefined && { takeProfit: target }) };
+  return { leg: updated.legs[updated.legs.length - 1], tradeUpdates: { ...updated, updatedAt: new Date() } };
 }
 
 // ============================================================
@@ -285,60 +252,90 @@ export function updateTradeExcursions(
   trade: Trade,
   candle: Candle
 ): Partial<Trade> {
-  const wEntry = trade.weightedEntryPrice || trade.entryPrice;
-  const risk = calculateRisk(wEntry, effectiveRiskStop(trade), trade.direction);
-  if (risk === 0) return {};
+  if (calculateRisk(trade.entryPrice, effectiveRiskStop(trade), trade.direction) === 0) return {};
+  const base = convertTrade(trade);
+  const wEntry = base.weightedEntryPrice || base.entryPrice;
+  const long = base.direction === 'long';
 
-  let maxFE = trade.maxFavorableExcursion || 0;
-  let maxAE = trade.maxAdverseExcursion || 0;
-  let maxRR = trade.maxRR || 0;
+  const maxFE = Math.max(base.maxFavorableExcursion || 0, long ? candle.high - wEntry : wEntry - candle.low);
+  const maxAE = Math.max(base.maxAdverseExcursion || 0, long ? wEntry - candle.low : candle.high - wEntry);
 
-  if (trade.direction === 'long') {
-    const favorable = candle.high - wEntry;
-    const adverse = wEntry - candle.low;
-    maxFE = Math.max(maxFE, favorable);
-    maxAE = Math.max(maxAE, adverse);
-  } else {
-    const favorable = wEntry - candle.low;
-    const adverse = candle.high - wEntry;
-    maxFE = Math.max(maxFE, favorable);
-    maxAE = Math.max(maxAE, adverse);
-  }
-
-  // Max RR = max favorable excursion / risk, weighted by current position size, capped at 20
-  const currentMaxRR = Math.min((maxFE / risk) * trade.currentSize, MAX_RR_CAP);
-  maxRR = Math.min(Math.max(maxRR, currentMaxRR), MAX_RR_CAP);
-
-  // Calculate unrealized P&L based on last candle close
-  const unrealizedPnl = calculatePnL(wEntry, candle.close, trade.direction) * trade.currentSize;
+  // Each entry keeps its own best price, for as long as some of it is open.
+  const stillOpen = partsOf(base).entries.map(e => e.open > 0);
+  let entry = 0;
+  let improved = false;
+  const actions = base.actions!.map(action => {
+    if (action.type !== 'filled' && action.type !== 'added') return action;
+    if (!stillOpen[entry++]) return action;
+    const best = long ? Math.max(action.best ?? action.price!, candle.high) : Math.min(action.best ?? action.price!, candle.low);
+    if (best === action.best) return action;
+    improved = true;
+    return { ...action, best };
+  });
 
   return {
     maxFavorableExcursion: maxFE,
     maxAdverseExcursion: maxAE,
-    maxRR,
-    unrealizedPnl,
+    ...(improved ? { actions } : {}),
+    maxRR: improved ? withResults({ ...base, actions }).maxRR : base.maxRR,
+    // Calculate unrealized P&L based on last candle close
+    unrealizedPnl: calculatePnL(wEntry, candle.close, trade.direction) * trade.currentSize,
   };
 }
 
+/** Each open entry's size and the stop it has now. A trade with no list of actions is one entry. */
+function heldEntries(trade: Trade): { entry: number; open: number; stop: number }[] {
+  const entries = partsOf(trade).entries;
+  if (!entries.length) return [{ entry: 0, open: trade.currentSize, stop: trade.stopLoss }];
+  return entries.flatMap((e, entry) => (e.open > 0 ? [{ entry, open: e.open, stop: e.liveStop }] : []));
+}
+
+const reaches = (trade: Trade, candle: Candle, stop: number) =>
+  (trade.direction === 'long' ? candle.low <= stop : candle.high >= stop);
+
 /**
- * Check if a candle triggers stop loss or take profit.
- * For partial positions, SL closes the entire remaining position.
- * TP closes the entire remaining position.
+ * Check if a candle triggers a stop or the take profit: the stop of any open entry, else the trade's
+ * target. A stop is taken to come first.
  */
 export function checkTradeHit(
   trade: Trade,
   candle: Candle
 ): 'stop_loss' | 'take_profit' | null {
   if (trade.currentSize <= 0) return null;
-
-  if (trade.direction === 'long') {
-    if (candle.low <= trade.stopLoss) return 'stop_loss';
-    if (trade.takeProfit && candle.high >= trade.takeProfit) return 'take_profit';
-  } else {
-    if (candle.high >= trade.stopLoss) return 'stop_loss';
-    if (trade.takeProfit && candle.low <= trade.takeProfit) return 'take_profit';
-  }
+  if (heldEntries(trade).some((e) => reaches(trade, candle, e.stop))) return 'stop_loss';
+  const long = trade.direction === 'long';
+  if (trade.takeProfit && (long ? candle.high >= trade.takeProfit : candle.low <= trade.takeProfit)) return 'take_profit';
   return null;
+}
+
+/**
+ * The trade after a candle: each entry whose stop it reaches is closed at that stop, and then what is left
+ * at the target, if it reaches that. Returns the trade itself when it reaches neither.
+ */
+export function closeHits(trade: Trade, candle: Candle): Trade {
+  const hit = checkTradeHit(trade, candle);
+  if (!hit) return trade;
+  if (hit === 'take_profit') return { ...trade, ...closeTrade(trade, trade.takeProfit!, candle.time, hit) };
+
+  const held = heldEntries(trade);
+  // In the order price reaches them, so that the trade's exit is the last one.
+  const way = trade.direction === 'long' ? -1 : 1;
+  const stopped = held.filter((e) => reaches(trade, candle, e.stop)).sort((a, b) => way * (a.stop - b.stop));
+  // Entries that share a stop close as one.
+  if (stopped.length === held.length && stopped.every((e) => e.stop === stopped[0].stop)) {
+    return { ...trade, ...closeTrade(trade, stopped[0].stop, candle.time, 'stop_loss') };
+  }
+  let open = trade;
+  for (const e of stopped) {
+    open = open.currentSize - e.open <= 0.001
+      ? { ...open, ...closeTrade(open, e.stop, candle.time, 'stop_loss') }
+      : { ...open, ...createPartialExit(open, e.stop, candle.time, e.open, undefined, [e.entry]).tradeUpdates };
+  }
+  const long = trade.direction === 'long';
+  if (open.currentSize > 0 && open.takeProfit && (long ? candle.high >= open.takeProfit : candle.low <= open.takeProfit)) {
+    open = { ...open, ...closeTrade(open, open.takeProfit, candle.time, 'take_profit') };
+  }
+  return open;
 }
 
 /**
@@ -356,13 +353,7 @@ export function closeTrade(
   );
 
   // Override close reason (createPartialExit defaults to 'manual')
-  tradeUpdates.closeReason = closeReason;
-  tradeUpdates.status = 'closed';
-  tradeUpdates.exitPrice = exitPrice;
-  tradeUpdates.exitTime = exitTime;
-  tradeUpdates.duration = exitTime - trade.entryTime;
-
-  return tradeUpdates;
+  return { ...tradeUpdates, closeReason };
 }
 
 // ============================================================
@@ -532,40 +523,38 @@ function buildMaxRRDistribution(trades: Trade[]): { bucket: string; count: numbe
 
 /**
  * Calculate the potential max RR a trade could have achieved if held
- * after it was closed. Scans candles from entry to the point where
- * the stop loss would have been hit (or end of available data).
- * Capped at MAX_RR_CAP (20).
+ * after it was closed. Each entry is scanned from where it filled to where
+ * its own first stop would have been hit (or the end of the data), and weighs
+ * as much as the R it risks. Capped at MAX_RR_CAP (20).
  */
 export function calculatePotentialMaxRR(
   trade: Trade,
   allCandles: Candle[]
 ): number {
-  const riskStop = effectiveRiskStop(trade);
-  const risk = calculateRisk(trade.entryPrice, riskStop, trade.direction);
-  if (risk <= 0) return 0;
+  const long = trade.direction === 'long';
+  const base = convertTrade(trade);
+  const { entries } = partsOf(base);
+  const placedAt = base.actions?.find(a => a.type === 'placed')?.time;
+  let total = 0;
+  let scanned = false;
 
-  // Get all candles from entry time onwards
-  const relevantCandles = allCandles.filter(c => c.time >= trade.entryTime);
-  if (relevantCandles.length === 0) return trade.maxRR || 0;
-
-  let maxFE = 0;
-
-  for (const candle of relevantCandles) {
-    // Check if the ORIGINAL stop loss would have been hit — using the live
-    // (possibly since-moved) stop here would make a trailed/breakeven stop
-    // falsely "stop out" the retroactive scan on the very first candle.
-    if (trade.direction === 'long') {
-      if (candle.low <= riskStop) break; // Stopped out
-      const favorable = candle.high - trade.entryPrice;
-      maxFE = Math.max(maxFE, favorable);
-    } else {
-      if (candle.high >= riskStop) break; // Stopped out
-      const favorable = trade.entryPrice - candle.low;
-      maxFE = Math.max(maxFE, favorable);
+  for (const entry of entries) {
+    // The stop the entry filled with — a stop moved since would falsely stop the scan out on the first candle.
+    const riskStop = calculateRisk(entry.price, entry.stop, trade.direction) > 0 ? entry.stop : entries[0].stop;
+    // An addition, or an order that filled as it was placed, was made at its minute's close: the prices of
+    // that minute came before it. An order that filled later did so during its minute.
+    const atClose = entry.type === 'added' || entry.time === placedAt;
+    let maxFE = 0;
+    for (const candle of allCandles) {
+      if (candle.time < entry.time || (atClose && candle.time === entry.time)) continue;
+      scanned = true;
+      if (long ? candle.low <= riskStop : candle.high >= riskStop) break; // Stopped out
+      maxFE = Math.max(maxFE, long ? candle.high - entry.price : entry.price - candle.low);
     }
+    total += maxFE * entry.size * entry.rPerPoint;
   }
 
-  return Math.min(maxFE / risk, MAX_RR_CAP);
+  return scanned ? Math.max(0, Math.min(total, MAX_RR_CAP)) : trade.maxRR || 0;
 }
 
 // ============================================================

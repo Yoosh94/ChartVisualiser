@@ -2,7 +2,8 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import type { CSSProperties } from 'react';
 import { playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
-import { getAllTrades } from '../../db/database';
+import { loadSavedTrades } from '../../utils/backtestStore';
+import { useServerStatus } from '../../utils/serverStatus';
 import { filterTradesByTags, calculatePlaybookStats } from '../../utils/tradeCalculations';
 import { groupTradesByEntrySlot, formatSlot, formatSlotRange, SLOT_MINUTES } from '../../utils/entryTimeStats';
 import { groupTradesBySymbol, symbolsIn } from '../../utils/tradeBuckets';
@@ -105,7 +106,10 @@ export default function StrategyBuilder() {
     displayTimezoneName, displayTimezoneZone,
   } = useStore();
 
-  const [allTrades, setAllTrades] = useState<Trade[]>([]);
+  /** The saved trades; null when the server cannot say. */
+  const [saved, setSaved] = useState<Trade[] | null>([]);
+  const allTrades = useMemo(() => saved ?? [], [saved]);
+  const connection = useServerStatus(s => s.connection);
   const [selectedPlaybook, setSelectedPlaybook] = useState<string>('all'); // 'all' | 'none' | playbook uid
   const [selectedSymbol, setSelectedSymbol] = useState<string>('all');     // 'all' | instrument symbol
   const [selectedPatterns, setSelectedPatterns] = useState<string[]>([]);
@@ -126,11 +130,15 @@ export default function StrategyBuilder() {
   // trades use can be filtered on (tags added on the server since page load included).
   useEffect(() => {
     if (showStrategyBuilder) {
-      getAllTrades().then(setAllTrades);
       loadPlaybooks();
       useStore.getState().syncTagDefinitionsFromServer().catch(() => {});
     }
   }, [showStrategyBuilder, loadPlaybooks]);
+
+  // Again when the server comes back or goes away.
+  useEffect(() => {
+    if (showStrategyBuilder) void loadSavedTrades().then(setSaved);
+  }, [showStrategyBuilder, connection]);
 
   const toggleTag = useCallback((_list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
     setList(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
@@ -238,6 +246,11 @@ export default function StrategyBuilder() {
 
         {/* Body */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '16px 24px' }}>
+          {saved === null ? (
+            <div role="status" style={{ textAlign: 'center', padding: 40, color: C.red, fontSize: 14 }}>
+              Results cannot be loaded, because the server cannot be reached.
+            </div>
+          ) : (<>
           {/* Playbook filter — scope the analysis to one playbook, then compare variations with tags */}
           <div style={{
             display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
@@ -811,6 +824,7 @@ export default function StrategyBuilder() {
               ) : null}
             </div>
           )}
+          </>)}
         </div>
       </div>
     </div>

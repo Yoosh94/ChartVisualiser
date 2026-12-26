@@ -14,6 +14,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { safeName } from './docStore.mjs';
+import { TRADE_FORMAT } from './tradeResults.mjs';
 
 const AT_ONCE = 16;
 
@@ -150,8 +151,11 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
       for (const trade of body?.tradeChanges ?? []) {
         if (!trade?.uid || trade.backtestUid !== uid) throw new InvalidSave('a trade does not belong to this backtest');
       }
+      const { drawingsRevision, tradeFormat, ...backtest } = body;
+      // A page opened before trades kept their actions would save one without them. It is told that its
+      // copy is out of date, which it shows as a message to reload.
+      if (backtest.tradeChanges?.length && tradeFormat !== TRADE_FORMAT) return { refused: true, current: {} };
       await recover();
-      const { drawingsRevision, ...backtest } = body;
       return store.put(fileOfBacktest(uid), backtest, {
         versioned: true,
         before: async (current) => {
@@ -180,8 +184,14 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
     /** Save a trade's screenshots. They are drawn after the trade closes, so they can come after a delete. */
     async saveScreenshots(tradeUid, body) {
       await loadTrades();
-      const trade = trades.list().find((t) => t.uid === tradeUid);
-      const save = () => store.put(fileOf('trade-screenshots', tradeUid), body);
+      const find = () => trades.list().find((t) => t.uid === tradeUid);
+      // A save still being tried can arrive after its trade was deleted.
+      const save = () => {
+        const now = find();   // again here, because the delete can have had its turn first
+        if (now?.deletedAt) throw new BacktestDeleted(now);
+        return store.put(fileOf('trade-screenshots', tradeUid), body);
+      };
+      const trade = find();
       const backtestUid = trade ? trade.backtestUid : body?.backtestUid;
       if (!backtestUid) return save();
       return store.read(fileOfBacktest(backtestUid), (backtest) => {

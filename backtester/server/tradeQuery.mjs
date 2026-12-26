@@ -1,9 +1,6 @@
 // Filtering, sorting and paging over the trades collection, for GET /api/trades.
 //
-// Pure (no I/O), so it can be unit-tested, and shared with the browser: the trade list runs this
-// same function over its IndexedDB copy when the server is unreachable (or is an older build
-// without /api/trades), so both paths agree on what a filter matches, how ties sort, and what the
-// summary counts. Keep it free of Node imports for that reason. Types: tradeQuery.d.mts.
+// Pure (no I/O), so it can be unit-tested. Types: tradeQuery.d.mts.
 
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 500;
@@ -157,14 +154,15 @@ export function summarizeTradeList(trades) {
   let totalPnl = 0;
   let totalR = 0;
   let potentialSum = 0;
-  for (const t of trades) {
+  const counted = trades.filter((t) => t.status !== 'cancelled');
+  for (const t of counted) {
     const pnl = num(t.pnl);
     if (pnl > 0) wins++;
     totalPnl += pnl;
     totalR += num(t.rMultiple);
     potentialSum += num(t.potentialMaxRR);
   }
-  const count = trades.length;
+  const count = counted.length;
   return {
     count,
     wins,

@@ -8,12 +8,13 @@
 // another do not get in each other's way, and a save is refused only if the drawings themselves changed.
 
 import type { Backtest, BacktestDrawings, Trade } from '../types';
+import { TRADE_FORMAT } from '../../server/tradeResults.mjs';
 import { drawingsIn } from './drawings';
 import { checkServer } from './serverStatus';
 import {
   hasUnsavedChange, revisionOf, serverList, serverPutVersionedOnce, serverSaveVersioned, setRevision, wasDeleted, wasRefused, whenSaved,
 } from './serverStore';
-import { tradeFromJson } from './tradeSync';
+import { serverListTrades, tradeFromJson } from './tradeSync';
 
 const BACKTESTS = 'backtests';
 const DRAWINGS = 'backtest-drawings';
@@ -64,7 +65,11 @@ export async function readBacktest(uid: string): Promise<LoadedBacktest & { revi
     void checkServer();
     throw new Error('The server is not running.');
   }
-  if (resp.status === 404) throw new Error('This backtest was deleted.');
+  if (resp.status === 404) {
+    deleted.add(uid);
+    throw new Error('This backtest was deleted.');
+  }
+  if (resp.status === 503) void checkServer();   // it says why, in the server notice
   if (!resp.ok) throw new Error('The server could not read this backtest.');
   const { backtest, trades, drawings } = (await resp.json()) as
     { backtest: SavedBacktest; trades: Trade[]; drawings: (BacktestDrawings & { revision?: number }) | null };
@@ -73,6 +78,14 @@ export async function readBacktest(uid: string): Promise<LoadedBacktest & { revi
     revision: backtest.revision ?? 0, drawingsRevision: drawings?.revision ?? 0,
   };
 }
+
+/** Whether the server has refused this page's changes to a backtest, so that only a reload can help. */
+export function cannotBeSaved(uid: string): boolean {
+  return wasRefused(BACKTESTS, uid) || wasDeleted(BACKTESTS, uid);
+}
+
+/** What to tell someone who has typed a note that cannot be saved on this page. */
+export const COPY_AND_RELOAD = 'This backtest was changed or deleted in another window, so it cannot be saved here. Copy your text, then reload the page.';
 
 /** Load a backtest to work on. Later saves are based on this copy. Throws when it cannot be opened. */
 export async function openBacktest(uid: string): Promise<LoadedBacktest> {
@@ -91,7 +104,7 @@ export async function openBacktest(uid: string): Promise<LoadedBacktest> {
 
 /** Save a new backtest with its trades. False when the server did not take it. */
 export async function createBacktest(backtest: Backtest, trades: Trade[] = []): Promise<boolean> {
-  if (await serverPutVersionedOnce(BACKTESTS, backtest.uid, { ...backtest, tradeChanges: trades }) !== 'saved') return false;
+  if (await serverPutVersionedOnce(BACKTESTS, backtest.uid, { ...backtest, tradeChanges: trades, tradeFormat: TRADE_FORMAT }) !== 'saved') return false;
   latest.set(backtest.uid, backtest);
   return true;
 }
@@ -101,10 +114,15 @@ export async function createBacktest(backtest: Backtest, trades: Trade[] = []): 
  * they reached the server; if not, they are tried again later, together with any change made since. Give
  * trades whole, and a deleted one with `deletedAt`.
  */
-export async function saveBacktest(uid: string, changes: { name?: string; replayTime?: number; trades?: Trade[] }): Promise<boolean> {
+export async function saveBacktest(
+  uid: string, changes: { name?: string; replayTime?: number; riskAmount?: number; trades?: Trade[] },
+): Promise<boolean> {
   const known = latest.get(uid);
   if (!known) return false;
-  const backtest = { ...known, name: changes.name ?? known.name, replayTime: changes.replayTime ?? known.replayTime };
+  const backtest = {
+    ...known, name: changes.name ?? known.name, replayTime: changes.replayTime ?? known.replayTime,
+    ...(changes.riskAmount !== undefined && { riskAmount: changes.riskAmount }),
+  };
   latest.set(uid, backtest);
   // Only one request runs at a time and a newer one replaces one that waits, so each must hold every trade
   // the server may not have. Once a save has got through, by itself or as a retry, they must not be sent
@@ -113,9 +131,42 @@ export async function saveBacktest(uid: string, changes: { name?: string; replay
   const trades = unsavedTrades.get(uid) ?? new Map<string, Trade>();
   unsavedTrades.set(uid, trades);
   for (const trade of changes.trades ?? []) trades.set(trade.uid!, trade);
-  const saved = await serverSaveVersioned(BACKTESTS, uid, { ...backtest, tradeChanges: [...trades.values()] });
+  const saved = await serverSaveVersioned(BACKTESTS, uid, {
+    ...backtest, tradeChanges: [...trades.values()], tradeFormat: TRADE_FORMAT,
+  });
   if (wasDeleted(BACKTESTS, uid)) deleted.add(uid);
   return saved;
+}
+
+/** Every trade that is not deleted, as saved on the server, oldest first. Changes that are not saved are
+ *  tried again first. Null when the server cannot say. */
+export async function loadSavedTrades(): Promise<Trade[] | null> {
+  await Promise.all(unsavedBacktests().map(whenBacktestSaved));
+  const listed = await serverListTrades();
+  if (!listed) return null;
+  return listed.filter(t => !t.deletedAt).map(tradeFromJson)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+}
+
+/** The trades this page has not been able to save. */
+export function unsavedTradeList(): Trade[] {
+  return unsavedBacktests().flatMap(uid => [...(unsavedTrades.get(uid)?.values() ?? [])]).filter(t => !t.deletedAt);
+}
+
+/**
+ * Mark trades of a backtest that is not open as having screenshots, now that the server has them. Throws
+ * when the trades cannot be read; a save that fails is tried again as any other.
+ */
+export async function flagSavedScreenshots(uid: string, tradeUids: string[]): Promise<void> {
+  // With changes still to be saved, this page's copy of a trade is newer than the server's, and the
+  // revision they were made from must stay.
+  const pending = hasUnsavedChange(BACKTESTS, uid) ? unsavedTrades.get(uid) : undefined;
+  const { trades } = pending ? await readBacktest(uid) : await openBacktest(uid);
+  const flagged = tradeUids
+    .map(tradeUid => pending?.get(tradeUid) ?? trades.find(t => t.uid === tradeUid))
+    .filter((t): t is Trade => t !== undefined && !t.deletedAt && !t.hasScreenshots)
+    .map(t => ({ ...t, hasScreenshots: true, updatedAt: new Date() }));
+  if (flagged.length > 0) await saveBacktest(uid, { trades: flagged });
 }
 
 /** Save all drawings of a backtest that this page opened or created, the hidden ones too. Resolves like

@@ -3,7 +3,7 @@
 // Every save and delete goes through here. One that fails is kept and tried again until it reaches the
 // server or the page is reloaded, and useServerStatus counts it so the user is told meanwhile.
 //
-// Versioned collections (playbooks, backtests, backtest-drawings, emas) have their only saved copy on the server. Their saves
+// Versioned collections (playbooks, backtests, backtest-drawings, emas, reminders) have their only saved copy on the server. Their saves
 // carry the revision they were made from, and the server refuses one made from an older copy. A refused
 // change is not sent again: the user has to reload to get the newer copy. Nor is a change to a backtest
 // that was deleted, or to anything in it.
@@ -31,6 +31,8 @@ interface Change {
   /** The document as JSON, without its revision. */
   body?: string;
   versioned: boolean;
+  /** Runs once the change has reached the server, also after being tried again. */
+  onSaved?: () => void;
 }
 
 /** The latest unsaved change to one document. Only one request per document is under way at a time. */
@@ -132,6 +134,7 @@ async function run(slot: Slot): Promise<boolean> {
     // Late screenshots of a deleted backtest are just dropped: the save of the trade itself tells the user.
     if (outcome === 'saved' || (outcome === 'deleted' && !change.versioned)) slots.delete(idOf(slot.collection, slot.key));
     publish();
+    if (outcome === 'saved') change.onSaved?.();
     if (outcome === 'failed') void checkServer();
     return outcome === 'saved';
   }
@@ -148,9 +151,15 @@ function submit(collection: string, key: string, change: Change): Promise<boolea
   return slot.running;
 }
 
-/** Save a document. Resolves to whether it reached the server; if not, it is tried again later. */
-export function serverSave(collection: string, key: string, data: unknown): Promise<boolean> {
-  return submit(collection, key, { method: 'PUT', body: JSON.stringify(data), versioned: false });
+/** Save a document. Resolves to whether it reached the server; if not, it is tried again later. `onSaved`
+ *  runs when it gets there, now or later. */
+export function serverSave(collection: string, key: string, data: unknown, onSaved?: () => void): Promise<boolean> {
+  return submit(collection, key, { method: 'PUT', body: JSON.stringify(data), versioned: false, onSaved });
+}
+
+/** Save a document once, leaving any failure to the caller. 'deleted' when what it belongs to is gone. */
+export async function serverPutOnce(collection: string, key: string, data: unknown): Promise<Outcome> {
+  return (await send(collection, key, { method: 'PUT', body: JSON.stringify(data), versioned: false })).outcome;
 }
 
 /** Delete a document. Resolves like serverSave. */
@@ -242,15 +251,11 @@ export function hasUnsavedChange(collection: string, key: string): boolean {
   return slots.has(idOf(collection, key));
 }
 
-/** Read a document from the server. Returns null if absent or the server is unreachable. */
-export async function serverLoad<T>(collection: string, key: string): Promise<T | null> {
-  try {
-    const resp = await fetch(base(collection, key));
-    if (!resp.ok) return null;
-    return (await resp.json()) as T | null;
-  } catch {
-    return null;
-  }
+/** Read a document from the server. Null when there is none; throws when the server cannot say. */
+export async function serverRead<T>(collection: string, key: string): Promise<T | null> {
+  const resp = await fetch(base(collection, key));
+  if (!resp.ok) throw new Error('the server could not read saved data');
+  return (await resp.json()) as T | null;
 }
 
 /** Read a versioned document and base later saves of it on this copy. It must have no unsaved change. Null
@@ -372,5 +377,5 @@ export function watchServer(onBack: () => void): () => void {
 export function resetServerStore(): void {
   slots.clear();
   revisions.clear();
-  useServerStatus.setState({ connection: 'unknown', backupError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null });
+  useServerStatus.setState({ connection: 'unknown', backupError: null, conversionError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null, copiesError: null });
 }

@@ -15,7 +15,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 /** Forget this browser's memory, as a reload does. */
 function reload() {
   resetServerStore();
-  useStore.setState({ playbooks: [], trades: [], currentDayTrades: [], activeTrade: null });
+  useStore.setState({ playbooks: [], trades: [], activeTrade: null });
 }
 
 /** A fresh Chrome profile. */
@@ -141,7 +141,7 @@ describe('trades stay linked to their playbook', () => {
       await store().syncFromServer();
       await store().refreshPlaybookStats();
       expect(names()).toEqual(['Sweep v2']);
-      expect(playbookNameOf((await db.trades.toArray())[0], store().playbooks)).toBe('Sweep v2');
+      expect(playbookNameOf(server.get('trades/t1') as unknown as Trade, store().playbooks)).toBe('Sweep v2');
       expect(store().playbookStats.find(s => s.playbookUid === 'a')?.totalTrades).toBe(1);
     }
   });
