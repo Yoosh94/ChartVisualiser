@@ -28,6 +28,8 @@ export interface TradeScreenshotsRecord {
   chart15m?: string;  // PNG data URL — 15m context: entry-3d … exit+1d
   entryTime: number;
   exitTime?: number;
+  /** The end of the last minute the charts draw. Missing on screenshots saved before it was recorded. */
+  endTime?: number;
   createdAt: Date;
 }
 

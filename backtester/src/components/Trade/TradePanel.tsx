@@ -5,6 +5,7 @@ import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import type { PlacementStep, Trade, TradeLeg, TradeMetadata, TagDefinition } from '../../types';
 import { lastEnded } from '../../utils/replay';
+import { tradeAsOf } from '../../utils/tradeAsOf';
 import { formatInZone } from '../../utils/timezone';
 
 // ============================================================
@@ -361,6 +362,9 @@ function TradePanel() {
   }, [closedTradeCountdown, lastClosedTrade]);
 
   const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
+  // Replay can go back while the result of the last trade is still up.
+  const resultHasHappened = useStore((s) => !s.openBacktest || !lastClosedTrade
+    || tradeAsOf(lastClosedTrade, s.replayTime)?.status === 'closed');
 
   // Risk calculations during placement
   const riskCalc = useMemo(() => {
@@ -534,7 +538,7 @@ function TradePanel() {
       <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
 
         {/* ===== Last Closed Trade Result ===== */}
-        {!hasAnyTrade && lastClosedTrade && (
+        {!hasAnyTrade && lastClosedTrade && resultHasHappened && (
           <div style={{
             marginBottom: 16,
             border: `2px solid ${(lastClosedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red}`,

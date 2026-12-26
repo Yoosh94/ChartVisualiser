@@ -1,0 +1,126 @@
+// What may be shown of a backtest's trades at its replay time. Replay can go back to before a trade
+// closed or began, and nothing that happened after the replay time may show then. The stored trade is
+// never changed here.
+
+import type { Candle, Trade } from '../types';
+import { countEnded } from './replay';
+import { lowerBoundByTime } from './reveal';
+import { fromZoneTime, toZoneTime } from './timezone';
+import { calculatePotentialMaxRR, recalculateTradeTotals } from './tradeCalculations';
+
+const DAY = 86400;
+/** Screenshots saved before they recorded their own end ran this many one-minute candles past the exit. */
+const OLD_SHOT_CANDLES_AFTER = 240;
+
+/** Whether replay has passed the one-minute candle that starts at `time`. */
+const hasHappened = (time: number, replayTime: number) => time + 60 <= replayTime;
+
+/** The end of the day, in the chart's time zone, that a trade closed on. Potential Max RR stops there. */
+function closingDayEnd(exitTime: number, ianaZone: string): number {
+  const day = Math.floor(toZoneTime(exitTime, ianaZone) / DAY);
+  return fromZoneTime((day + 1) * DAY, ianaZone);
+}
+
+/** The most a closed trade could have made, from the prices up to the replay time. */
+export function potentialMaxRRAt(trade: Trade, candles: Candle[], replayTime: number, ianaZone: string): number {
+  const end = Math.min(countEnded(candles, replayTime), lowerBoundByTime(candles, closingDayEnd(trade.exitTime!, ianaZone)));
+  return calculatePotentialMaxRR(trade, candles.slice(lowerBoundByTime(candles, trade.entryTime), end));
+}
+
+/** Years load one at a time, so a trade's own prices may not be in memory. */
+function hasPricesOf(trade: Trade, candles: Candle[]): boolean {
+  return [trade.entryTime, trade.exitTime!].every(t => candles[lowerBoundByTime(candles, t)]?.time === t);
+}
+
+/**
+ * The closed trades whose Potential Max RR rose as replay moved from `from` to `to`, with the new value.
+ * It never falls, so going back and forward again changes nothing.
+ */
+export function raisedPotentialMaxRR(trades: Trade[], candles: Candle[], from: number, to: number, ianaZone: string): Trade[] {
+  return trades.flatMap((trade) => {
+    const { status, exitTime } = trade;
+    // The first two tests are cheap ones that rule out nearly every trade before the time zone is needed.
+    if (status !== 'closed' || exitTime === undefined || exitTime + 2 * DAY <= from || !hasHappened(exitTime, to)) return [];
+    if (closingDayEnd(exitTime, ianaZone) <= from || !hasPricesOf(trade, candles)) return [];
+    const potentialMaxRR = potentialMaxRRAt(trade, candles, to, ianaZone);
+    if (potentialMaxRR <= (trade.potentialMaxRR ?? 0)) return [];
+    return [{ ...trade, potentialMaxRR, updatedAt: new Date() }];
+  });
+}
+
+/**
+ * A trade as it was at the replay time: null before its entry, and before its exit an open trade without
+ * the later legs or any result. Returns the trade itself when nothing has to be left out.
+ */
+export function tradeAsOf(trade: Trade, replayTime: number): Trade | null {
+  if (trade.status !== 'active' && trade.status !== 'closed') return trade;   // an order has not traded
+  if (!hasHappened(trade.entryTime, replayTime)) return null;
+  if (trade.status !== 'closed' || trade.exitTime === undefined || hasHappened(trade.exitTime, replayTime)) return trade;
+
+  const legs = trade.legs.filter(leg => hasHappened(leg.time, replayTime));
+  const currentSize = legs.reduce((size, leg) =>
+    leg.type === 'reentry' ? size + leg.size : leg.type === 'entry' ? size : size - leg.size, trade.initialSize);
+  const totals = legs.length > 0 ? recalculateTradeTotals({ ...trade, legs }) : undefined;
+  return {
+    ...trade,
+    status: 'active',
+    legs,
+    currentSize,
+    weightedEntryPrice: totals?.weightedEntryPrice ?? trade.entryPrice,
+    realizedPnl: totals?.realizedPnl ?? 0,
+    // When a stop was moved is not recorded, so only the one set at entry is sure to be no later news.
+    stopLoss: trade.initialStopLoss ?? trade.stopLoss,
+    exitPrice: undefined,
+    exitTime: undefined,
+    weightedExitPrice: undefined,
+    duration: undefined,
+    closeReason: undefined,
+    pnl: undefined,
+    pnlPercent: undefined,
+    riskReward: undefined,
+    rMultiple: undefined,
+    maxRR: undefined,
+    potentialMaxRR: undefined,
+    maxFavorableExcursion: undefined,
+    maxAdverseExcursion: undefined,
+    unrealizedPnl: undefined,
+    metadata: trade.metadata && { ...trade.metadata, exitZoneTags: [] },
+  };
+}
+
+/** The trades of the open backtest as its list may show them at the replay time. */
+export function tradesAsOf(trades: Trade[], candles: Candle[], replayTime: number, ianaZone: string): Trade[] {
+  return trades.flatMap((trade) => {
+    const shown = tradeAsOf(trade, replayTime);
+    if (!shown) return [];
+    // The first test is a cheap one that rules out nearly every trade before the time zone is needed.
+    if (shown.status !== 'closed' || shown.exitTime === undefined || replayTime >= shown.exitTime + 2 * DAY
+      || replayTime >= closingDayEnd(shown.exitTime, ianaZone)) return [shown];
+    // The stored value can come from further than replay is now.
+    const potentialMaxRR = hasPricesOf(shown, candles) ? potentialMaxRRAt(shown, candles, replayTime, ianaZone) : undefined;
+    return [potentialMaxRR === shown.potentialMaxRR ? shown : { ...shown, potentialMaxRR }];
+  });
+}
+
+/**
+ * The replay time from which a trade's screenshots may show: the end of the last price they draw. Older
+ * ones do not record it, and are taken to end at the later of one day after the exit and the 240th
+ * one-minute candle after it. `lastYear` is the last year the instrument has prices for.
+ */
+export function screenshotsEnd(
+  shots: { endTime?: number; exitTime?: number },
+  exitTime: number | undefined,
+  candles: Candle[],
+  lastYear?: number,
+): number {
+  if (shots.endTime !== undefined) return shots.endTime;
+  const exit = shots.exitTime ?? exitTime;
+  if (exit === undefined) return Infinity;   // nothing says how far they go
+  let last = candles[lowerBoundByTime(candles, exit) + OLD_SHOT_CANDLES_AFTER];
+  if (!last) {
+    last = candles[candles.length - 1];
+    // Prices not loaded yet can hold the 240th candle. Without any, the screenshot stops where prices do.
+    if (!last || (lastYear !== undefined && new Date(last.time * 1000).getUTCFullYear() < lastYear)) return Infinity;
+  }
+  return Math.max(exit + DAY, last.time + 60);
+}

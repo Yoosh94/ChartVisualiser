@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
-import { useStore } from '../../store/useStore';
+import { useStore, type TradeShots } from '../../store/useStore';
+import { screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
 import type { Trade, TradeMetadata } from '../../types';
 import { formatInZone } from '../../utils/timezone';
 
@@ -184,6 +185,10 @@ const detailLabel: React.CSSProperties = {
 
 function TradeExpandedRow({ trade }: { trade: Trade }) {
   const { playbooks, zoneTags, patternTags, interactionTags, editTradeById, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
+  const { trades, candles, replayTime, selectedTicker } = useStore();
+  // `trade` is what may be shown at the replay time. Screenshots and saves go by what is stored.
+  const stored = trades.find(t => t.id === trade.id) ?? trade;
+  const exitsSoFar = trade.status === 'active' ? trade.legs.filter(l => l.type !== 'entry') : [];
 
   const [isEditing, setIsEditing] = useState(false);
   const [editComment, setEditComment] = useState(trade.comment || '');
@@ -191,7 +196,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
   const [editPlaybookUid, setEditPlaybookUid] = useState<string>();
   // Lazy-load the (potentially large) screenshots only when this row is expanded. Server-first
   // (by uid) so they show even on a browser that didn't capture them, then the local cache.
-  const [shots, setShots] = useState<{ chart1m?: string; chart3m?: string; chart15m?: string } | null>(null);
+  const [shots, setShots] = useState<TradeShots | null>(null);
   const [loadingShots, setLoadingShots] = useState(false);
   const [enlarged, setEnlarged] = useState<{ url: string; label: string } | null>(null);
 
@@ -221,8 +226,12 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     setList(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
   };
 
+  // They can draw prices that replay has gone back to before.
+  const shotsHidden = shots !== null
+    && replayTime < screenshotsEnd(shots, stored.exitTime, candles, selectedTicker?.years.at(-1));
+
   const handleSave = async () => {
-    const existingMeta = trade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
+    const existingMeta = stored.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
     const metadata: TradeMetadata = {
       ...existingMeta,
       patternTags: editPatternTags,
@@ -266,7 +275,15 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
         <div><span style={detailLabel}>Max R:R:</span>{fmt(trade.maxRR)}</div>
         <div><span style={detailLabel}>Potential Max RR:</span>{fmt(trade.potentialMaxRR)}</div>
         <div><span style={detailLabel}>Close Reason:</span>{trade.closeReason || '—'}</div>
+        {trade.status === 'active' && <div><span style={detailLabel}>Open Size:</span>{fmt(trade.currentSize)}</div>}
       </div>
+
+      {exitsSoFar.map((leg, i) => (
+        <div key={i}>
+          <span style={detailLabel}>{leg.type === 'reentry' ? 'Re-entry:' : 'Partial Exit:'}</span>
+          {formatDate(leg.time, timezone)} at {fmt(leg.price)} x{fmt(leg.size)}
+        </div>
+      ))}
 
       {/* Auto-captured chart screenshots */}
       {trade.hasScreenshots && (
@@ -274,27 +291,29 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
           <div style={{ fontSize: 12, fontWeight: 600, color: '#a0a0a0', marginBottom: 6 }}>📷 Charts</div>
           {loadingShots ? (
             <div style={{ fontSize: 12, color: '#888' }}>Loading…</div>
+          ) : shotsHidden ? (
+            <div style={{ fontSize: 12, color: '#888' }}>Hidden, because they show prices after the replay time. Move replay on to see them.</div>
           ) : shots && (shots.chart15m || shots.chart3m || shots.chart1m) ? (
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               {shots.chart15m && (
-                <div onClick={() => setEnlarged({ url: shots.chart15m!, label: '15m — 3 days before entry → 1 day after close' })}
+                <div onClick={() => setEnlarged({ url: shots.chart15m!, label: '15m — from 3 days before entry' })}
                   style={{ cursor: 'zoom-in' }} title="Click to enlarge">
                   <img src={shots.chart15m} alt="15m chart" style={{ width: 340, height: 'auto', display: 'block', border: '1px solid #333', borderRadius: 4 }} />
-                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>15m · 3d before → 1d after close</div>
+                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>15m · from 3d before entry</div>
                 </div>
               )}
               {shots.chart3m && (
-                <div onClick={() => setEnlarged({ url: shots.chart3m!, label: '3m — ~8 hours before entry → ~4 hours after close' })}
+                <div onClick={() => setEnlarged({ url: shots.chart3m!, label: '3m — from ~8 hours before entry' })}
                   style={{ cursor: 'zoom-in' }} title="Click to enlarge">
                   <img src={shots.chart3m} alt="3m chart" style={{ width: 340, height: 'auto', display: 'block', border: '1px solid #333', borderRadius: 4 }} />
-                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>3m · ~8h before → ~4h after close</div>
+                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>3m · from ~8h before entry</div>
                 </div>
               )}
               {shots.chart1m && (
-                <div onClick={() => setEnlarged({ url: shots.chart1m!, label: '1m — 4 hours before entry → 4 hours after close' })}
+                <div onClick={() => setEnlarged({ url: shots.chart1m!, label: '1m — from ~5 hours before entry' })}
                   style={{ cursor: 'zoom-in' }} title="Click to enlarge">
                   <img src={shots.chart1m} alt="1m chart" style={{ width: 340, height: 'auto', display: 'block', border: '1px solid #333', borderRadius: 4 }} />
-                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>1m · ±4h around trade</div>
+                  <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>1m · from ~5h before entry</div>
                 </div>
               )}
             </div>
@@ -305,7 +324,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
       )}
 
       {/* Full-screen image viewer */}
-      {enlarged && (
+      {enlarged && !shotsHidden && (
         <div onClick={() => setEnlarged(null)}
           style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.88)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 20, cursor: 'zoom-out' }}>
           <div style={{ color: '#e0e0e0', marginBottom: 8, fontSize: 13 }}>{enlarged.label} — click anywhere to close</div>
@@ -546,7 +565,11 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
 
 const TradeList: React.FC = () => {
   const {
-    trades,
+    trades: storedTrades,
+    candles,
+    replayTime,
+    openBacktest,
+    displayTimezoneZone,
     playbooks,
     showTradeList,
     setShowTradeList,
@@ -606,6 +629,12 @@ const TradeList: React.FC = () => {
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mouseup', onMouseUp);
   }, [panelHeight]);
+
+  // Replay can have gone back to before a trade closed or began.
+  const trades = useMemo(
+    () => (openBacktest ? tradesAsOf(storedTrades, candles, replayTime, displayTimezoneZone) : storedTrades),
+    [openBacktest, storedTrades, candles, replayTime, displayTimezoneZone],
+  );
 
   // ---- Filtering ----
   const filteredTrades = useMemo(() => {
@@ -821,7 +850,7 @@ const TradeList: React.FC = () => {
                   >
                     <td style={tdStyle}>
                       {trade.backtestDate}
-                      {trade.hasScreenshots && <span title="Chart screenshots saved — expand to view" style={{ marginLeft: 4 }}>📷</span>}
+                      {trade.hasScreenshots && trade.status === 'closed' && <span title="Chart screenshots saved — expand to view" style={{ marginLeft: 4 }}>📷</span>}
                     </td>
                     <td style={tdStyle}>{trade.symbol}</td>
                     <td style={{ ...tdStyle, color: dirColor, textTransform: 'uppercase', fontWeight: 500 }}>{trade.direction}</td>

@@ -13,6 +13,8 @@ export interface ServerScreenshots {
   chart15m?: string;
   entryTime?: number;
   exitTime?: number;
+  /** The end of the last minute the charts draw. */
+  endTime?: number;
   /** The backtest its trade is in, so that the server can refuse them once that was deleted. */
   backtestUid?: string;
 }

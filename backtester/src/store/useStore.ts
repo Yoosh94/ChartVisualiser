@@ -20,13 +20,14 @@ import {
   getAllTagDefinitions, getDeletedTagDefinitions, addDeletedTagDefinition, forgetDeletedTagDefinitions,
 } from '../db/database';
 import { serverLoadScreenshots } from '../utils/tradeSync';
+import { potentialMaxRRAt, raisedPotentialMaxRR } from '../utils/tradeAsOf';
 import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
 import { DEFAULT_TIMEZONE, isNyseRegularHours, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
 import { dayStartHourFor } from '../utils/tradingDay';
 import {
   calculateTakeProfit, closeTrade, calculatePlaybookStats,
   createPartialExit, createReentry,
-  calculatePotentialMaxRR, detectZoneTags,
+  detectZoneTags,
 } from '../utils/tradeCalculations';
 import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../utils/dataLoader';
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
@@ -62,6 +63,9 @@ let playbookSyncInFlight: Promise<void> | null = null;
 let tradeSyncInFlight: Promise<boolean> | null = null;
 /** In-flight tag-definition sync, for the same reason. */
 let tagSyncInFlight: Promise<void> | null = null;
+
+/** A trade's screenshots, with how far the prices in them go (see screenshotsEnd). */
+export type TradeShots = { chart1m?: string; chart3m?: string; chart15m?: string; exitTime?: number; endTime?: number };
 
 interface AppStore {
   // ---- Data ----
@@ -190,7 +194,7 @@ interface AppStore {
    *  False when it cannot be reached. */
   syncTradesFromServer: () => Promise<boolean>;
   /** Load a trade's screenshots server-first (by uid), falling back to the local cache (by id). */
-  loadTradeScreenshots: (trade: Trade) => Promise<{ chart1m?: string; chart3m?: string; chart15m?: string } | null>;
+  loadTradeScreenshots: (trade: Trade) => Promise<TradeShots | null>;
 
   // ---- Playbooks ----
   playbooks: Playbook[];
@@ -951,7 +955,7 @@ export const useStore = create<AppStore>((set, get) => ({
     const exitZoneTags = detectZoneTags(exitPrice, exitTime, boxes);
 
     // Calculate potential max RR (how far trade could have gone)
-    const potentialMaxRR = calculatePotentialMaxRR(activeTrade, candlesWhileHeld(candles, activeTrade, exitTime, displayTimezoneZone));
+    const potentialMaxRR = potentialMaxRRAt({ ...activeTrade, exitTime }, candles, get().replayTime, displayTimezoneZone);
 
     const existingMeta = activeTrade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
     closeUpdates.metadata = {
@@ -976,7 +980,7 @@ export const useStore = create<AppStore>((set, get) => ({
     try {
       // Overlay the EMAs the chart is showing, so the capture matches what was traded off.
       const shown = emas.filter(e => e.visible).map(e => ({ period: e.period, color: e.color }));
-      const { chart1m, chart3m, chart15m } = await renderTradeScreenshots(candles, trade, displayTimezoneZone, { emas: shown });
+      const { chart1m, chart3m, chart15m, endTime } = await renderTradeScreenshots(candles, trade, displayTimezoneZone, { emas: shown });
       if (!chart1m && !chart3m && !chart15m) return;
       // The trade can have been edited or deleted, or its backtest closed or deleted, while the charts were drawn.
       if (isDeletedBacktest(trade.backtestUid)) return;
@@ -990,6 +994,7 @@ export const useStore = create<AppStore>((set, get) => ({
         chart15m: chart15m ?? undefined,
         entryTime: trade.entryTime,
         exitTime: trade.exitTime,
+        endTime,
         createdAt: new Date(),
       });
       // Mirror to the server by stable uid so they're durable + available on other browsers.
@@ -1000,6 +1005,7 @@ export const useStore = create<AppStore>((set, get) => ({
           chart15m: chart15m ?? undefined,
           entryTime: trade.entryTime,
           exitTime: trade.exitTime,
+          endTime,
           backtestUid: trade.backtestUid,
         });
       }
@@ -1024,7 +1030,11 @@ export const useStore = create<AppStore>((set, get) => ({
     const { activeTrade } = get();
     if (!activeTrade || !activeTrade.id || activeTrade.status !== 'active') return;
 
+    const { candles, replayTime, displayTimezoneZone } = get();
     const { tradeUpdates } = createPartialExit(activeTrade, exitPrice, exitTime, size, comment);
+    if (tradeUpdates.status === 'closed') {
+      tradeUpdates.potentialMaxRR = potentialMaxRRAt({ ...activeTrade, exitTime }, candles, replayTime, displayTimezoneZone);
+    }
     const updatedTrade = { ...activeTrade, ...tradeUpdates, updatedAt: new Date() };
 
     const closed = updatedTrade.status === 'closed';
@@ -1098,15 +1108,12 @@ export const useStore = create<AppStore>((set, get) => ({
 
   loadTradeScreenshots: async (trade) => {
     // Server-first (by stable uid, works across browsers), then the local IndexedDB cache (by id).
-    if (trade.uid) {
-      const s = await serverLoadScreenshots(trade.uid);
-      if (s && (s.chart1m || s.chart3m || s.chart15m)) return { chart1m: s.chart1m, chart3m: s.chart3m, chart15m: s.chart15m };
-    }
-    if (trade.id != null) {
-      const local = await getTradeScreenshots(trade.id);
-      if (local && (local.chart1m || local.chart3m || local.chart15m)) return { chart1m: local.chart1m, chart3m: local.chart3m, chart15m: local.chart15m };
-    }
-    return null;
+    const shots = (s: TradeShots | null): TradeShots | null => s && (s.chart1m || s.chart3m || s.chart15m)
+      ? { chart1m: s.chart1m, chart3m: s.chart3m, chart15m: s.chart15m, exitTime: s.exitTime, endTime: s.endTime }
+      : null;
+    const saved = trade.uid ? shots(await serverLoadScreenshots(trade.uid)) : null;
+    if (saved || trade.id == null) return saved;
+    return shots(await getTradeScreenshots(trade.id));
   },
 
   // ---- Playbooks ----
@@ -1579,9 +1586,9 @@ const without = <T extends { id: string }>(items: T[], id: string) => items.filt
 const withUpdate = <T extends { id: string }>(items: T[], id: string, updates: Partial<T>) =>
   items.map(item => item.id === id ? { ...item, ...updates } : item);
 
-/** The trade lists with a changed trade in place of its older version. */
-function withTrade(state: AppStore, trade: Trade): Pick<AppStore, 'trades' | 'currentDayTrades'> {
-  const swap = (t: Trade) => t.id === trade.id ? trade : t;
+/** The trade lists with each changed trade in place of its older version. */
+function withTrade(state: AppStore, ...changed: Trade[]): Pick<AppStore, 'trades' | 'currentDayTrades'> {
+  const swap = (t: Trade) => changed.find(c => c.id === t.id) ?? t;
   return { trades: state.trades.map(swap), currentDayTrades: state.currentDayTrades.map(swap) };
 }
 
@@ -1771,12 +1778,22 @@ async function jumpToDay(get: Get, set: Set, date: string): Promise<void> {
   const dayStart = zoneDayStart(date, displayTimezoneZone);
   const before = candles[lowerBoundByTime(candles, dayStart) - 1];
   set({ backtest: { ...get().backtest, isAutoPlaying: false } });
+  const from = get().replayTime;
+  const view = viewAt(get(), before ? candleEnd(before) : dayStart, date);
+  const raised = raisedPotentialMaxRR(get().trades, candles, from, view.replayTime ?? from, displayTimezoneZone);
   set({
-    ...viewAt(get(), before ? candleEnd(before) : dayStart, date),
+    ...view,
+    ...withTrade(get(), ...raised),
     activeTrade: null, placement: { ...initialPlacement },
   });
-  saveOpenBacktest(get);
+  saveOpenBacktest(get, ...raised);
   showDayTrades(get, set);
+  await copyPotentialMaxRR(raised);
+}
+
+/** Keep this browser's copies, which the statistics read, in step with a raised Potential Max RR. */
+async function copyPotentialMaxRR(trades: Trade[]): Promise<void> {
+  await Promise.all(trades.map(({ id, potentialMaxRR, updatedAt }) => updateTrade(id!, { potentialMaxRR, updatedAt })));
 }
 
 async function goToDay(get: Get, set: Set, date: string): Promise<void> {
@@ -1832,29 +1849,30 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
   let trade = passed ? passed.trade : null;
   const end = passed ? passed.end : to;
   const closed = trade?.status === 'closed';
-  if (trade && closed) trade = withExitDetails(trade, state.boxes, candlesWhileHeld(candles, trade, trade.exitTime!, zone));
+  if (trade && closed) trade = withExitDetails(trade, state.boxes, potentialMaxRRAt(trade, candles, candleEnd(candles[end - 1]), zone));
 
   const view = viewAt(state, end > from ? candleEnd(candles[end - 1]) : state.replayTime, closed ? undefined : date);
   const newDay = view.backtest?.currentDate !== state.backtest.currentDate;
   // The charts re-fit when the history changes, so keep the same array within a day.
   if (!newDay) delete view.previousDaysCandles;
   if (closed && view.backtest) view.backtest.isAutoPlaying = false;
+  const raised = raisedPotentialMaxRR(
+    state.trades.filter(t => t.id !== before?.id), candles, state.replayTime, view.replayTime ?? state.replayTime, zone);
   set({
     ...view,
     ...(newDay && { placement: { ...initialPlacement } }),
-    ...(trade && {
-      activeTrade: closed ? null : trade,
-      ...withTrade(state, trade),
-    }),
+    ...(trade && { activeTrade: closed ? null : trade }),
+    ...withTrade(state, ...(trade ? [trade] : []), ...raised),
   });
   const changed = before && trade && trade !== before ? trade : null;
-  saveOpenBacktest(get, ...(changed ? [changed] : []));
+  saveOpenBacktest(get, ...(changed ? [changed] : []), ...raised);
   if (newDay) {
     showDayTrades(get, set);
     // One that began on another day and closed on the way still shows.
     if (trade && !get().currentDayTrades.some(t => t.id === trade.id)) set({ currentDayTrades: [...get().currentDayTrades, trade] });
   }
 
+  await copyPotentialMaxRR(raised);
   if (before && changed) {
     const changes = Object.entries(changed).filter(([key, value]) => value !== before[key as keyof Trade]);
     await updateTrade(changed.id!, Object.fromEntries(changes));
@@ -1862,21 +1880,15 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
   }
 }
 
-/** The candles from a trade's entry to the end of the day it closes on. */
-function candlesWhileHeld(candles: Candle[], trade: Trade, exitTime: number, ianaZone: string): Candle[] {
-  const dayEnd = zoneDayStart(nextDate(zoneDateOf(exitTime, ianaZone)), ianaZone);
-  return candles.slice(lowerBoundByTime(candles, trade.entryTime), lowerBoundByTime(candles, dayEnd));
-}
-
 /** Add what is only known once a trade has closed: the drawn zones its exit fell in, and the most it
- *  could have made by the end of that day. */
-function withExitDetails(trade: Trade, boxes: ChartBox[], heldCandles: Candle[]): Trade {
+ *  could have made by then. */
+function withExitDetails(trade: Trade, boxes: ChartBox[], potentialMaxRR: number): Trade {
   const metadata = trade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
   const zoneTags = detectZoneTags(trade.exitPrice!, trade.exitTime!, boxes);
   return {
     ...trade,
     metadata: { ...metadata, exitZoneTags: [...new Set([...(metadata.exitZoneTags || []), ...zoneTags])] },
-    potentialMaxRR: calculatePotentialMaxRR(trade, heldCandles),
+    potentialMaxRR,
   };
 }
 

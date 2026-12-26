@@ -166,9 +166,9 @@ export default function SettingsModal() {
                 style={{ marginTop: 2, accentColor: C.blue, width: 16, height: 16, cursor: 'pointer' }}
               />
               <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.5 }}>
-                Auto-capture a <strong style={{ color: C.text }}>15m</strong> (3 days before entry → 1 day after
-                close) and a <strong style={{ color: C.text }}>1m</strong> (4 hours around the trade) chart when a
-                trade closes. View them per trade in the Trades panel. Stored in this browser.
+                Auto-capture <strong style={{ color: C.text }}>15m</strong>, <strong style={{ color: C.text }}>3m</strong> and{' '}
+                <strong style={{ color: C.text }}>1m</strong> charts, from before the entry up to the exit, when a
+                trade closes. View them per trade in the Trades panel.
               </span>
             </label>
           </div>

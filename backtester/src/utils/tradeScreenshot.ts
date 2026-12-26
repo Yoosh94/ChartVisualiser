@@ -5,6 +5,7 @@ import { aggregateCandles, candleSpan, TIMEFRAME_SECONDS } from './aggregation';
 import { chartAxis } from './chartAxis';
 import { dayStartHourFor } from './tradingDay';
 import { lowerBoundByTime } from './reveal';
+import { countEnded } from './replay';
 import { calculateEMA } from './tradeCalculations';
 import { priceFormatFor } from './pips';
 
@@ -30,6 +31,8 @@ export interface TradeScreenshotResult {
   chart1m: string | null;
   chart3m: string | null;
   chart15m: string | null;
+  /** The end of the last minute the charts draw, in UTC seconds. */
+  endTime: number;
 }
 
 export interface ScreenshotOptions {
@@ -44,9 +47,7 @@ export interface ScreenshotOptions {
 /**
  * Render one off-screen chart of `allCandles` (raw UTC) aggregated to `timeframe`, windowed to
  * [from, to] (raw UTC seconds), with entry/exit markers + entry/SL/TP price lines, and return it as
- * a PNG data URL. Returns null when there is not enough data in the window. Because it reads the
- * full loaded candle set (not the replay's revealed slice), it can include bars AFTER the trade
- * closed — which is exactly what the post-close context views need.
+ * a PNG data URL. Returns null when there is not enough data in the window.
  */
 async function renderChart(
   allCandles: Candle[],
@@ -183,21 +184,19 @@ async function renderChart(
 // 1m intraday context is measured in TRADING BARS (not clock time): for a morning entry, "4 hours
 // before" in clock time is mostly the overnight market-closed break, leaving almost no real candles.
 // Counting bars skips the dead break, so you always get this many minutes of ACTUAL trading around
-// the trade. ~5h of context before the entry, ~4h after the exit.
+// the trade. ~5h of context before the entry.
 const ONE_MIN_BARS_BEFORE = 300;
-const ONE_MIN_BARS_AFTER = 240;
-// 3m setup view, in 3m bars: ~8h of trading before the entry, ~4h after the close.
+// 3m setup view, in 3m bars: ~8h of trading before the entry.
 const THREE_MIN_BARS_BEFORE = 160;
-const THREE_MIN_BARS_AFTER = 80;
 
 /**
- * Capture the post-trade context charts for a closed trade:
- *  - 15m: 3 calendar days before entry → 1 day after the close.
- *  - 3m:  ~8h of trading before entry → ~4h after the close.
- *  - 1m:  ~5h of trading before entry → ~4h of trading after the close.
+ * Capture the context charts for a closed trade, each ending with the minute it closed on:
+ *  - 15m: from 3 calendar days before entry.
+ *  - 3m:  from ~8h of trading before entry.
+ *  - 1m:  from ~5h of trading before entry.
  * The 3m and 1m windows are measured in bars, so the overnight break doesn't eat the pre-trade
- * context. Ranges are clamped to whatever data is loaded (a trade closing at the live edge simply
- * gets less "after" context). Returns image data URLs (or null per chart when there's no data).
+ * context. Replay can be further on by the time this runs, or the loaded candles reach past it, so no
+ * later candle is ever passed to a chart. Returns image data URLs (or null per chart when there's no data).
  */
 export async function captureTradeScreenshots(
   allCandles: Candle[],
@@ -207,23 +206,18 @@ export async function captureTradeScreenshots(
 ): Promise<TradeScreenshotResult> {
   const entry = trade.entryTime;
   const exit = trade.exitTime ?? (trade.duration ? entry + trade.duration : entry);
+  const candles = allCandles.slice(0, countEnded(allCandles, exit + 60));
+  const to = exit + 60;
 
-  const chart15m = await renderChart(allCandles, trade, '15m', entry - 3 * DAY, exit + 1 * DAY, ianaZone, 1100, 560, opts);
+  const chart15m = await renderChart(candles, trade, '15m', entry - 3 * DAY, to, ianaZone, 1100, 560, opts);
 
-  // Bar-count windows: N real 1m candles before the entry bar / after the exit bar.
-  const entryIdx = lowerBoundByTime(allCandles, entry);
-  const exitIdx = lowerBoundByTime(allCandles, exit);
-  const barWindow = (before: number, after: number, fallbackBefore: number, fallbackAfter: number) => {
-    const from = allCandles[Math.max(0, entryIdx - before)]?.time ?? (entry - fallbackBefore);
-    const toBar = allCandles[Math.min(allCandles.length - 1, exitIdx + after)];
-    return [from, (toBar ? toBar.time : exit + fallbackAfter) + 1] as const;   // +1s: include the last bar
-  };
+  // Bar-count windows: N real 1m candles before the entry bar.
+  const entryIdx = lowerBoundByTime(candles, entry);
+  const fromBars = (before: number, fallback: number) => candles[Math.max(0, entryIdx - before)]?.time ?? (entry - fallback);
 
-  const [from3m, to3m] = barWindow(THREE_MIN_BARS_BEFORE * 3, THREE_MIN_BARS_AFTER * 3, 8 * HOUR, 4 * HOUR);
-  const chart3m = await renderChart(allCandles, trade, '3m', from3m, to3m, ianaZone, 1100, 560, opts);
+  const chart3m = await renderChart(candles, trade, '3m', fromBars(THREE_MIN_BARS_BEFORE * 3, 8 * HOUR), to, ianaZone, 1100, 560, opts);
+  const chart1m = await renderChart(candles, trade, '1m', fromBars(ONE_MIN_BARS_BEFORE, 4 * HOUR), to, ianaZone, 1100, 560, opts);
 
-  const [from1m, to1m] = barWindow(ONE_MIN_BARS_BEFORE, ONE_MIN_BARS_AFTER, 4 * HOUR, 4 * HOUR);
-  const chart1m = await renderChart(allCandles, trade, '1m', from1m, to1m, ianaZone, 1100, 560, opts);
-
-  return { chart1m, chart3m, chart15m };
+  const last = candles[candles.length - 1];
+  return { chart1m, chart3m, chart15m, endTime: last ? last.time + 60 : to };
 }
