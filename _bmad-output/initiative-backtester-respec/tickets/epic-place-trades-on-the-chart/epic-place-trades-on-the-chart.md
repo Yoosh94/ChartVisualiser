@@ -188,7 +188,7 @@ Write notes at entry and exit (story 6):
 - Unknown: each instrument's lot size, and the conversion to US dollars where it is not priced in them. Settled before story 4 starts.
 - Decision: 2026-12-26, 1R is a money amount set for each backtest, and lot sizes are worked out from it (user).
 - Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
-- Open question: which entries does a partial close come out of? Drafted as the user's choice, oldest first.
+- Decision: 2026-12-26, the user picks which entries a partial close comes out of, oldest first unless they say otherwise (user).
 - Assumption: a trade has one target, which closes every entry still open.
 - Decision: 2026-12-26, an added entry can have its own stop, part of a trade can be closed, starting a new trade and averaging in are clearly told apart, and trades show as totals that open to every entry and exit (user).
 - Open question: when price jumps past a stop, for example over a weekend, should the trade close at the first price after the jump? Today it closes at the stop, which makes the loss look smaller. The stories keep today's rule.

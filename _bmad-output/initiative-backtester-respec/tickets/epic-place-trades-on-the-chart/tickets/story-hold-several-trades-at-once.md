@@ -81,7 +81,7 @@ Verify: Hold two trades in one backtest. Add to one and partly close the other f
 
 ## Notes
 
-- Open question: which entries does a partial close come out of? Drafted as the user's choice, oldest first.
+- Decision: 2026-12-26, the user picks which entries a partial close comes out of, oldest first unless they say otherwise (user).
 - Assumption: a trade has one target, which closes every entry still open.
 - Assumption: replay also stops when one entry's stop closes only part of a trade.
 - Assumption: a long and a short can be open together, and each keeps its own result.
