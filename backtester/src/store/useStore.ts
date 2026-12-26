@@ -39,6 +39,7 @@ import { chosenTrade, isOpen, openTrades } from '../utils/openTrades';
 import { ALL_SESSIONS_ON, type SessionId, type SessionSwitches } from '../utils/sessions';
 import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
 import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
+import { layoutKey, sharesFor } from '../utils/chartSizes';
 import { DEFAULT_CONTEXT_DAYS, clampContextDays, mergeContextDays, splitViewTimeframes } from '../utils/contextWindow';
 import { captureTradeScreenshots as renderTradeScreenshots } from '../utils/tradeScreenshot';
 import { newTradeUid, serverSaveScreenshots } from '../utils/tradeSync';
@@ -304,6 +305,8 @@ interface AppStore {
   setRightTimeframe: (tf: Timeframe) => void;
   /** 1 = a single chart; 2 = left | right; 3 = one side split into two stacked charts. */
   setSplitPanes: (panes: 1 | 2 | 3) => void;
+  /** Keeps a dragged size for the layout on screen. */
+  setChartShare: (between: 'columns' | 'rows', share: number) => void;
   setStackedSide: (side: 'left' | 'right') => void;
   setStackedTimeframe: (tf: Timeframe) => void;
 
@@ -1532,6 +1535,11 @@ export const useStore = create<AppStore>((set, get) => ({
     const split = get().splitView;
     set({ splitView: panes === 1 ? { ...split, enabled: false } : { ...split, enabled: true, panes } });
     get().syncContextWindow();
+  },
+  setChartShare: (between, share) => {
+    const split = get().splitView;
+    const sizes = { ...split.sizes, [layoutKey(split)]: { ...sharesFor(split), [between]: share } };
+    set({ splitView: { ...split, sizes } });
   },
   setStackedSide: (side) => set({ splitView: { ...get().splitView, stackedSide: side } }),
   setStackedTimeframe: (tf) => { set({ splitView: { ...get().splitView, stackedTimeframe: tf } }); get().syncContextWindow(); },

@@ -423,6 +423,14 @@ export interface SplitViewConfig {
   stackedSide: 'left' | 'right';
   /** Timeframe of the extra chart under the stacked side's own chart. */
   stackedTimeframe: Timeframe;
+  /** The sizes dragged in each layout. A layout without any has its charts at half. */
+  sizes?: Partial<Record<'2' | '3-left' | '3-right', ChartShares>>;
+}
+
+/** How much of the room the left column has, and the top chart of the stacked side. */
+export interface ChartShares {
+  columns: number;
+  rows: number;
 }
 
 /** App-wide settings */

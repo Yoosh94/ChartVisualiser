@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sharesFor } from '../utils/chartSizes';
 import { useStore } from './useStore';
 import type { Candle } from '../types';
 
@@ -35,6 +36,37 @@ describe('split view panes', () => {
     useStore.getState().setSplitPanes(1);
 
     expect(useStore.getState().splitView).toMatchObject({ enabled: false, panes: 3 });
+  });
+});
+
+describe('chart sizes', () => {
+  const shares = () => sharesFor(useStore.getState().splitView);
+  const size = (columns: number, rows: number) => {
+    useStore.getState().setChartShare('columns', columns);
+    useStore.getState().setChartShare('rows', rows);
+  };
+
+  it('returns to the sizes of each layout after other numbers of charts and the other stacked side', () => {
+    const s = useStore.getState();
+    s.setSplitPanes(2);
+    size(0.6, 0.5);
+    s.setSplitPanes(3);
+    expect(shares()).toEqual({ columns: 0.5, rows: 0.5 });
+    size(0.3, 0.7);
+
+    s.setSplitPanes(1);
+    s.setSplitPanes(3);
+    expect(shares()).toEqual({ columns: 0.3, rows: 0.7 });
+
+    s.setStackedSide('right');
+    size(0.8, 0.4);
+    s.setStackedSide('left');
+    expect(shares()).toEqual({ columns: 0.3, rows: 0.7 });
+    s.setStackedSide('right');
+    expect(shares()).toEqual({ columns: 0.8, rows: 0.4 });
+
+    s.setSplitPanes(2);
+    expect(shares()).toEqual({ columns: 0.6, rows: 0.5 });
   });
 });
 

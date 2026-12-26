@@ -179,6 +179,24 @@ describe('the draft on every chart', () => {
   });
 });
 
+describe('the draft on a narrow chart', () => {
+  it('folds its controls left of the box, and unfolds to say why it cannot be confirmed', async () => {
+    await open();
+    await act(async () => { root.render(<FakeChart width={200} />); await settle(); });
+    await draw('long', 'main');
+    const box = page.querySelector<HTMLElement>('[data-draft="profit zone"]')!;
+    expect(parseFloat(card().style.left) + parseFloat(card().style.width)).toBeLessThanOrEqual(parseFloat(box.style.left));
+    expect(card().querySelector('[aria-label="Playbook"]')).toBeNull();
+
+    await click(cardButton('Buy now'));   // no playbook chosen
+
+    expect(card().querySelector('[role="alert"]')).not.toBeNull();
+    expect(card().querySelector('[aria-label="Playbook"]')).not.toBeNull();
+    await click(cardButton('Less'));
+    expect(card().querySelector('[aria-label="Playbook"]')).toBeNull();
+  });
+});
+
 describe('size and R', () => {
   it('sizes 0.7R, keeps the loss when the stop or the entry moves, and saves both', async () => {
     await open();

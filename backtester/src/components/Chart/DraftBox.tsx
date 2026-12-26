@@ -17,6 +17,8 @@ const GREEN = '#4ade80';
 const RED = '#f87171';
 const BOX_WIDTH = 90;
 const CARD_WIDTH = 256;
+/** A plot narrower than this has no room for the controls beside the box. */
+const ROOM_BESIDE = CARD_WIDTH + BOX_WIDTH + 16;
 
 interface Props extends ChartRefs {
   chartId: string;
@@ -53,6 +55,9 @@ const field: CSSProperties = {
 const button: CSSProperties = {
   flex: 1, border: 'none', borderRadius: 4, padding: '5px 6px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
 };
+const small: CSSProperties = {
+  border: 'none', borderRadius: 4, padding: '2px 4px', fontSize: 11, fontWeight: 700, cursor: 'pointer', flexShrink: 0,
+};
 const panel: CSSProperties = {
   position: 'absolute', background: 'rgba(14,14,14,0.96)', border: '1px solid #333', borderRadius: 6,
   color: '#bbb', fontSize: 11, zIndex: 12,
@@ -77,6 +82,8 @@ export default function DraftBox(props: Props) {
   const trades = useStore(s => s.trades);
   const nameOf = useTradeName();
   const drawingMode = useStore(s => s.drawingMode);
+  /** Whether the controls of a narrow chart are unfolded. */
+  const [unfolded, setUnfolded] = useState(false);
 
   useEffect(() => { void ensureRate(); }, [ensureRate, symbol, replayYear]);
 
@@ -123,10 +130,25 @@ export default function DraftBox(props: Props) {
   );
 
   const hasControls = placement.chartId === chartId || (placement.chartId === undefined && isPrimary);
-  const cardLeft = Math.max(4, left - CARD_WIDTH - 8);
+  // On a narrow chart the controls are folded to a few buttons left of the box, so that the levels can be
+  // dragged, and unfold over the chart.
+  const narrow = spot.width < ROOM_BESIDE;
+  const folded = narrow && !unfolded;
+  const cardLeft = narrow ? 4 : left - CARD_WIDTH - 8;
+  /** Room left of the box. */
+  const beside = Math.max(90, left - 8);
+  // What stops a draft being confirmed is shown with the rest of the controls, so a refusal unfolds them.
+  const confirm = async (how?: { atMarket: boolean }) => {
+    await confirmPlacement(how);
+    if (useStore.getState().placement.problem) setUnfolded(true);
+  };
   const atLast = lastPrice !== undefined && atLastPrice(entryPrice, lastPrice, symbol);
   const verb = direction === 'long' ? 'Buy' : 'Sell';
   const color = direction === 'long' ? GREEN : RED;
+  const fillTitle = lastPrice === undefined ? undefined : `Fill at ${lastPrice}`;
+  const orderStyle: CSSProperties = {
+    background: 'transparent', color, border: `1px solid ${color}`, ...(atLast && { visibility: 'hidden' }),
+  };
   // Adding to a trade: it happens now, at the draft's entry, in the trade's playbook and to its target.
   const candidates = addCandidates(trades, direction);
   const adding = candidates.find(t => t.uid === placement.addTo);
@@ -146,23 +168,69 @@ export default function DraftBox(props: Props) {
       {!hasControls && (
         <button
           onClick={() => updateDraft({ chartId })} title="Show the draft's controls on this chart"
-          style={{ ...panel, left: cardLeft, top: Math.max(4, entryY - 24), maxWidth: CARD_WIDTH, padding: '3px 6px', cursor: 'pointer', textAlign: 'left' }}
+          style={{ ...panel, left: cardLeft, top: Math.max(4, entryY - 24), maxWidth: narrow ? beside : CARD_WIDTH, padding: '3px 6px', cursor: 'pointer', textAlign: 'left' }}
         >
-          {summary}
+          {narrow ? 'Controls here' : summary}
         </button>
       )}
 
-      {hasControls && (
+      {hasControls && folded && (
         <div
           role="group" aria-label="Draft trade"
           onKeyDown={e => { if (e.key === 'Escape') cancelPlacement(); }}
           style={{
-            ...panel, left: cardLeft, width: CARD_WIDTH, padding: 8, boxSizing: 'border-box',
-            // Held inside the pane, and scrolled when the pane is too short for it.
-            top: Math.max(4, Math.min(entryY - 120, spot.height - (candidates.length ? 340 : 270))), maxHeight: Math.max(0, spot.height - 32), overflowY: 'auto',
+            ...panel, left: cardLeft, bottom: Math.max(4, spot.height - spot.plot + 4), width: beside, padding: 4,
+            boxSizing: 'border-box', maxHeight: Math.max(0, spot.plot - 8), overflowY: 'auto',
+            display: 'flex', flexDirection: 'column', gap: 3,
           }}
         >
-          <div style={{ fontWeight: 700, color, marginBottom: 4 }}>{direction.toUpperCase()} {adding ? 'addition' : 'draft'}</div>
+          <div style={{ fontWeight: 700, color }}>{direction.toUpperCase()} {adding ? 'addition' : 'draft'} · {size} lots</div>
+          {adding ? (
+            <button onClick={() => void confirm()} style={{ ...small, background: color, color: '#000' }}>
+              Add to {nameOf(adding)}
+            </button>
+          ) : (
+            <>
+              <button onClick={() => void confirm({ atMarket: true })} title={fillTitle}
+                style={{ ...small, background: color, color: '#000' }}>
+                {verb} now{isNew && ' (new trade)'}
+              </button>
+              <button onClick={() => void confirm()} style={{ ...small, ...orderStyle }}>
+                Place order{isNew && ' (new trade)'}
+              </button>
+            </>
+          )}
+          <div style={{ display: 'flex', gap: 3 }}>
+            <button onClick={cancelPlacement} style={{ ...small, flex: 1, background: '#222', color: '#ddd' }}>Cancel</button>
+            <button onClick={() => setUnfolded(true)} aria-expanded={false}
+              style={{ ...small, flex: 1, background: '#222', color: '#ddd' }}>
+              More
+            </button>
+          </div>
+        </div>
+      )}
+
+      {hasControls && !folded && (
+        <div
+          role="group" aria-label="Draft trade"
+          onKeyDown={e => { if (e.key === 'Escape') cancelPlacement(); }}
+          style={{
+            ...panel, left: cardLeft, width: narrow ? Math.min(CARD_WIDTH, spot.width - 8) : CARD_WIDTH, padding: 8,
+            boxSizing: 'border-box',
+            // Held inside the pane, and scrolled when the pane is too short for it.
+            top: narrow ? 4 : Math.max(4, Math.min(entryY - 120, spot.height - (candidates.length ? 340 : 270))),
+            maxHeight: Math.max(0, narrow ? spot.plot - 8 : spot.height - 32), overflowY: 'auto',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <span style={{ fontWeight: 700, color }}>{direction.toUpperCase()} {adding ? 'addition' : 'draft'}</span>
+            {narrow && (
+              <button onClick={() => setUnfolded(false)} aria-expanded={true} title="Fold the controls, to drag the levels"
+                style={{ ...small, background: '#222', color: '#ddd' }}>
+                Less
+              </button>
+            )}
+          </div>
           <EntryChoice />
           {adding && <div style={{ marginBottom: 6 }}>The target is the whole trade's.</div>}
           <div style={{ marginBottom: 6, lineHeight: 1.4 }}>{summary}</div>
@@ -186,19 +254,17 @@ export default function DraftBox(props: Props) {
           {placement.problem && <div role="alert" style={{ color: RED, marginBottom: 6 }}>{placement.problem}</div>}
           <div style={{ display: 'flex', gap: 4 }}>
             {adding ? (
-              <button onClick={() => void confirmPlacement()} style={{ ...button, flex: 3, background: color, color: '#000' }}>
+              <button onClick={() => void confirm()} style={{ ...button, flex: 3, background: color, color: '#000' }}>
                 Add to {nameOf(adding)}
               </button>
             ) : (
               <>
                 {/* Each keeps its place, so that neither moves under the pointer as the price changes. */}
-                <button onClick={() => void confirmPlacement({ atMarket: true })}
-                  title={lastPrice === undefined ? undefined : `Fill at ${lastPrice}`}
+                <button onClick={() => void confirm({ atMarket: true })} title={fillTitle}
                   style={{ ...button, background: color, color: '#000' }}>
                   {verb} now{isNew && ' (new trade)'}
                 </button>
-                <button onClick={() => void confirmPlacement()}
-                  style={{ ...button, background: 'transparent', color, border: `1px solid ${color}`, ...(atLast && { visibility: 'hidden' }) }}>
+                <button onClick={() => void confirm()} style={{ ...button, ...orderStyle }}>
                   Place order{isNew && ' (new trade)'}
                 </button>
               </>

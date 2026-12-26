@@ -13,6 +13,10 @@ import { leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
 const HEIGHT = 22;
 /** Under the instrument's name, in the chart's top left corner. */
 const TOP = 26;
+/** A plot narrower than this has short buttons, so that a label still says which trade it is. */
+const NARROW = 260;
+/** Left clear beside a label on a narrow plot, so that a level behind it can still be dragged. */
+const GRAB = 36;
 
 const box = {
   position: 'absolute', left: 6, boxSizing: 'border-box', height: HEIGHT - 2, display: 'flex', alignItems: 'center', gap: 4,
@@ -46,6 +50,7 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
   // The trade whose part is being closed from this chart, while it is still open.
   const parted = open.findIndex(t => t.uid === partial && t.status === 'active');
   const FORM_HEIGHT = 270;
+  const narrow = spot.width < NARROW;
 
   const confirmClose = (trade: Trade) => {
     const state = useStore.getState();
@@ -74,7 +79,7 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
               useStore.getState().chooseTrade(trade.uid);
             }}
             style={{
-              ...box, maxWidth: spot.width - 2 * box.left, top: tops[i], pointerEvents, border: `1px ${pending ? 'dashed' : 'solid'} ${color}`,
+              ...box, maxWidth: spot.width - (narrow && !asking ? GRAB : 2 * box.left), top: tops[i], pointerEvents, border: `1px ${pending ? 'dashed' : 'solid'} ${color}`,
               ...(open.length > 1 && trade.uid === chosenUid && { boxShadow: `0 0 0 1px ${color}` }),
               // The one being closed is over any it has grown onto.
               zIndex: asking ? 1 : 0,
@@ -91,7 +96,7 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
                     if (e.key === 'Enter') confirmClose(trade);
                     if (e.key === 'Escape') setClosing(null);
                   }}
-                  style={{ width: 76, flexShrink: 0, height: 14, background: '#0d0d0d', border: '1px solid #555', borderRadius: 3, color: '#e0e0e0', fontSize: 11 }}
+                  style={{ width: 86, flexShrink: 0, height: 14, background: '#0d0d0d', border: '1px solid #555', borderRadius: 3, color: '#e0e0e0', fontSize: 11 }}
                 />
                 <button onClick={() => confirmClose(trade)} style={{ ...button, background: '#dc2626', color: '#fff' }}>
                   Confirm
@@ -102,18 +107,19 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
               <>
                 {!pending && (
                   <>
-                    <button aria-label={`Add to ${name}`} style={button}
+                    <button aria-label={`Add to ${name}`} title={`Add to ${name}`} style={button}
                       onClick={() => { setPartial(null); useStore.getState().startAddition(trade.uid, refs.chartId); }}>
-                      Add
+                      {narrow ? '+' : 'Add'}
                     </button>
-                    <button aria-label={`Partly close ${name}`} aria-expanded={partial === trade.uid} style={button}
+                    <button title={`Partly close ${name}`} aria-label={`Partly close ${name}`} aria-expanded={partial === trade.uid} style={button}
                       onClick={() => setPartial(partial === trade.uid ? null : trade.uid)}>
-                      Part
+                      {narrow ? '−' : 'Part'}
                     </button>
                   </>
                 )}
                 <button
                   aria-label={pending ? `Cancel ${name}` : `Close ${name}`}
+                  title={pending ? `Cancel ${name}` : `Close ${name}`}
                   onClick={() => {
                     setPartial(null);
                     if (pending) void useStore.getState().cancelOrder(trade.uid);
@@ -121,7 +127,7 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
                   }}
                   style={button}
                 >
-                  {pending ? 'Cancel' : 'Close'}
+                  {narrow ? '×' : pending ? 'Cancel' : 'Close'}
                 </button>
               </>
             )}
