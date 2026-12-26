@@ -1,7 +1,7 @@
 ---
 title: "Start a backtest and pick it up later"
 ticket: 2
-status: built
+status: done
 interactive: false
 review: "none"
 baseline_revision: "b3a928cf7b61e52c530df187dafd18101fe1056d"

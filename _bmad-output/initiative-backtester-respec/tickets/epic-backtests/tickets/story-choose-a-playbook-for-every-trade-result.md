@@ -1,7 +1,7 @@
 ---
 title: "Choose a playbook for every trade"
 ticket: 5
-status: built
+status: done
 interactive: false
 review: "none"
 baseline_revision: "951b4e640c7c839bb52011a971f4b7dc318b5927"

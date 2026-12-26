@@ -1,7 +1,7 @@
 ---
 title: "Keep the list tidy"
 ticket: 4
-status: built
+status: done
 interactive: false
 review: "none"
 baseline_revision: "8042f16d133180f770ae9edeaf80b1f8e1603211"

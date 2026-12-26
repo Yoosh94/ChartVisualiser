@@ -1,7 +1,7 @@
 ---
 title: "Each backtest keeps its own drawings"
 ticket: 3
-status: built
+status: done
 interactive: false
 review: "none"
 baseline_revision: "e26d10386e1d48854f61cda5e62b487e49fbd25c"
