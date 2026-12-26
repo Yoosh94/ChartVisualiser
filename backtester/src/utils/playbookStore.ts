@@ -69,13 +69,15 @@ export function deletePlaybook(playbook: Playbook): Promise<boolean> {
   return serverSaveVersioned(PLAYBOOKS, playbook.uid, { ...playbook, deletedAt: new Date() });
 }
 
-/** Why a playbook cannot be deleted, or null. `backtests` is null when the server could not list them. */
-export function playbookInUse(playbook: Playbook, backtests: Backtest[] | null): string | null {
-  if (!backtests) return `"${playbook.name}" was not deleted, because the server could not say whether a backtest uses it.`;
-  const users = backtests.filter(b => b.playbookUid === playbook.uid).map(b => `"${b.name}"`);
+/** Why a playbook cannot be deleted, or null. `trades` are those not deleted. Either list is null when the
+ *  server could not give it. */
+export function playbookInUse(playbook: Playbook, trades: Trade[] | null, backtests: Backtest[] | null): string | null {
+  if (!trades || !backtests) return `"${playbook.name}" was not deleted, because the server could not say whether a trade uses it.`;
+  const usedIn = new Set(trades.filter(t => playbookOf(t, [playbook])).map(t => t.backtestUid));
+  const users = backtests.filter(b => usedIn.has(b.uid)).map(b => `"${b.name}"`);
   if (users.length === 0) return null;
   const names = users.length === 1 ? `the backtest ${users[0]}` : `the backtests ${users.slice(0, -1).join(', ')} and ${users.at(-1)}`;
-  return `"${playbook.name}" was not deleted, because ${names} ${users.length === 1 ? 'uses' : 'use'} it.`;
+  return `"${playbook.name}" was not deleted, because trades in ${names} use it.`;
 }
 
 /** Apply an edit. A rename keeps the old name, for trades not yet linked by uid. */
@@ -99,6 +101,17 @@ export function playbookOf(trade: Pick<Trade, 'playbookUid' | 'playbookName'>, p
   return playbooks.find(p => sameName(p.name, name))
     ?? playbooks.find(p => p.formerNames?.some(former => sameName(former, name)));
 }
+
+/** Why a trade cannot be placed with this playbook, or null. */
+export function playbookProblem(uid: string | undefined, playbooks: Playbook[]): string | null {
+  if (playbooks.some(p => p.uid === uid)) return null;
+  return playbooks.length > 0
+    ? 'Choose a playbook. Every trade needs one.'
+    : 'Every trade needs a playbook. Add one first, with the Playbook button above.';
+}
+
+/** The fields that put a trade in a playbook. */
+export const inPlaybook = ({ uid, name }: Playbook) => ({ playbookUid: uid, playbookName: name });
 
 /** The playbook name to show for a trade. One whose playbook was deleted keeps the name it had. */
 export function playbookNameOf(trade: Pick<Trade, 'playbookUid' | 'playbookName'>, playbooks: Playbook[]): string | undefined {

@@ -61,16 +61,17 @@ async function otherProfile() {
   await reload();
 }
 const form = (over: Partial<BacktestForm> = {}): BacktestForm =>
-  ({ name: 'First', symbol: 'GOLD_DUKA', playbookUid: 'pb1', startDate: '2024-11-04', commission: '7', ...over });
+  ({ name: 'First', symbol: 'GOLD_DUKA', startDate: '2024-11-04', commission: '7', ...over });
 async function create(over: Partial<BacktestForm> = {}) {
   expect(await s().createBacktest(form(over))).toBeNull();
   return s().openBacktest!.uid;
 }
-async function buy(entry: number, stop: number, target: number, size = 1) {
+async function buy(entry: number, stop: number, target: number, size = 1, playbook = 'pb1') {
   s().startPlacement('long');
   s().setPlacementEntry(entry, s().visibleCandles.at(-1)!.time);
   s().setPlacementStopLoss(stop);
   s().setPlacementTakeProfit(target);
+  s().setPlacementPlaybook(playbook);
   await s().confirmPlacement('why', size);
 }
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -90,8 +91,9 @@ describe('starting a backtest', () => {
   it('saves what was asked for, and opens at the start of the first day with prices', async () => {
     const uid = await create({ startDate: '2024-11-03', name: ' First ' });
     await settle();
+    expect(savedBacktest(uid)).not.toHaveProperty('playbookUid');
     expect(savedBacktest(uid)).toMatchObject({
-      name: 'First', symbol: 'GOLD_DUKA', playbookUid: 'pb1', startDate: '2024-11-03', commission: 7, replayTime: at('2024-11-03T13:00:00Z'),
+      name: 'First', symbol: 'GOLD_DUKA', startDate: '2024-11-03', commission: 7, replayTime: at('2024-11-03T13:00:00Z'),
     });
     for (const reopened of [false, true]) {
       if (reopened) {
@@ -133,7 +135,7 @@ describe('starting a backtest', () => {
   });
 
   it.each([
-    [{ name: ' ' }, 'name'], [{ symbol: '' }, 'instrument'], [{ playbookUid: '' }, 'playbook'], [{ startDate: '' }, 'start date'],
+    [{ name: ' ' }, 'name'], [{ symbol: '' }, 'instrument'], [{ startDate: '' }, 'start date'],
     [{ commission: '' }, 'commission'], [{ commission: '-1' }, 'below zero'], [{ startDate: '2024-11-07' }, 'no prices on or after 2024-11-07'],
   ])('says what to correct and creates nothing: %o', async (wrong, text) => {
     expect(await s().createBacktest(form(wrong))).toContain(text);
@@ -151,7 +153,7 @@ describe('starting a backtest', () => {
     expect(server.all('backtests')).toEqual([]);
   });
 
-  it('starts from the list, which names each backtest, its instrument, playbook and replay time', async () => {
+  it('starts from the list, which names each backtest, its instrument and replay time', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     await create();
     await s().revealToTime(14, 37);
@@ -159,7 +161,7 @@ describe('starting a backtest', () => {
     const page = document.createElement('div');
     const root = createRoot(page);
     await act(async () => { root.render(<BacktestList />); await settle(); });
-    expect([...page.querySelectorAll('td')].map(td => td.textContent)).toEqual(['First', 'GOLD_DUKA', 'raja banks', '2024-11-04 14:37 (Mon)', 'RenameDeleteOpen']);
+    expect([...page.querySelectorAll('td')].map(td => td.textContent)).toEqual(['First', 'GOLD_DUKA', '2024-11-04 14:37 (Mon)', 'RenameDeleteOpen']);
     await act(async () => root.unmount());
   });
 });
@@ -345,12 +347,12 @@ describe('each backtest keeps to itself', () => {
     const first = await create();
     await s().revealToTime(14, 0);
     await buy(100, 95, 120);
-    const second = await create({ name: 'Second', playbookUid: 'pb2' });
+    const second = await create({ name: 'Second' });
     expect([s().trades, s().currentDayTrades, s().activeTrade]).toEqual([[], [], null]);
     await s().revealToTime(16, 0);
-    await buy(100, 90, 130);
+    await buy(100, 90, 130, 1, 'pb2');
     await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
-    await buy(100, 90, 130);
+    await buy(100, 90, 130, 1, 'pb2');
     for (const [uid, time, statuses] of [[first, '2024-11-04T03:00', ['active']], [second, '2024-11-04T05:00', ['closed', 'active']], [first, '2024-11-04T03:00', ['active']]] as const) {
       await s().openSavedBacktest(uid);
       expect(now()).toBe(time);
@@ -363,11 +365,11 @@ describe('each backtest keeps to itself', () => {
     expect(s().trades).toHaveLength(1);   // the statistics cover all trades, the list only its own
   });
 
-  it('keeps every trade on its instrument and playbook', async () => {
+  it('keeps every trade on its instrument and in its backtest', async () => {
     await create();
     await s().revealToTime(14, 0);
     await buy(100, 95, 120);
-    await s().editTradeById(s().activeTrade!.id!, { comment: 'edited', symbol: 'EURUSD_DUKA', playbookUid: 'pb2', playbookName: 'Other', backtestUid: 'x' });
+    await s().editTradeById(s().activeTrade!.id!, { comment: 'edited', symbol: 'EURUSD_DUKA', backtestUid: 'x' });
     await s().revealNext();
     await settle();
     expect(liveTrades()).toMatchObject([{ comment: 'edited', symbol: 'GOLD_DUKA', playbookUid: 'pb1', playbookName: 'raja banks', backtestUid: s().openBacktest!.uid }]);
@@ -525,13 +527,22 @@ describe('two profiles', () => {
   });
 });
 
-it('keeps a playbook that backtests use, and names them', async () => {
-  await create();
-  await create({ name: 'Second' });
-  expect(await s().removePlaybook('pb1')).toMatch(/the backtests "(First|Second)" and "(First|Second)" use it/);
-  server.unreadable.add('backtests');
-  expect(await s().removePlaybook('pb2')).toContain('not deleted');
-  server.unreadable.clear();
+it('keeps a playbook that trades use, and names their backtests', async () => {
+  for (const name of ['First', 'Second']) {
+    await create({ name });
+    await s().revealToTime(14, 0);
+    await buy(100, 95, 120);
+  }
+  // Straight away, while the last trade is still on its way to the server.
+  expect(await s().removePlaybook('pb1')).toMatch(/trades in the backtests "(First|Second)" and "(First|Second)" use it/);
+  for (const collection of ['backtests', 'trades']) {
+    server.unreadable.add(collection);
+    expect(await s().removePlaybook('pb2')).toContain('could not say');
+    server.unreadable.clear();
+  }
+  server.down = true;
+  expect(await s().removePlaybook('pb2')).toContain('could not say');
+  server.down = false;
   expect(s().playbooks).toHaveLength(2);
   expect(await s().removePlaybook('pb2')).toBeNull();
   await settle();
@@ -545,7 +556,7 @@ describe('export and import', () => {
     const uid = await create();
     await s().revealToTime(14, 0);
     await buy(100, 95, 120);
-    await create({ name: 'Second', playbookUid: 'pb2' });
+    await create({ name: 'Second' });
     await s().revealToTime(16, 0);
     s().stopBacktest();
     return { uid, file: plain(await s().exportData()) };
@@ -591,7 +602,8 @@ describe('export and import', () => {
     expect(copy.uid).not.toBe(uid);
     expect(liveTrades().filter(t => t.backtestUid === copy.uid)).toHaveLength(1);
     expect(savedBacktest(uid)).toHaveProperty('deletedAt');
-    expect(s().playbooks.find(p => p.uid === copy.playbookUid)?.name).toBe('raja banks');
+    const [trade] = liveTrades().filter(t => t.backtestUid === copy.uid);
+    expect(s().playbooks.find(p => p.uid === trade.playbookUid)?.name).toBe('raja banks');
   });
 
   it('leaves out trades without a backtest, and counts them', async () => {

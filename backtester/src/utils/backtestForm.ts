@@ -4,7 +4,6 @@
 export interface BacktestForm {
   name: string;
   symbol: string;
-  playbookUid: string;
   /** YYYY-MM-DD */
   startDate: string;
   /** US dollars per lot, round trip. */
@@ -15,7 +14,6 @@ export interface BacktestForm {
 export function formProblem(form: BacktestForm): string | null {
   if (!form.name.trim()) return 'Enter a name.';
   if (!form.symbol) return 'Choose an instrument.';
-  if (!form.playbookUid) return 'Choose a playbook.';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.startDate)) return 'Enter a start date.';
   if (!form.commission.trim() || !Number.isFinite(Number(form.commission))) return 'Enter the commission as a number. Use 0 for none.';
   if (Number(form.commission) < 0) return 'The commission cannot be below zero.';

@@ -50,6 +50,7 @@ async function buy() {
   s().startMarketPlacement('long');
   s().setPlacementStopLoss(90);
   s().setPlacementTakeProfit(120);
+  s().setPlacementPlaybook('pb1');
   await s().confirmPlacement('');
 }
 /** Everything the server holds on one backtest, to see that it does not change. */
@@ -125,7 +126,7 @@ describe('renaming', () => {
     expect(names()).toEqual(['New', 'two']);
     const { name, replayTime, ...rest } = server.get('backtests/one')!;
     expect([name, replayTime]).toEqual(['New', at('13:00')]);
-    expect(before[0]).toMatchObject({ symbol: rest.symbol, playbookUid: rest.playbookUid, startDate: rest.startDate, commission: rest.commission, createdAt: rest.createdAt });
+    expect(before[0]).toMatchObject({ symbol: rest.symbol, startDate: rest.startDate, commission: rest.commission, createdAt: rest.createdAt });
     expect(belongings('one').slice(1)).toEqual(before.slice(1));
     await Promise.all(db.tables.map(t => t.clear()));
     await reload();
@@ -351,8 +352,8 @@ describe('deleting', () => {
   });
 
   it('lets a playbook go that only it used', async () => {
-    server.docs.delete('backtests/two');
-    expect(await s().removePlaybook('pb1')).toContain('uses it');
+    await fill('one');
+    expect(await s().removePlaybook('pb1')).toContain('use it');
     await s().deleteBacktest('one', yes);
     expect(await s().removePlaybook('pb1')).toBeNull();
   });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
-import { makeBacktest } from '../test/backtests';
+import { makeBacktest, makePlaybook } from '../test/backtests';
 import { db } from '../db/database';
 import type { Candle, ChartBox } from '../types';
 import { convertSpan, formatInZone } from '../utils/timezone';
@@ -26,7 +26,7 @@ const initial = useStore.getState();
 
 beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('no server in tests')));
-  useStore.setState({ ...initial, autoScreenshotOnClose: false, openBacktest: makeBacktest({ symbol: 'TEST' }) }, true);
+  useStore.setState({ ...initial, autoScreenshotOnClose: false, openBacktest: makeBacktest({ symbol: 'TEST' }), playbooks: [makePlaybook()] }, true);
   await Promise.all([db.trades.clear(), db.settings.clear()]);
   useStore.getState().loadData(candles, 'TEST');
 });
@@ -72,6 +72,7 @@ describe('trades', () => {
     s.startPlacement('long');
     s.setPlacementEntry(100, candles[0].time);
     s.setPlacementStopLoss(95);
+    s.setPlacementPlaybook('pb1');
     await s.confirmPlacement('test');
     await s.manualCloseTrade(101, candles[1].time);
 

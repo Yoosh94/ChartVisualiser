@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { playbookNameOf } from '../../utils/playbookStore';
+import PlaybookSelect from '../Playbook/PlaybookSelect';
+import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import type { Trade, TradeMetadata } from '../../types';
 import { formatInZone } from '../../utils/timezone';
@@ -186,6 +187,8 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
 
   const [isEditing, setIsEditing] = useState(false);
   const [editComment, setEditComment] = useState(trade.comment || '');
+  /** The playbook chosen since the edit began, or undefined to leave it as it is. */
+  const [editPlaybookUid, setEditPlaybookUid] = useState<string>();
   // Lazy-load the (potentially large) screenshots only when this row is expanded. Server-first
   // (by uid) so they show even on a browser that didn't capture them, then the local cache.
   const [shots, setShots] = useState<{ chart1m?: string; chart3m?: string; chart15m?: string } | null>(null);
@@ -229,12 +232,15 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     await editTradeById(trade.id!, {
       comment: editComment || undefined,
       metadata,
+      playbookUid: editPlaybookUid,
     });
+    setEditPlaybookUid(undefined);
     setIsEditing(false);
   };
 
   const handleCancel = () => {
     setEditComment(trade.comment || '');
+    setEditPlaybookUid(undefined);
     setEditPatternTags(trade.metadata?.patternTags || []);
     setEditInteractionTags(trade.metadata?.interactionTags || []);
     setIsEditing(false);
@@ -374,6 +380,13 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
         ) : (
           <>
             {/* Edit mode */}
+            <label style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 8 }}>
+              Playbook{' '}
+              <PlaybookSelect
+                value={editPlaybookUid ?? playbookOf(trade, playbooks)?.uid} placeholder={playbookNameOf(trade, playbooks)}
+                onChange={setEditPlaybookUid} style={selectStyle}
+              />
+            </label>
             {/* Pattern tags */}
             <div style={{ marginBottom: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>

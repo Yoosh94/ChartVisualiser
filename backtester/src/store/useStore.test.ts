@@ -1,6 +1,6 @@
 import { useStore } from './useStore';
 import { db } from '../db/database';
-import { makeBacktest } from '../test/backtests';
+import { makeBacktest, makePlaybook } from '../test/backtests';
 import type { Candle, BacktestState, TradePlacement } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ function resetStore() {
     placement: { ...initialPlacement },
     trades: [],
     currentDayTrades: [],
-    playbooks: [],
+    playbooks: [makePlaybook()],
     playbookStats: [],
     defaultRR: 2,
     showTradePanel: false,
@@ -366,6 +366,7 @@ describe('Trade placement flow', () => {
     expect(useStore.getState().placement.takeProfit).toBe(112);
 
     // 5. Confirm
+    useStore.getState().setPlacementPlaybook('pb1');
     await useStore.getState().confirmPlacement('Test trade');
 
     const state = useStore.getState();
@@ -395,6 +396,7 @@ describe('Trade placement flow', () => {
     useStore.getState().setPlacementEntry(102, day1Start);
     useStore.getState().setPlacementStopLoss(95);
     useStore.getState().setPlacementTakeProfit(120);
+    useStore.getState().setPlacementPlaybook('pb1');
     await useStore.getState().confirmPlacement('Limit');
     expect(useStore.getState().activeTrade!.status).toBe('pending');
 
@@ -422,17 +424,17 @@ describe('Trade placement flow', () => {
     expect(useStore.getState().activeTrade).toBeNull();
   });
 
-  it("confirmPlacement uses the backtest's playbook", async () => {
+  it("confirmPlacement uses the playbook chosen for the trade", async () => {
     // Add a playbook first
     await useStore.getState().addPlaybook('Breakout', 'Breakout strategy');
     const playbooks = useStore.getState().playbooks;
-    const pbId = playbooks[0].uid;
-    useStore.setState({ openBacktest: makeBacktest({ symbol: 'TEST', playbookUid: pbId }) });
+    const pbId = playbooks.find(p => p.name === 'Breakout')!.uid;
 
     useStore.getState().startPlacement('long');
     useStore.getState().setPlacementEntry(100, day1Start);
     useStore.getState().setPlacementStopLoss(95);
     useStore.getState().setPlacementTakeProfit(110);
+    useStore.getState().setPlacementPlaybook(pbId);
     await useStore.getState().confirmPlacement('With playbook');
 
     const trade = useStore.getState().activeTrade!;
@@ -485,6 +487,7 @@ async function placeTestTrade(opts?: {
   useStore.getState().setPlacementTakeProfit(tp);
   // A market order, so that it fills at once.
   useStore.setState({ placement: { ...useStore.getState().placement, isMarket: true } });
+  useStore.getState().setPlacementPlaybook('pb1');
   await useStore.getState().confirmPlacement('test', size);
 
   return useStore.getState().activeTrade!.id!;

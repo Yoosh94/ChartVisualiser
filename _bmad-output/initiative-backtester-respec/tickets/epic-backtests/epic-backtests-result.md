@@ -18,6 +18,7 @@ baseline_revision: "7228a1ad38625350d1134d31663f428d76604c39"
 | 2.3 Each backtest keeps its own drawings | built | e910d91 |
 | 2.4 Keep the list tidy | built | 1a0b25d |
 | Review fixes | done | c65823b |
+| 2.5 Choose a playbook for every trade, added later | built | see its result file |
 
 ## Verification & AC Proof
 
