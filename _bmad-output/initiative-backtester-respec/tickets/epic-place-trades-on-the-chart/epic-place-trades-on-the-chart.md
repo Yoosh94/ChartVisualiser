@@ -90,14 +90,17 @@ Draw a trade on any chart (story 4):
 - **E03-REQ-32 — Buy or sell now:** WHEN the user places a trade at the current price, the app shall fill it at the last price shown.
 - **E03-REQ-33 — Orders wait for their price:** WHEN the user places an entry that differs from the last price shown, the app shall keep it as a waiting order until a later minute reaches it.
 - **E03-REQ-34 — Real placing time:** The app shall record an order as placed at the replay time, whichever candle the user clicked.
-- **E03-REQ-35 — Seen on every chart:** WHILE a trade is open or an order is waiting, the app shall show its entry, stop and target on every open chart.
-- **E03-REQ-36 — Move levels from any chart:** WHEN the user drags a trade's stop or target, or a waiting order's entry, on any chart, the app shall change it on every chart.
-- **E03-REQ-37 — Counts when released:** WHILE the user is dragging a level, the app shall keep checking the trade against the level it had before.
-- **E03-REQ-38 — Level already passed:** IF the user moves an open trade's stop or target past the last price shown, THEN the app shall keep the old level and say why.
 - **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
 - **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R or moves its stop before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
 - **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
 - **E03-REQ-75 — Earlier backtests:** IF a backtest has no 1R amount, THEN the app shall ask for one before placing a trade in it.
+
+Manage a trade from any chart (story 7):
+
+- **E03-REQ-35 — Seen on every chart:** WHILE a trade is open or an order is waiting, the app shall show its entry, stop and target on every open chart.
+- **E03-REQ-36 — Move levels from any chart:** WHEN the user drags a trade's stop or target, or a waiting order's entry, on any chart, the app shall change it on every chart.
+- **E03-REQ-37 — Counts when released:** WHILE the user is dragging a level, the app shall keep checking the trade against the level it had before.
+- **E03-REQ-38 — Level already passed:** IF the user moves an open trade's stop or target past the last price shown, THEN the app shall keep the old level and say why.
 
 Hold several trades at once (story 5):
 
@@ -105,6 +108,14 @@ Hold several trades at once (story 5):
 - **E03-REQ-40 — Tell them apart:** WHILE more than one trade or order is open, the app shall label each one on every chart with its direction, size and playbook.
 - **E03-REQ-41 — Only the chosen trade:** WHEN the user changes, closes or cancels one trade, the app shall leave the others as they are.
 - **E03-REQ-42 — Close from any chart:** WHEN the user closes a trade or cancels an order on any chart, the app shall do so without the user leaving the chart.
+- **E03-REQ-46 — Replay stops at the first close:** WHEN replay moves forward past an entry's stop or a trade's target, the app shall stop at the first minute that hits one.
+- **E03-REQ-47 — All trades at the same minute:** WHEN replay stops at a minute, the app shall have checked every open trade and waiting order up to that minute, and closed each one hit in it.
+- **E03-REQ-48 — All come back:** WHEN the user opens a backtest, the app shall restore every open trade and waiting order as it was at the saved replay time.
+- **E03-REQ-49 — Going back refused:** IF the user goes back while any trade is open or any order is waiting, THEN the app shall keep the replay time and say how many there are.
+- **E03-REQ-50 — Actions on the chart:** WHEN replay has reached an entry, addition, partial close or exit, the app shall mark it on every chart.
+
+Add to a trade and take partials (story 8):
+
 - **E03-REQ-43 — Partly close from any chart:** WHEN the user closes part of a trade on any chart, the app shall take it from the entries they choose, oldest first unless they say otherwise, and leave each remaining stop as it is.
 - **E03-REQ-44 — More than is open:** IF the user asks to partly close more than is open, THEN the app shall close nothing and say how much is open.
 - **E03-REQ-45 — Add with its own stop and risk:** WHEN the user adds to an open trade on any chart, the app shall add an entry with the stop and R they give, also when it makes the trade larger than it began.
@@ -112,11 +123,6 @@ Hold several trades at once (story 5):
 - **E03-REQ-69 — New trade or averaging in:** WHILE a trade is open, WHEN the user starts an entry, the app shall have them choose between a new trade and adding to a named open trade, and show that choice in the side panel and on the confirm button until the entry is placed or cancelled.
 - **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart.
 - **E03-REQ-71 — Added stop on the wrong side:** IF an added entry's stop is on the wrong side of its price, THEN the app shall add nothing and say what to correct.
-- **E03-REQ-46 — Replay stops at the first close:** WHEN replay moves forward past an entry's stop or a trade's target, the app shall stop at the first minute that hits one.
-- **E03-REQ-47 — All trades at the same minute:** WHEN replay stops at a minute, the app shall have checked every open trade and waiting order up to that minute, and closed each one hit in it.
-- **E03-REQ-48 — All come back:** WHEN the user opens a backtest, the app shall restore every open trade and waiting order as it was at the saved replay time.
-- **E03-REQ-49 — Going back refused:** IF the user goes back while any trade is open or any order is waiting, THEN the app shall keep the replay time and say how many there are.
-- **E03-REQ-50 — Actions on the chart:** WHEN replay has reached an entry, addition, partial close or exit, the app shall mark it on every chart.
 
 Write notes at entry and exit (story 6):
 
@@ -140,8 +146,10 @@ Write notes at entry and exit (story 6):
 | **S1** | Closed trades keep later prices hidden | E03-REQ-01 to E03-REQ-04, E03-REQ-63, E03-REQ-64 | INV-3, INV-7 | OKR-2 |
 | **S2** | One copy of every trade | E03-REQ-05 to E03-REQ-11 | INV-4, INV-7 | OKR-2 |
 | **S3** | Results count every action | E03-REQ-12 to E03-REQ-22, E03-REQ-65, E03-REQ-67, E03-REQ-68 | INV-1, INV-4, INV-7 | OKR-2 |
-| **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-38, E03-REQ-72 to E03-REQ-75 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
-| **S5** | Hold several trades at once | E03-REQ-39 to E03-REQ-50, E03-REQ-66, E03-REQ-69 to E03-REQ-71 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
+| **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-34, E03-REQ-72 to E03-REQ-75 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
+| **S7** | Manage a trade from any chart | E03-REQ-35 to E03-REQ-38 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
+| **S5** | Hold several trades at once | E03-REQ-39 to E03-REQ-42, E03-REQ-46 to E03-REQ-50 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
+| **S8** | Add to a trade and take partials | E03-REQ-43 to E03-REQ-45, E03-REQ-66, E03-REQ-69 to E03-REQ-71 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S6** | Write notes at entry and exit | E03-REQ-51 to E03-REQ-62 | INV-3, INV-4, INV-7 | OKR-2 |
 
 ## Done when
@@ -192,7 +200,8 @@ Write notes at entry and exit (story 6):
 - Assumption: a trade has one target, which closes every entry still open.
 - Decision: 2026-12-26, an added entry can have its own stop, part of a trade can be closed, starting a new trade and averaging in are clearly told apart, and trades show as totals that open to every entry and exit (user).
 - Open question: when price jumps past a stop, for example over a weekend, should the trade close at the first price after the jump? Today it closes at the stop, which makes the loss look smaller. The stories keep today's rule.
-- Assumption: six stories in one ordered lane, because they change the same store and chart code. Story 1 needs nothing else here and can be built first or on its own.
+- Decision: 2026-12-26, the two largest stories are split, giving eight (user).
+- Assumption: eight stories in one ordered lane, because they change the same store and chart code. Story 1 needs nothing else here and can be built first or on its own.
 - Assumption: a skip also stops when an order fills, so that the entry note is written before later prices are seen.
 - Assumption: a new screenshot ends at the exit, and no longer shows what happened after the trade.
 - Assumption: earlier trades are converted and kept, and their R is recalculated.

@@ -3,7 +3,7 @@ id: 4
 type: story
 title: "Draw a trade on any chart"
 parent: epic-place-trades-on-the-chart
-covers: [E03-REQ-72, E03-REQ-73, E03-REQ-74, E03-REQ-75, E03-REQ-23, E03-REQ-24, E03-REQ-25, E03-REQ-26, E03-REQ-27, E03-REQ-28, E03-REQ-29, E03-REQ-30, E03-REQ-31, E03-REQ-32, E03-REQ-33, E03-REQ-34, E03-REQ-35, E03-REQ-36, E03-REQ-37, E03-REQ-38]
+covers: [E03-REQ-23, E03-REQ-24, E03-REQ-25, E03-REQ-26, E03-REQ-27, E03-REQ-28, E03-REQ-29, E03-REQ-30, E03-REQ-31, E03-REQ-32, E03-REQ-33, E03-REQ-34, E03-REQ-72, E03-REQ-73, E03-REQ-74, E03-REQ-75]
 okrs: [OKR-2]
 invariants: [INV-1, INV-3, INV-4, INV-7]
 context: [_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md]
@@ -20,7 +20,7 @@ risk: high
 The user places a trade the way they do in TradingView. Today it takes a click for the entry, a click for the stop and a confirmation in a side panel, and works on one chart only.
 
 - **Draft:** one click draws the entry, stop and target as a coloured box. The user drags them, chooses a playbook and confirms beside the box.
-- **Every chart:** the draft, the open trade and a waiting order show on all open charts and can be dragged on any of them.
+- **Every chart:** the draft shows on all open charts and can be dragged on any of them. The open trade and waiting order follow in the next story.
 - **The side panel:** its placement steps go. It keeps the open trade's details and its close, partial close and add buttons. The comment box and tag buttons, which today are part of those steps, show there while a draft is on the chart.
 
 ## Requirements
@@ -37,10 +37,6 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 - **E03-REQ-32 — Buy or sell now:** WHEN the user places a trade at the current price, the app shall fill it at the last price shown.
 - **E03-REQ-33 — Orders wait for their price:** WHEN the user places an entry that differs from the last price shown, the app shall keep it as a waiting order until a later minute reaches it.
 - **E03-REQ-34 — Real placing time:** The app shall record an order as placed at the replay time, whichever candle the user clicked.
-- **E03-REQ-35 — Seen on every chart:** WHILE a trade is open or an order is waiting, the app shall show its entry, stop and target on every open chart.
-- **E03-REQ-36 — Move levels from any chart:** WHEN the user drags a trade's stop or target, or a waiting order's entry, on any chart, the app shall change it on every chart.
-- **E03-REQ-37 — Counts when released:** WHILE the user is dragging a level, the app shall keep checking the trade against the level it had before.
-- **E03-REQ-38 — Level already passed:** IF the user moves an open trade's stop or target past the last price shown, THEN the app shall keep the old level and say why.
 - **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
 - **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R or moves its stop before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
 - **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
@@ -52,7 +48,8 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 - Must not change: The L, S and Esc keys, the default risk-to-reward and the drawing tools.
 - Must not change: The playbook rule from epic-backtests, story 5: every trade has one, and none is chosen in advance.
 - Must not change: The order of checks in one minute: fill, then stop, then target.
-- Must not change: Only one trade can be open at a time until story 5.
+- Must not change: Only one trade can be open at a time.
+- Must not change: The open trade and waiting order are shown and moved as today.
 
 ## Verification
 
@@ -75,14 +72,10 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 | E03-REQ-32 | Last price 100; buy now | It fills at 100 | Automated test |
 | E03-REQ-33 | EURUSD last at 1.08500; place a long at 1.08300 | It waits, and fills when a minute reaches 1.08300 | Automated test |
 | E03-REQ-34 | Replay at 10:00; click the entry on the 08:00 candle and confirm | The order is recorded at 10:00, in UTC | Automated test |
-| E03-REQ-35 | Three charts open with a waiting order that then fills | Its three levels show on all charts, before and after the fill | Live app |
-| E03-REQ-36 | Drag the stop on the left chart, the target on the right one, and a waiting order's entry on the lower one; reload | Each change shows on every chart and is still there after the reload | Automated test and live app |
-| E03-REQ-37 | Auto-play is running; hold the stop past the current price without releasing it | The trade does not close at the held level | Automated test |
-| E03-REQ-38 | Long at 100, last price 105; move the stop to 110, then the target to 103 | Both are refused with a reason. A stop at 104 is accepted | Automated test |
 | INV-7 | With a draft on the chart, type a comment and pick a tag in the side panel, then confirm | Both are saved with the trade | Automated test and live app |
 | INV-3 | Look at the draft's box on every chart | It shows no price past the replay time | Live app |
 
-Verify: With three charts open, click a trade on the smallest one, drag its levels, choose a playbook and confirm beside it, without touching the side panel. Then move its stop from another chart.
+Verify: With three charts open, click a trade on the smallest one, drag its levels, choose a playbook and confirm beside it, without touching the side panel.
 
 ## References
 
@@ -101,4 +94,3 @@ Verify: With three charts open, click a trade on the smallest one, drag its leve
 - Decision: 2026-12-26, 1R is a money amount set for each backtest, and lot sizes are worked out from it (user).
 - Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
 - From the code, 2026-12-26: only one chart gets showTradeOverlay, in App.tsx. confirmPlacement fills an order at once at its own price when it is within 0.01 of the last price, which on EURUSD is 100 pips; use the instrument's smallest price step. It also stores the clicked candle's time as the entry time.
-- From the code, 2026-12-26: a stop moved past the price closes the trade at that better price in the next minute (reproduced with checkTradeHit). Dragging writes the level into activeTrade before it is released, so a running replay checks against it.
