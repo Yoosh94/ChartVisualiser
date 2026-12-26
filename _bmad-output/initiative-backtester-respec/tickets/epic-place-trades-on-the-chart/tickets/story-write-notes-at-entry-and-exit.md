@@ -3,7 +3,7 @@ id: 6
 type: story
 title: "Write notes at entry and exit"
 parent: epic-place-trades-on-the-chart
-covers: [E03-REQ-51, E03-REQ-52, E03-REQ-53, E03-REQ-54, E03-REQ-55, E03-REQ-56, E03-REQ-57, E03-REQ-58, E03-REQ-59, E03-REQ-60, E03-REQ-61, E03-REQ-62]
+covers: [E03-REQ-51, E03-REQ-52, E03-REQ-53, E03-REQ-54, E03-REQ-55, E03-REQ-56, E03-REQ-57, E03-REQ-58, E03-REQ-59, E03-REQ-60, E03-REQ-61, E03-REQ-62, E03-REQ-79]
 okrs: [OKR-2]
 invariants: [INV-3, INV-4, INV-7]
 context: [_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md]
@@ -37,6 +37,7 @@ The user records what they think at the moment they think it. Today there is one
 - **E03-REQ-60 — Write or change later:** WHEN the user edits a trade in the trade list, the app shall let them change its entry note and exit note.
 - **E03-REQ-61 — Failed save keeps the text:** IF a note cannot be saved, THEN the app shall show an error and keep the text on screen.
 - **E03-REQ-62 — Earlier comments kept:** WHEN this change is first used, the app shall show each earlier trade's comment as its entry note.
+- **E03-REQ-79 — Ask on an addition or one stop-out:** WHEN the user adds to a trade, or a stop closes one entry and leaves the trade open, the app shall ask for a note in a pop-up and append what is written to the trade's entry note for an addition, or its exit note for a stop-out.
 
 ## Invariants & Boundaries
 
@@ -52,7 +53,7 @@ The user records what they think at the moment they think it. Today there is one
 | E03-REQ-52 | An order fills at 10:05; skip to 12:00 | Replay stops at 10:05. Auto-play stops there too | Automated test and live app |
 | E03-REQ-53 | Place a waiting order, step 30 minutes, cancel it | No pop-up opens | Automated test |
 | E03-REQ-54 | Close trades by hand, by stop and by target | Each asks for an exit note | Automated test and live app |
-| E03-REQ-54 | Partly close a trade | No pop-up opens | Automated test |
+| E03-REQ-54 | Partly close a trade by hand | No pop-up opens | Automated test |
 | E03-REQ-55 | An order fills and hits its stop in the same minute, while another trade closes | Three pop-ups in turn, each naming its trade, entry before exit | Automated test |
 | E03-REQ-56 | Look at the whole screen while the entry pop-up is open in that case | The pop-up, close message, chart marks, side panel and trade list show neither that the trade has closed nor its result | Automated test |
 | E03-REQ-57 | Set the list to bias, supply or demand, timeframe; enter a trade | The three show beside an empty box and can be ignored | Live app |
@@ -63,6 +64,8 @@ The user records what they think at the moment they think it. Today there is one
 | E03-REQ-61 | Stop the server, write a note and save it | An error shows and the text is still there | Automated test and live app |
 | E03-REQ-62 | Open a trade that had a comment before this change | The comment is its entry note | Automated test |
 | E03-REQ-62 | Import a file exported before this change | Its comments are entry notes | Automated test |
+| E03-REQ-79 | Write an entry note, add to the trade and write again, then let the added entry's stop hit and write | The entry note holds both texts in order, and the exit note holds the third | Automated test and live app |
+| E03-REQ-63 | Then go back to before the addition | Only the first text shows | Automated test |
 | INV-4 | Write both notes and open the other Chrome profile | Both show there | Live app |
 
 Verify: Place a waiting order: nothing is asked. Skip ahead: replay stops as it fills and asks for the entry note. Skip again: replay stops as the trade closes and asks for the exit note. Both show in the other Chrome profile.
@@ -74,6 +77,8 @@ Verify: Place a waiting order: nothing is asked. Skip ahead: replay stops as it 
 
 ## Notes
 
+- Decision: 2026-12-26, an addition or a single entry's stop-out asks for a note, which is appended to the trade's entry or exit note (user).
+- Assumption: each appended part keeps the time of its action, so that going back hides it with that action. A partial close by hand asks for nothing.
 - Assumption: a skip also stops when an order fills, not only when a trade closes. Otherwise the entry note would be written after seeing later prices.
 - Assumption: one reminder list for all playbooks and backtests, saved on the server. It is for entry notes only.
 - Assumption: closing a pop-up means no note. The app does not ask again, and the trade list is where to add one.

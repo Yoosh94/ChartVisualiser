@@ -141,6 +141,7 @@ Write notes at entry and exit (story 6):
 - **E03-REQ-60 — Write or change later:** WHEN the user edits a trade in the trade list, the app shall let them change its entry note and exit note.
 - **E03-REQ-61 — Failed save keeps the text:** IF a note cannot be saved, THEN the app shall show an error and keep the text on screen.
 - **E03-REQ-62 — Earlier comments kept:** WHEN this change is first used, the app shall show each earlier trade's comment as its entry note.
+- **E03-REQ-79 — Ask on an addition or one stop-out:** WHEN the user adds to a trade, or a stop closes one entry and leaves the trade open, the app shall ask for a note in a pop-up and append what is written to the trade's entry note for an addition, or its exit note for a stop-out.
 
 ## Story Coverage Matrix
 
@@ -153,7 +154,7 @@ Write notes at entry and exit (story 6):
 | **S7** | Manage a trade from any chart | E03-REQ-35 to E03-REQ-38 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S5** | Hold several trades at once | E03-REQ-39 to E03-REQ-42, E03-REQ-46 to E03-REQ-50 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S8** | Add to a trade and take partials | E03-REQ-43 to E03-REQ-45, E03-REQ-66, E03-REQ-69 to E03-REQ-71 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
-| **S6** | Write notes at entry and exit | E03-REQ-51 to E03-REQ-62 | INV-3, INV-4, INV-7 | OKR-2 |
+| **S6** | Write notes at entry and exit | E03-REQ-51 to E03-REQ-62, E03-REQ-79 | INV-3, INV-4, INV-7 | OKR-2 |
 
 ## Done when
 
@@ -188,6 +189,8 @@ Write notes at entry and exit (story 6):
 
 ## Notes
 
+- Decision: 2026-12-26, an addition or a single entry's stop-out asks for a note, which is appended to the trade's entry or exit note (user).
+- Assumption: each appended part keeps the time of its action, so that going back hides it with that action. A partial close by hand asks for nothing.
 - Decision: 2026-12-26, size is rounded down, and the entry records the R the rounded size really risks (user).
 - Assumption: sizes go up in steps of 0.01 lots.
 - Decision: 2026-12-26, the smallest size allowed is 0.01 lots (user).
