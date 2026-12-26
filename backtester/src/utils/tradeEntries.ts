@@ -37,10 +37,11 @@ export interface StopLevel {
 export function stopLevels(trade: Trade, preview?: (TradeLevels & { uid: string; entry?: number }) | null): StopLevel[] {
   const dragged = preview?.uid === trade.uid ? preview : undefined;
   const entries = openEntries(trade);
-  if (entries.length < 2) return [{ price: dragged?.stopLoss ?? trade.stopLoss }];
-  return entries.map(e => ({
-    entry: e.index, price: (dragged && (dragged.entry === undefined || dragged.entry === e.index) ? dragged.stopLoss : undefined) ?? e.stop,
-  }));
+  // The stop dragged can be that of an entry which has closed since: it is then drawn on no other.
+  const draggedTo = (entry?: number) =>
+    (dragged && (dragged.entry === undefined || dragged.entry === entry) ? dragged.stopLoss : undefined);
+  if (entries.length < 2) return [{ price: draggedTo(entries[0]?.index) ?? trade.stopLoss }];
+  return entries.map(e => ({ entry: e.index, price: draggedTo(e.index) ?? e.stop }));
 }
 
 /** The open trades that a new entry in this direction can add to. A waiting order cannot be added to. */

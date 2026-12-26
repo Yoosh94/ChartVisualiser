@@ -62,7 +62,7 @@ describe('R follows what was risked, whatever the size', () => {
   it.each([1, 2])('weighs each entry in Max RR and Potential Max RR by its risk (size x%d)', (k) => {
     const open = trade([enter(60, 100, 0.7 * k, 90, 0.7), enter(120, 110, 0.6 * k, 105, 0.3, 'added')]);
     expect(passed(open, 120, 108).maxRR).toBe(2);   // 0.7 x 2 + 0.3 x 2
-    const candles = [{ time: 120, open: 110, high: 120, low: 108, close: 115 }];
+    const candles = [{ time: 180, open: 110, high: 120, low: 108, close: 115 }];
     expect(calculatePotentialMaxRR(open, candles)).toBeCloseTo(2, 8);
   });
 

@@ -39,7 +39,10 @@ export default function PartialForm({ trade, onDone }: { trade: Trade; onDone: (
     const at = Number(priceText);
     const lots = Number(size);
     if (!last || !(at > 0) || !Number.isFinite(lots)) return;
-    const wrong = partialProblem(trade, lots, from);
+    // Nothing ticked means oldest first, which is not what was asked when the ticked ones have closed.
+    const gone = chosen.length > 0 && from.length === 0;
+    if (gone) setChosen([]);
+    const wrong = gone ? 'Nothing was closed. The entries ticked have closed.' : partialProblem(trade, lots, from);
     setProblem(wrong);
     if (wrong) return;
     void useStore.getState().partialExitTrade(at, last.time, lots, comment || undefined, trade.uid, from.length ? from : undefined);

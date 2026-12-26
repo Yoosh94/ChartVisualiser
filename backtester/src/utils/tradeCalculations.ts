@@ -318,7 +318,9 @@ export function closeHits(trade: Trade, candle: Candle): Trade {
   if (hit === 'take_profit') return { ...trade, ...closeTrade(trade, trade.takeProfit!, candle.time, hit) };
 
   const held = heldEntries(trade);
-  const stopped = held.filter((e) => reaches(trade, candle, e.stop));
+  // In the order price reaches them, so that the trade's exit is the last one.
+  const way = trade.direction === 'long' ? -1 : 1;
+  const stopped = held.filter((e) => reaches(trade, candle, e.stop)).sort((a, b) => way * (a.stop - b.stop));
   // Entries that share a stop close as one.
   if (stopped.length === held.length && stopped.every((e) => e.stop === stopped[0].stop)) {
     return { ...trade, ...closeTrade(trade, stopped[0].stop, candle.time, 'stop_loss') };
@@ -530,16 +532,21 @@ export function calculatePotentialMaxRR(
   allCandles: Candle[]
 ): number {
   const long = trade.direction === 'long';
-  const { entries } = partsOf(convertTrade(trade));
+  const base = convertTrade(trade);
+  const { entries } = partsOf(base);
+  const placedAt = base.actions?.find(a => a.type === 'placed')?.time;
   let total = 0;
   let scanned = false;
 
   for (const entry of entries) {
     // The stop the entry filled with — a stop moved since would falsely stop the scan out on the first candle.
     const riskStop = calculateRisk(entry.price, entry.stop, trade.direction) > 0 ? entry.stop : entries[0].stop;
+    // An addition, or an order that filled as it was placed, was made at its minute's close: the prices of
+    // that minute came before it. An order that filled later did so during its minute.
+    const atClose = entry.type === 'added' || entry.time === placedAt;
     let maxFE = 0;
     for (const candle of allCandles) {
-      if (candle.time < entry.time) continue;
+      if (candle.time < entry.time || (atClose && candle.time === entry.time)) continue;
       scanned = true;
       if (long ? candle.low <= riskStop : candle.high >= riskStop) break; // Stopped out
       maxFE = Math.max(maxFE, long ? candle.high - entry.price : entry.price - candle.low);

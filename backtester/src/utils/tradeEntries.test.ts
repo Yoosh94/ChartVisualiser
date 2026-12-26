@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Candle, Trade } from '../types';
-import { closeHits, createPartialExit, createReentry, moveEntryStop, moveLevels, placeTrade } from './tradeCalculations';
-import { openEntries, partialProblem } from './tradeEntries';
+import { calculatePotentialMaxRR, closeHits, createPartialExit, createReentry, moveEntryStop, moveLevels, placeTrade } from './tradeCalculations';
+import { openEntries, partialProblem, stopLevels } from './tradeEntries';
 import { tradeAsOf } from './tradeAsOf';
 
 const base = (over: Partial<Trade> = {}) => placeTrade({
@@ -49,4 +49,37 @@ describe('a stop of its own', () => {
     expect(partialProblem(addAt(base(), 105), 1.5, [1])).toBe('Nothing was closed. 1.00 lots is open in the entries chosen.');
     expect(partialProblem(addAt(base(), 105), 0.005)).toBe('Nothing was closed. 0.01 lots is the smallest size.');
   });
+
+  it.each([
+    ['long', 90, 105, 89, 111],
+    ['short', 110, 95, 111, 89],
+  ] as const)('exits in the order price reaches the stops when one minute hits both (%s)', (direction, first, second, extreme, at) => {
+    const open = base({ direction, stopLoss: first, initialStopLoss: first, takeProfit: direction === 'long' ? 130 : 70 });
+    const trade = { ...open, ...createReentry(open, direction === 'long' ? 110 : 90, 120, 1, undefined, { stop: second, risk: 0.5 }).tradeUpdates };
+    const closed = closeHits(trade, direction === 'long' ? candle(at, extreme) : candle(extreme, at));
+    expect(closed.legs.slice(-2).map(l => l.price)).toEqual([second, first]);
+    expect(closed.exitPrice).toBe(first);
+  });
+});
+
+it("looks for Potential Max RR only after the minute an entry was made at the close of", () => {
+  // The addition is made at 110, the close of the minute that starts at 120 and went down to 104.
+  const trade = addAt(base(), 105);
+  const candles = [
+    { time: 120, open: 106, high: 111, low: 104, close: 110 },
+    { time: 180, open: 110, high: 130, low: 109, close: 130 },
+  ];
+  expect(calculatePotentialMaxRR(trade, candles)).toBeGreaterThanOrEqual(5);
+  // So is an order filled at the last price as it is placed.
+  expect(calculatePotentialMaxRR(base(), [{ time: 0, open: 95, high: 100, low: 89, close: 100 }, candles[1]])).toBe(3);
+});
+
+it('does not draw the dragged stop of an entry that has closed on another one', () => {
+  const trade = addAt(base(), 105);
+  const preview = { uid: 'u', entry: 1, stopLoss: 108 };
+  const left = closeHits(trade, candle(108, 104));
+  expect(stopLevels(left, preview)).toEqual([{ price: 90 }]);
+  const three = { ...trade, ...createReentry(trade, 112, 180, 1, undefined, { stop: 100, risk: 0.5 }).tradeUpdates };
+  const two = closeHits(three, candle(108, 104));
+  expect(stopLevels(two, preview).map(l => l.price)).toEqual([90, 100]);
 });

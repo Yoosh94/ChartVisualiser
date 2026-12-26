@@ -37,6 +37,17 @@ Tests: A = `backtester/src/store/addAndPartials.test.tsx` (stand-in charts), U =
 | INV-4 | saved through `saveBacktest` | A reload | Passed |
 | INV-7 | `TRADE_FORMAT` 3, `STORE_VERSION` 8 | full suite | Passed |
 
+## Review fixes
+
+Four findings from review, each with a test that failed first.
+
+- Potential Max RR scans an addition, and an order that filled as it was placed, from the minute after. Its own minute's prices came before it. An order that filled later still counts its minute. A trade converted from before lists of actions cannot tell the two apart, so it is scanned from the minute after too.
+- When one minute reaches several stops, they exit as price reaches them (long: highest first; short: lowest first), so the trade's exit is the last.
+- The dragged stop of an entry that closes mid-drag is no longer drawn on another entry's stop.
+- A partial close whose ticked entries have all closed is refused and the ticks cleared, instead of taking the oldest.
+
+After these: `npm test` (728 passed), `npx tsc -b` (clean), `npm run lint` (the same 11 problems). Not checked live. In `tradeResults.test.ts`, one Potential Max RR candle moved to the minute after the addition.
+
 ## Rulings
 
 - Ruling: the choice is asked only when a filled trade of the same direction is open. A long cannot add to a short, and a waiting order cannot be added to.
