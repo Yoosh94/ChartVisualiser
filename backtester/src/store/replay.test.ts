@@ -303,6 +303,14 @@ describe('changing the time zone', () => {
     expect(s().currentDayTrades).toHaveLength(1);
     expect(now()).toBe('2024-11-04T03:00');
   });
+
+  it('shows the day that starts at that moment, in both zones', async () => {
+    await open(week, '2024-11-05', 11);
+    s().setDisplayTimezone('GMT', 'Europe/London');   // where it is midnight
+    expect(s().backtest).toMatchObject({ currentDate: '2024-11-05', revealedCount: 0 });
+    s().setDisplayTimezone('AEST', 'Australia/Sydney');
+    expect(s().backtest).toMatchObject({ currentDate: '2024-11-05', revealedCount: 11 * 60 - 60 });   // less the daily break
+  });
 });
 
 describe('going back', () => {

@@ -18,10 +18,12 @@ interface SavedEmas { emas: EMAConfig[] }
 const latest = new Map<string, EMAConfig[]>();
 let carrying: Promise<void> | null = null;
 
-async function carryOver(): Promise<void> {
-  const onServer = await serverListByKey<Partial<SavedEmas>>(OLD_DRAWINGS);
-  if (!onServer) throw new Error('The saved EMA settings could not be loaded.');
-  const here = await db.drawings.toArray();
+/** An instrument's record from before backtests kept their own drawings. */
+export type OldDrawings = Partial<SavedEmas>;
+
+/** Bring the EMAs in these old records, the server's and this browser's, to their new place. Never replaces
+ *  any that are there already. Throws unless the server confirms all of it. */
+export async function carryOverEmasIn(onServer: Record<string, OldDrawings>, here: { symbol: string; data: OldDrawings }[]): Promise<void> {
   // The server's copy is the one every browser showed, so it goes first, also when it says there are none.
   // A browser's copy counts only for an instrument the server knows nothing about, and only if it has
   // EMAs: another browser may still bring some.
@@ -38,10 +40,13 @@ async function carryOver(): Promise<void> {
   }
 }
 
-/** Bring the EMAs saved with old drawings to their new place. Never replaces any that are there already.
- *  Done once per page; throws unless the server confirms all of it. */
-export function carryOverEmas(): Promise<void> {
-  carrying ??= carryOver().catch(e => {
+/** The same for all old records there are. Done once per page. */
+function carryOverEmas(): Promise<void> {
+  carrying ??= (async () => {
+    const onServer = await serverListByKey<OldDrawings>(OLD_DRAWINGS);
+    if (!onServer) throw new Error('The saved EMA settings could not be loaded.');
+    await carryOverEmasIn(onServer, await db.drawings.toArray());
+  })().catch(e => {
     carrying = null;
     throw e;
   });

@@ -50,6 +50,10 @@ export default function BacktestList() {
     if (!renaming || busy) return;
     if (await run('Renaming...', () => renameBacktest(renaming.uid, renaming.name))) setRenaming(null);
   };
+  const cancelRename = () => {
+    setRenaming(null);
+    setProblem(null);
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run('Opening...', () => createBacktest(form));
@@ -117,7 +121,7 @@ export default function BacktestList() {
                         onChange={e => setRenaming({ uid: b.uid, name: e.target.value })}
                         onKeyDown={e => {
                           if (e.key === 'Enter') void rename();
-                          if (e.key === 'Escape') setRenaming(null);
+                          if (e.key === 'Escape') cancelRename();
                         }}
                       />
                     ) : b.name}
@@ -128,7 +132,7 @@ export default function BacktestList() {
                   <td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap' }}>
                     {renaming?.uid === b.uid ? (
                       <>
-                        <button style={{ ...quietButton, cursor }} disabled={!!busy} onClick={() => setRenaming(null)}>Cancel</button>
+                        <button style={{ ...quietButton, cursor }} disabled={!!busy} onClick={cancelRename}>Cancel</button>
                         <button style={{ ...button, cursor }} disabled={!!busy} onClick={() => void rename()}>Save</button>
                       </>
                     ) : (

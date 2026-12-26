@@ -617,6 +617,7 @@ describe('manualCloseTrade', () => {
 
 describe('setAutoPlay and setAutoPlayInterval', () => {
   it('sets autoplay state', () => {
+    useStore.setState({ backtest: { ...useStore.getState().backtest, isActive: true } });
     useStore.getState().setAutoPlay(true);
     expect(useStore.getState().backtest.isAutoPlaying).toBe(true);
 

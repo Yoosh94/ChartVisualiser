@@ -40,7 +40,7 @@ Final checks: `npx vitest run` 475 passed in 32 files; `npx tsc -b` clean; `npx 
 - Drawings are a document of their own, `backtest-drawings/<backtest uid>`, so stepping replay in one window and drawing in another do not refuse each other.
 - Drawings are saved on every change, with no delay, so that a switch or a closed tab cannot lose them.
 - EMAs are in `emas/<symbol>`. The server's old record wins, also when it says there are none. A browser's EMAs count only for an instrument the server knows nothing about; if two browsers differ, the first one wins and the other's are in the backup.
-- There is no "done" flag for the removal. Old drawings found on any load are backed up and removed, so an older tab cannot bring them back for good.
+- There is no "done" flag for the removal. Old drawings found on any load are backed up and removed, so an older tab cannot bring them back for good. As first built, EMAs that such a tab saved after this page had loaded were removed without being moved; see Review fixes.
 - Clear all says how many drawings are hidden, and the panel can be opened when all are hidden. This tells the user that something lies ahead, but not where.
 - A box whose start has just been reached gets one candle's width, because it would otherwise be invisible at its start.
 - Old drawings are removed rather than converted, so the tests of the old conversion to UTC and of one unsaved old-format drawing were removed with that code.
@@ -52,3 +52,7 @@ Final checks: `npx vitest run` 475 passed in 32 files; `npx tsc -b` clean; `npx 
 - A drawings save over 64 KB may not be sent when the tab closes at once. Backtest saves have the same limit.
 - Trade tags, export and import, and switching backtest while the server is slow were tested automatically, not live.
 - The user's own data was not touched, so the removal has only run on scratch data.
+
+## Review fixes
+
+- E02-REQ-45: every removal pass now first moves the EMAs in the same records that it then backs up and removes (`carryOverEmasIn` in `src/utils/emaStore.ts`, called by `src/utils/looseDrawings.ts`). Before, they were moved once per page. As before, EMAs already in the new place are never replaced. Test: `src/store/looseDrawings.test.ts`, "are kept when an older tab saves them while this page is open", which failed first.

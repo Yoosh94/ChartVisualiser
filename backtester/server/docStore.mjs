@@ -75,14 +75,15 @@ export function createDocStore() {
      * and the document is written with the next one. Any other save changes nothing and resolves to
      * `{ refused: true, current }`.
      *
-     * `before` runs ahead of the save, with the document on disk; if it throws, nothing is saved.
+     * `before` runs ahead of the save, with the document on disk; if it throws, nothing is saved, and if
+     * it resolves to false, the save is refused in the same way.
      * `after` runs once the document is saved. No other save of the document runs in between.
      */
     put(file, body, { versioned = false, before, after } = {}) {
       return inTurn(file, async () => {
         let doc = body ?? null;
         const current = versioned || before ? await readDoc(file) : null;
-        await before?.(current);
+        if (await before?.(current) === false) return { refused: true, current };
         if (versioned) {
           // `after` names saves the page had sent without an answer. If the last save is one of them, this
           // one follows it.

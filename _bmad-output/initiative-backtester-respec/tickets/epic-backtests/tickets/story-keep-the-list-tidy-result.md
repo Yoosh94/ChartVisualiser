@@ -36,7 +36,7 @@ Final checks: `npx vitest run` 509 passed in 33 files; `npx tsc -b` clean; `npx 
 ## Rulings
 
 - The delete counts at one moment: when the backtest's file is saved with `deletedAt`. The server then marks its trades and removes screenshots and drawings, and finishes this at start-up. The marked files of the backtest and its trades stay.
-- A delete follows the revision rule. If another window changes the backtest after the question was asked, it is not deleted and the user is told to try again. While the other window is on auto-play, a delete may need several tries.
+- A delete follows the revision rule. If another window changes the backtest or its drawings after the question was asked, it is not deleted and the user is told to try again. The drawings were added in Review fixes. While the other window is on auto-play, a delete may need several tries.
 - Rename and Delete first read the backtest again, so an old list does not cause a refusal or a wrong count.
 - A page that had the backtest open keeps it on screen (E02-REQ-03) and is told that it was deleted. After its first refused save it sends no more for that backtest.
 - Screenshots now name their backtest, so that the server can refuse them, or remove them, when it never got their trade.
@@ -49,3 +49,13 @@ Final checks: `npx vitest run` 509 passed in 33 files; `npx tsc -b` clean; `npx 
 - A second profile that has the backtest open and saves nothing still counts its trades until it goes back to the list or reloads.
 - Screenshots that only the other profile's browser holds are not in the backup. They go when that profile next loads.
 - Deleting 300 trades took about 2 s here. With several thousand, the answer may take longer than the app's 15 s limit; the app then checks the list to see whether the delete counted. That check is tested for a lost answer, not with that many trades.
+
+## Review fixes
+
+The review of the whole epic found these after the story was built. Each has a test that failed first.
+
+- E02-REQ-52: a drawing that the other profile saved between the backup and the delete was removed without being in a backup. The delete now carries the revision of the drawings it was made from, and the server refuses it with 409 if they are newer (`save` in `server/backtests.mjs`). Tests: server and client.
+- One locked file of a deleted backtest no longer stops the list of trades. A trade that could not be marked as deleted still does, because the list would be wrong (`settle` in `server/backtests.mjs`).
+- Cancelling a rename, by button or Escape, clears its message.
+
+Ruling: `STORE_VERSION` stays 5. Version 5 has never been on `main`, where the server is version 2, so no server of the user's can be a version 5 without this check. A delete without a drawings revision is still accepted.

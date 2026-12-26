@@ -163,6 +163,16 @@ describe('EMAs saved with old drawings', () => {
     expect(await localSymbols()).toEqual([]);
   });
 
+  it('are kept when an older tab saves them while this page is open', async () => {
+    await openApp();
+    expect(await emasOf('TSLA_IB')).toEqual([]);
+    server.put('drawings/GOLD_DUKA', newest);
+    await here({ EURUSD_DUKA: old('x', [ema(21)]) });
+    await useStore.getState().syncFromServer();
+    expect([await localSymbols(), onServer(), error()]).toEqual([[], [], null]);
+    expect([await emasOf('GOLD_DUKA'), await emasOf('EURUSD_DUKA')]).toEqual([[9], [21]]);
+  });
+
   it('are left alone when the other profile brings them at the same moment', async () => {
     server.put('drawings/GOLD_DUKA', old('x', [ema(200)]));
     server.delay = async (url, init) => {

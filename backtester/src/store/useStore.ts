@@ -635,7 +635,12 @@ export const useStore = create<AppStore>((set, get) => ({
     });
   },
 
-  goToDate: (date) => takeTurn(() => goToDay(get, set, date)),
+  goToDate: (date) => {
+    const stopsWhenAsked = stops;
+    return takeTurn(async () => {
+      if (stops === stopsWhenAsked) await goToDay(get, set, date);
+    });
+  },
 
   nextDay: () => takeTurn(async () => {
     if (!get().backtest.isActive) return;
@@ -743,6 +748,7 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   setAutoPlay: (playing) => {
+    if (playing && !get().backtest.isActive) return;   // or the next backtest opened would start to play
     set({ backtest: { ...get().backtest, isAutoPlaying: playing } });
   },
 
@@ -983,8 +989,8 @@ export const useStore = create<AppStore>((set, get) => ({
       // The trade can have been edited or deleted, or its backtest closed or deleted, while the charts were drawn.
       if (isDeletedBacktest(trade.backtestUid)) return;
       const isOpen = () => get().openBacktest?.uid === trade.backtestUid;
-      const current = isOpen() ? get().trades.find(t => t.uid === trade.uid) : (await getAllTrades()).find(t => t.uid === trade.uid);
-      if (!current) return;
+      const findCurrent = async () => (isOpen() ? get().trades : await getAllTrades()).find(t => t.uid === trade.uid);
+      if (!(await findCurrent())) return;
       await saveTradeScreenshots({
         tradeId: trade.id,
         chart1m: chart1m ?? undefined,
@@ -1005,14 +1011,18 @@ export const useStore = create<AppStore>((set, get) => ({
           backtestUid: trade.backtestUid,
         });
       }
-      // The flag makes the trade list show the images, here and in other browsers.
-      if (isOpen()) {
-        const shown = get().trades.find(t => t.uid === trade.uid);
-        if (shown) await get().editTradeById(trade.id, { hasScreenshots: true });
-      } else {
-        await updateTrade(trade.id, { hasScreenshots: true });
-        void afterSave(trade.backtestUid!, saveBacktest(trade.backtestUid!, { trades: [{ ...current, hasScreenshots: true }] }));
-      }
+      // The flag makes the trade list show the images, here and in other browsers. In turn, because a
+      // backtest that is just being opened again may have been read without it.
+      await takeTurn(async () => {
+        const latest = await findCurrent();
+        if (!latest) return;
+        if (isOpen()) {
+          await get().editTradeById(latest.id!, { hasScreenshots: true });
+        } else {
+          await updateTrade(latest.id!, { hasScreenshots: true });
+          void afterSave(trade.backtestUid!, saveBacktest(trade.backtestUid!, { trades: [{ ...latest, hasScreenshots: true }] }));
+        }
+      });
     } catch (e) {
       console.error('[screenshots] capture failed', e);
     }
@@ -1454,7 +1464,7 @@ export const useStore = create<AppStore>((set, get) => ({
       set({ backtest: { ...get().backtest, availableDates: dates } });
       // Days start at other times now. The replay time, the trades and the last candle shown stay.
       if (get().backtest.isActive) {
-        set(viewAt(get(), get().replayTime));
+        set(viewAt(get(), get().replayTime, dayStartingAt(get(), get().replayTime)));
         showDayTrades(get, set);
       }
     }
@@ -1615,8 +1625,9 @@ async function showBacktest(get: Get, set: Set, { backtest, trades, drawings }: 
   const emas = await loadEmas(backtest.symbol);
   await loadInstrument(get, backtest.symbol, utcYear(backtest.replayTime));
   await loadDay(get, zoneDateOf(backtest.replayTime, get().displayTimezoneZone));
-  const view = viewAt(get(), backtest.replayTime);
+  const view = viewAt(get(), backtest.replayTime, dayStartingAt(get(), backtest.replayTime));
   if (!view.backtest) throw new Error(`There are no prices for ${backtest.symbol}.`);
+  view.backtest.isAutoPlaying = false;   // it can have been started in the backtest shown before
   set({
     ...view,
     openBacktest: backtest,
@@ -1710,6 +1721,13 @@ async function findNextWeekday(get: Get): Promise<string | undefined> {
     if (checked === date) return date;
     date = checked;
   }
+}
+
+/** The day with prices that starts exactly at a time, if one does. Without it, viewAt would show the day
+ *  before when prices run through midnight, as it should only while stepping. */
+function dayStartingAt({ backtest, displayTimezoneZone: zone }: AppStore, time: number): string | undefined {
+  const date = zoneDateOf(time, zone);
+  return time === zoneDayStart(date, zone) && backtest.availableDates.includes(date) ? date : undefined;
 }
 
 /**

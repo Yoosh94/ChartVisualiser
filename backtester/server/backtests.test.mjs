@@ -219,9 +219,38 @@ describe('deleting', () => {
     const server = start(isLocked);
     expect((await server.save('b2', { uid: 'b2', revision: 1, replayTime: 120 })).doc.replayTime).toBe(120);
     expect(await server.load('b1')).toBeNull();
+    await server.settle();   // as the list of trades does: they are all marked, so it can be given
     locked = false;
     await server.settle();
     await expectGone({ ...before, 'backtests/b2.json': (await files())['backtests/b2.json'] });
+  });
+
+  it('gives no list of trades while one of a deleted backtest is not marked', async () => {
+    await twoBacktests();
+    let locked = false;
+    const isLocked = (file) => locked && file.endsWith('t1.json') && file.includes(`${path.sep}trades${path.sep}`);
+    const server = start(isLocked);
+    await server.recover();
+    locked = true;
+    await remove(server);
+    await expect(server.settle()).rejects.toThrow('stopped');
+    await expect(start(isLocked).settle()).rejects.toThrow('stopped');
+  });
+
+  it('is refused when another window drew in the backtest meanwhile', async () => {
+    const server = await twoBacktests();
+    const before = await files();
+    const removeAt = (drawingsRevision) => save(server, 1, 60, [], { deletedAt: DELETED, drawingsRevision });
+    for (const revision of [0, 2]) expect(await removeAt(revision)).toMatchObject({ refused: true, current: { uid: 'b1', revision: 1 } });
+    expect(await files()).toEqual(before);
+    expect((await removeAt(1)).doc).not.toHaveProperty('drawingsRevision');
+    await expectGone(before);
+  });
+
+  it('works for a backtest that never had drawings', async () => {
+    const server = start();
+    await save(server, undefined, 60);
+    expect((await save(server, 1, 60, [], { deletedAt: DELETED, drawingsRevision: 0 })).doc.deletedAt).toBe(DELETED);
   });
 
   it('refuses everything saved to it afterwards, whatever revision it carries, also after a restart', async () => {

@@ -206,7 +206,8 @@ app.post('/api/analyze', async (req, res) => {
 //      A trade that belongs to a backtest is only changed by saving that backtest (`tradeChanges`, see
 //      backtests.mjs); changing it here answers 409
 //      Anything saved to a deleted backtest answers 409 { error: 'deleted' }. A backtest is deleted by
-//      saving it with `deletedAt`; DELETE answers 409, because the marked file must stay
+//      saving it with `deletedAt` (and `drawingsRevision`, see backtests.mjs); DELETE answers 409, because
+//      the marked file must stay
 // GET  /api/store/:collection            -> array of every document in the collection
 // GET  /api/store/:collection?by=key     -> the same as { key: document }
 class InBacktest extends Error {}

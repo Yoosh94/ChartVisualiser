@@ -47,7 +47,7 @@ Timings on this machine, once each: 10 ms per save, with 2,500 trades in the bac
 
 - The backtest file carries the trades changed with it. Writing it is the moment a save counts; trades are then copied to their own files, or on restart if the server stopped.
 - Trades stay in IndexedDB as a one-way copy, because playbook statistics and the Strategy Builder read them there.
-- Going to a day saves the start of that day, so reopening shows it. Back behaves as before.
+- Going to a day saves the start of that day, so reopening shows it. As first built this held only for a day after a gap in prices, such as Monday; see Review fixes. Back behaves as before.
 - Creating a backtest needs the server. Deleting a playbook is refused when the list of backtests cannot be loaded.
 - An imported copy keeps the same name. The export file holds no screenshots.
 - After a refusal, that backtest can be opened again only after a reload.
@@ -60,3 +60,16 @@ Timings on this machine, once each: 10 ms per save, with 2,500 trades in the bac
 - Auto-play in 1-minute steps, a killed browser and a killed server were not tried live. The stopped server is simulated in tests.
 - The client gives up on a request after 15 s, so an import of one backtest with many thousands of trades could report a failure although it was saved. Not reproduced.
 - A last save over 64 KB may not be sent as the tab closes, because browsers limit such requests.
+
+## Review fixes
+
+The review of the whole epic found these after the story was built. Each has a test that failed first, in "client" unless named.
+
+- E02-REQ-15, 16, 18: a backtest whose replay time was exactly the start of a Tuesday to Friday opened on the day before, with all of it shown. `showBacktest` now names the day that starts at that time (`dayStartingAt` in `src/store/useStore.ts`). Changing the time zone had the same fault and the same fix (`src/store/replay.test.ts`). Stepping to midnight still ends the day before. A backtest closed exactly at midnight gives the same trade result as an unbroken run.
+- E02-REQ-25, 26: a trade that reached the server through a retry was sent again with the next save after reopening or renaming, over the other profile's change or delete. `saveBacktest` now starts from no trades when nothing is waiting to be saved.
+- Shift+Space on the list no longer makes the next opened backtest play.
+- A day asked for just before Close no longer opens the chart without a backtest.
+- Screenshots that finish while their backtest is being opened again are marked on the trade in turn with the opening, so the mark is not lost and later saves are not refused (`src/store/keepListTidy.test.tsx`).
+- Auto is offered at the end of a day when there is a next one, as Step is (`src/components/App.test.tsx`).
+
+Checks after all fixes of the epic: `npx vitest run` 525 passed in 34 files; `npx tsc -b` clean; `npx eslint .` 13 problems, as before. The live scripts of the stories passed again. A new one starts a Sydney backtest on Tuesday 5 Nov 2024, skips to 10:00 (gold's daily break, so the first minute after it shows, to 10:01) and reopens the same, and closes and reopens another exactly at midnight.

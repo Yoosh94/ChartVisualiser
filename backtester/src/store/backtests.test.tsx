@@ -110,6 +110,28 @@ describe('starting a backtest', () => {
     }
   });
 
+  // Gold trades through midnight from Tuesday on, so the candle before the day ends exactly as it starts.
+  // 10:00 in Sydney is in the daily break, so the first minute after it shows.
+  it.each([
+    ['Australia/Sydney', '2024-11-04T13:00', '2024-11-04T23:01'], ['Europe/London', '2024-11-05T00:00', '2024-11-05T10:00'],
+  ])('opens on a Tuesday that prices run into without a break, in %s', async (zone, midnight, ten) => {
+    useStore.setState({ displayTimezoneZone: zone });
+    const uid = await create({ startDate: '2024-11-05' });
+    for (const reopened of [false, true]) {
+      if (reopened) {
+        await reload();
+        useStore.setState({ displayTimezoneZone: zone });
+        expect(await s().openSavedBacktest(uid)).toBeNull();
+      }
+      expect(s().backtest).toMatchObject({ currentDate: '2024-11-05', revealedCount: 0 });
+      expect([now(), s().visibleCandles]).toEqual([midnight, []]);
+    }
+    await s().revealToTime(10, 0);
+    expect([now(), s().backtest.currentDate, s().replayNotice]).toEqual([ten, '2024-11-05', null]);
+    await buy(100, 95, 120);
+    expect(s().activeTrade!.backtestDate).toBe('2024-11-05');
+  });
+
   it.each([
     [{ name: ' ' }, 'name'], [{ symbol: '' }, 'instrument'], [{ playbookUid: '' }, 'playbook'], [{ startDate: '' }, 'start date'],
     [{ commission: '' }, 'commission'], [{ commission: '-1' }, 'below zero'], [{ startDate: '2024-11-07' }, 'no prices on or after 2024-11-07'],
@@ -187,22 +209,27 @@ describe('opening it again', () => {
 
   it('gives the same result as a run without a break', async () => {
     setPrices(withMinutes(week, { '2024-11-04T05:00': { high: 110 }, '2024-11-05T02:00': { low: 94 } }));
-    const run = async (breaks: boolean) => {
+    const run = async (isBreak: (step: number) => boolean) => {
       const uid = await create();
       await s().revealToTime(14, 0);
       await buy(100, 95, 130);
       s().setSkipInterval(60);
       for (let i = 0; i < 40; i++) {
         await s().revealNext();
-        if (breaks && i % 7 === 3) { await reload(); await s().openSavedBacktest(uid); s().setSkipInterval(60); }
+        if (!isBreak(i)) continue;
+        await reload();
+        await s().openSavedBacktest(uid);
+        s().setSkipInterval(60);
+        if (now() === '2024-11-04T13:00') expect(s().backtest).toMatchObject({ currentDate: '2024-11-05', revealedCount: 0 });
       }
       await settle();
-      const { status, exitTime, pnl, rMultiple, maxRR, potentialMaxRR, maxAdverseExcursion, legs } = liveTrades().find(t => t.backtestUid === uid)!;
-      return { status, exitTime, pnl, rMultiple, maxRR, potentialMaxRR, maxAdverseExcursion, legs: legs.length, replay: savedBacktest(uid).replayTime };
+      const { status, exitTime, pnl, rMultiple, maxRR, potentialMaxRR, maxAdverseExcursion, legs, backtestDate } = liveTrades().find(t => t.backtestUid === uid)!;
+      return { status, exitTime, pnl, rMultiple, maxRR, potentialMaxRR, maxAdverseExcursion, backtestDate, legs: legs.length, replay: savedBacktest(uid).replayTime };
     };
-    const unbroken = await run(false);
+    const unbroken = await run(() => false);
     expect(unbroken).toMatchObject({ status: 'closed', exitTime: at('2024-11-05T02:00:00Z'), maxRR: 2 });
-    expect(await run(true)).toEqual(unbroken);
+    expect(await run(i => i % 7 === 3)).toEqual(unbroken);
+    expect(await run(i => i === 9)).toEqual(unbroken);   // closed at midnight exactly
   });
 });
 
@@ -365,6 +392,30 @@ describe('each backtest keeps to itself', () => {
     expect(liveTrades()).toHaveLength(1);
   });
 
+  it('does not start to play because of a key pressed in the list, or in another one', async () => {
+    const first = await create();
+    s().stopBacktest();
+    s().setAutoPlay(true);
+    expect(s().backtest.isAutoPlaying).toBe(false);
+    // Two are asked for at once, and auto-play starts in the first before the second shows.
+    const stop = useStore.subscribe(({ openBacktest: open }) => { if (open?.uid === first && !s().backtest.isAutoPlaying) s().setAutoPlay(true); });
+    const opening = [s().openSavedBacktest(first), s().createBacktest(form({ name: 'Second' }))];
+    expect(await Promise.all(opening)).toEqual([null, null]);
+    stop();
+    expect([s().openBacktest!.name, s().backtest.isAutoPlaying]).toEqual(['Second', false]);
+  });
+
+  it('stays closed when a day was asked for just before', async () => {
+    await create();
+    for (const goTo of [() => s().goToDate('2024-11-05'), () => s().prevDay()]) {
+      await s().openSavedBacktest(s().backtests![0].uid);
+      const moves = [s().revealToTime(14, 0), goTo()];
+      s().stopBacktest();
+      await Promise.all(moves);
+      expect([s().openBacktest, s().backtest.isActive, s().visibleCandles]).toEqual([null, false, []]);
+    }
+  });
+
   it('does not place a trade in the next backtest when it closes meanwhile', async () => {
     await create();
     await s().revealToTime(14, 0);
@@ -436,6 +487,28 @@ describe('two profiles', () => {
     expect(await s().syncFromServer()).toBe(false);
     expect(await db.trades.count()).toBe(1);
     expect(server.writes).toHaveLength(writes);
+  });
+
+  it("does not send a trade again that a retry has saved, over the other profile's delete", async () => {
+    const uid = await create();
+    await s().revealToTime(14, 0);
+    await settle();
+    server.down = true;
+    await buy(100, 95, 120);
+    await settle();
+    server.down = false;
+    await retryUnsaved();
+    s().stopBacktest();
+    const saved = plain(savedBacktest(uid)) as Backtest & { revision: number };
+    const removed = { ...liveTrades()[0], deletedAt: new Date() };
+    server.put(`trades/${removed.uid}`, removed);
+    server.put(`backtests/${uid}`, { ...saved, revision: saved.revision + 1, saveId: 'theirs', tradeChanges: [removed] });
+    expect(await s().renameBacktest(uid, 'Renamed')).toBeNull();
+    await s().openSavedBacktest(uid);
+    await s().revealNext();
+    await settle();
+    expect(savedBacktest(uid).name).toBe('Renamed');
+    expect(liveTrades()).toEqual([]);
   });
 
   it('leaves the open backtest alone when the server comes back', async () => {

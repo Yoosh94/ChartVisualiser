@@ -23,7 +23,7 @@ type SavedBacktest = Backtest & { revision?: number; saveId?: string; tradeChang
 
 /** Each backtest this page has opened or created, as last loaded or changed here. */
 const latest = new Map<string, Backtest>();
-/** The trades of each backtest that changed since its last finished save, by uid. */
+/** The trades in each backtest's save under way or still to be tried again, by uid. */
 const unsavedTrades = new Map<string, Map<string, Trade>>();
 /** The backtests this page knows were deleted, here or in another window. */
 const deleted = new Set<string>();
@@ -107,12 +107,13 @@ export async function saveBacktest(uid: string, changes: { name?: string; replay
   const backtest = { ...known, name: changes.name ?? known.name, replayTime: changes.replayTime ?? known.replayTime };
   latest.set(uid, backtest);
   // Only one request runs at a time and a newer one replaces one that waits, so each must hold every trade
-  // the server may not have.
+  // the server may not have. Once a save has got through, by itself or as a retry, they must not be sent
+  // again: that could undo what the other profile did to them since.
+  if (!hasUnsavedChange(BACKTESTS, uid)) unsavedTrades.delete(uid);
   const trades = unsavedTrades.get(uid) ?? new Map<string, Trade>();
   unsavedTrades.set(uid, trades);
   for (const trade of changes.trades ?? []) trades.set(trade.uid!, trade);
   const saved = await serverSaveVersioned(BACKTESTS, uid, { ...backtest, tradeChanges: [...trades.values()] });
-  if (saved && !hasUnsavedChange(BACKTESTS, uid)) unsavedTrades.delete(uid);
   if (wasDeleted(BACKTESTS, uid)) deleted.add(uid);
   return saved;
 }
@@ -126,14 +127,16 @@ export async function saveDrawings(uid: string, drawings: BacktestDrawings): Pro
 }
 
 /**
- * Delete a backtest that this page has just opened, as it was then. The server removes its trades,
- * screenshots and drawings with it. Throws when it was not deleted.
+ * Delete a backtest that this page has just opened, as it and its drawings were then. The server removes
+ * its trades, screenshots and drawings with it. Throws when it was not deleted.
  */
 export async function deleteBacktest(uid: string): Promise<void> {
   if (!(await whenBacktestSaved(uid))) throw new Error('Your last changes to this backtest are not saved yet, so it was not deleted.');
   const backtest = latest.get(uid);
   latest.delete(uid);   // whatever this page still has under way for it is not to be saved any more
-  const outcome = await serverPutVersionedOnce(BACKTESTS, uid, { ...backtest, deletedAt: new Date() });
+  const outcome = await serverPutVersionedOnce(BACKTESTS, uid, {
+    ...backtest, deletedAt: new Date(), drawingsRevision: revisionOf(DRAWINGS, uid),
+  });
   // Without an answer it may be deleted all the same. The list tells.
   if (outcome === 'failed') await loadBacktests();
   if (outcome === 'saved' || outcome === 'deleted') deleted.add(uid);

@@ -102,6 +102,11 @@ export class FakeServer {
       const revision = Number(current?.revision ?? 0);
       const follows = current?.saveId !== undefined && ((doc.after ?? []) as unknown[]).includes(current.saveId);
       if (current && Number(doc.revision ?? 0) !== revision && !follows) return reply({ error: 'outdated', current }, 409);
+      if (collection === 'backtests') {
+        const drawings = Number(this.docs.get(`backtest-drawings/${decodeURIComponent(key)}`)?.revision ?? 0);
+        if (doc.deletedAt && doc.drawingsRevision !== undefined && doc.drawingsRevision !== drawings) return reply({ error: 'outdated', current }, 409);
+        delete doc.drawingsRevision;
+      }
       delete doc.after;
       doc.revision = revision + 1;
     }

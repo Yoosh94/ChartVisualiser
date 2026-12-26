@@ -3,12 +3,12 @@
 
 import { db } from '../db/database';
 import { backUpBeforeRemoval, createRemoval } from './backups';
-import { OLD_DRAWINGS, carryOverEmas } from './emaStore';
+import { OLD_DRAWINGS, type OldDrawings, carryOverEmasIn } from './emaStore';
 import { checkServer } from './serverStatus';
 import { serverDelete, serverListByKey } from './serverStore';
 
-async function listOnServer(): Promise<Record<string, unknown>> {
-  const listed = await serverListByKey(OLD_DRAWINGS);
+async function listOnServer(): Promise<Record<string, OldDrawings>> {
+  const listed = await serverListByKey<OldDrawings>(OLD_DRAWINGS);
   if (!listed) throw new Error('the saved drawings could not be loaded');
   return listed;
 }
@@ -17,10 +17,10 @@ async function listOnServer(): Promise<Record<string, unknown>> {
 export const removeLooseDrawings = createRemoval('drawingRemovalError', async onStart => {
   // An older server still saves drawings there. The user is told already.
   if (await checkServer() !== 'ok') return;
-  await carryOverEmas();   // the same records hold the EMA settings
   const [onServer, here] = [await listOnServer(), await db.drawings.toArray()];
   if (Object.keys(onServer).length === 0 && here.length === 0) return;
 
+  await carryOverEmasIn(onServer, here);   // on every pass: an older tab can have saved some since the last
   await backUpBeforeRemoval('before-removing-loose-drawings', { [OLD_DRAWINGS]: Object.fromEntries(here.map(d => [d.symbol, d.data])) });
   // Only what the backup holds. A tab still running the older app can be changing them.
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

@@ -79,6 +79,11 @@ function otherSteps(uid: string, clock: string) {
   server.put(`backtests/${uid}`, { ...theirs, revision: Number(theirs.revision) + 1, saveId: 'theirs', replayTime: at(clock), tradeChanges: [] });
 }
 
+const otherDraws = (uid: string) => {
+  const theirs = server.get(`backtest-drawings/${uid}`)!;
+  server.put(`backtest-drawings/${uid}`, { ...theirs, revision: Number(theirs.revision) + 1, saveId: 'theirs', lines: [line('theirs')] });
+};
+
 beforeEach(async () => {
   vi.mocked(captureTradeScreenshots).mockReset().mockResolvedValue(shots);
   server = new FakeServer();
@@ -105,6 +110,11 @@ async function shown(component: React.ReactNode) {
   return { page, click, close: () => act(async () => root.unmount()) };
 }
 
+const type = (field: HTMLInputElement, text: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
 describe('renaming', () => {
   it('changes the name only, and shows it in both profiles', async () => {
     await fill('one');
@@ -127,6 +137,20 @@ describe('renaming', () => {
   it('needs a name', async () => {
     expect(await s().renameBacktest('one', '  ')).toBe('Enter a name.');
     expect(server.writes).toEqual([]);
+  });
+
+  it.each(['the button', 'Escape'])('leaves no message behind when it is cancelled with %s', async how => {
+    const list = await shown(<BacktestList />);
+    await list.click('Rename');
+    const field = list.page.querySelector('input')!;
+    await type(field, '');
+    await list.click('Save');
+    expect(list.page.textContent).toContain('Enter a name.');
+    if (how === 'Escape') await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    else await list.click('Cancel');
+    expect(list.page.querySelector('input')).toBeNull();
+    expect(list.page.textContent).not.toContain('Enter a name.');
+    await list.close();
   });
 
   it('keeps the minute that the other profile has reached since the list was loaded', async () => {
@@ -158,8 +182,7 @@ describe('renaming', () => {
     await list.click('Rename');
     const inputs = [...list.page.querySelectorAll('input, select, textarea')] as HTMLInputElement[];
     expect(inputs.map(i => i.getAttribute('aria-label'))).toEqual(['New name']);
-    const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-    await act(async () => { typed.call(inputs[0], 'Typed'); inputs[0].dispatchEvent(new Event('input', { bubbles: true })); });
+    await type(inputs[0], 'Typed');
     await list.click('Save');
     expect(list.page.textContent).toContain('Typed');
     expect(list.page.querySelector('input')).toBeNull();
@@ -240,6 +263,7 @@ describe('deleting', () => {
     ['the server is an older version', () => { server.outdated = true; }, 'older version'],
     ['the server goes away after the backup', () => { server.delay = async (_, init) => { if (init?.method === 'PUT') server.down = true; }; }, 'was not deleted'],
     ['another window changed it meanwhile', () => { server.delay = async url => { if (url === '/api/backups') otherSteps('one', '14:00'); }; }, 'Try again'],
+    ['another window drew in it after the backup', () => { server.delay = async (_, init) => { if (init?.method === 'PUT') otherDraws('one'); }; }, 'Try again'],
   ])('deletes nothing when %s', async (_, prepare, text) => {
     await fill('one');
     s().stopBacktest();
@@ -331,6 +355,40 @@ describe('deleting', () => {
     expect(await s().removePlaybook('pb1')).toContain('uses it');
     await s().deleteBacktest('one', yes);
     expect(await s().removePlaybook('pb1')).toBeNull();
+  });
+});
+
+describe('screenshots that are ready while the backtest is opened again', () => {
+  it.each(['/api/backtests/one', '/api/store/emas/GOLD_DUKA'])('show on the trade, and refuse no later save: %s is slow', async slow => {
+    let drawn = () => {};
+    vi.mocked(captureTradeScreenshots).mockReturnValue(new Promise(resolve => { drawn = () => resolve(shots); }));
+    await open('one');
+    await buy();
+    await s().manualCloseTrade(100, lastMinute());
+    await settle();
+    s().stopBacktest();
+    // The answer holds what was saved before the screenshots.
+    const inner = fetch;
+    let answer = () => {};
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const reply = await inner(url, init);
+      if (url === slow) await held;
+      return reply;
+    });
+    const opening = s().openSavedBacktest('one');
+    await settle();
+    drawn();
+    await settle();
+    answer();
+    expect(await opening).toBeNull();
+    await settle();
+    await settle();
+    expect(s().trades[0].hasScreenshots).toBe(true);
+    await s().editTradeById(s().trades[0].id!, { comment: 'later' });
+    await settle();
+    expect(status().refused).toBe(0);
+    expect(server.all('trades')[0]).toMatchObject({ hasScreenshots: true, comment: 'later' });
   });
 });
 

@@ -133,24 +133,36 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
     /** Finish anything left over, so that the trades agree with the backtests. */
     async settle() {
       await recover();
-      for (const uid of [...unfinished.keys()]) await store.read(fileOfBacktest(uid), () => finish(uid));
+      for (const uid of [...unfinished.keys()]) {
+        await store.read(fileOfBacktest(uid), () => finish(uid)).catch((e) => {
+          // Once the trades of a deleted backtest are marked, a file that cannot be removed can wait.
+          const isMarked = trades.ok && !trades.list().some((t) => t.backtestUid === uid && !t.deletedAt);
+          if (!unfinished.get(uid)?.deletedAt || !isMarked) throw e;
+          log.error(`[backtests] finishing a delete failed: ${e?.message || e}`);
+        });
+      }
     },
 
-    /** Save a backtest with the trades in its `tradeChanges`, or delete it with `deletedAt`. Resolves as a
-     *  versioned `store.put`. Throws BacktestDeleted when it was deleted before. */
+    /** Save a backtest with the trades in its `tradeChanges`, or delete it with `deletedAt`. A delete names
+     *  the `drawingsRevision` it was made from (0 for none), and is refused if there are newer drawings.
+     *  Resolves as a versioned `store.put`. Throws BacktestDeleted when it was deleted before. */
     async save(uid, body) {
       for (const trade of body?.tradeChanges ?? []) {
         if (!trade?.uid || trade.backtestUid !== uid) throw new InvalidSave('a trade does not belong to this backtest');
       }
       await recover();
-      return store.put(fileOfBacktest(uid), body, {
+      const { drawingsRevision, ...backtest } = body;
+      return store.put(fileOfBacktest(uid), backtest, {
         versioned: true,
-        before: (current) => {
+        before: async (current) => {
           refuseDeleted(current);
-          return finish(uid);   // this save replaces the last one's `tradeChanges`, so those must have been copied
+          // Drawings are saved in the backtest's turn, so none can land between this check and the delete.
+          if (backtest.deletedAt && drawingsRevision !== undefined
+            && drawingsRevision !== await store.read(fileOf('backtest-drawings', uid), (doc) => doc?.revision ?? 0)) return false;
+          await finish(uid);   // this save replaces the last one's `tradeChanges`, so those must have been copied
         },
-        after: (backtest) => {
-          unfinished.set(uid, backtest);
+        after: (saved) => {
+          unfinished.set(uid, saved);
           // It is saved already, so a failure here is not a failed save. It is tried again on next use.
           return finish(uid).catch((e) => log.error(`[backtests] finishing a save failed: ${e?.message || e}`));
         },

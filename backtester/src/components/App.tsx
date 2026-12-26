@@ -608,14 +608,14 @@ export default function App() {
             {/* Auto-play */}
             <button
               onClick={() => setAutoPlay(!isAutoPlaying)}
-              disabled={allRevealed}
+              disabled={allRevealed && !canGoNext}
               style={{
                 ...styles.tbBtn,
                 background: isAutoPlaying ? C.red : 'transparent',
                 color: isAutoPlaying ? '#fff' : C.text,
                 border: isAutoPlaying ? 'none' : `1px solid ${C.border}`,
-                opacity: allRevealed ? 0.4 : 1,
-                cursor: allRevealed ? 'not-allowed' : 'pointer',
+                opacity: (allRevealed && !canGoNext) ? 0.4 : 1,
+                cursor: (allRevealed && !canGoNext) ? 'not-allowed' : 'pointer',
                 padding: '2px 6px',
               }}
               title="Toggle Auto-play (Shift+Space)"
