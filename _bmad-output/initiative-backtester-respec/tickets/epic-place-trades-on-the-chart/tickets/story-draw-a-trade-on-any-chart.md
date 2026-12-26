@@ -21,7 +21,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 
 - **Draft:** one click draws the entry, stop and target as a coloured box. The user drags them, chooses a playbook and confirms beside the box.
 - **Every chart:** the draft, the open trade and a waiting order show on all open charts and can be dragged on any of them.
-- **The side panel:** its placement steps go. It keeps the open trade's details, its close, partial close and add buttons, the comment box and the tag buttons.
+- **The side panel:** its placement steps go. It keeps the open trade's details and its close, partial close and add buttons. The comment box and tag buttons, which today are part of those steps, show there while a draft is on the chart.
 
 ## Requirements
 
@@ -71,6 +71,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 | E03-REQ-36 | Drag the stop on the left chart, the target on the right one, and a waiting order's entry on the lower one; reload | Each change shows on every chart and is still there after the reload | Automated test and live app |
 | E03-REQ-37 | Auto-play is running; hold the stop past the current price without releasing it | The trade does not close at the held level | Automated test |
 | E03-REQ-38 | Long at 100, last price 105; move the stop to 110, then the target to 103 | Both are refused with a reason. A stop at 104 is accepted | Automated test |
+| INV-7 | With a draft on the chart, type a comment and pick a tag in the side panel, then confirm | Both are saved with the trade | Automated test and live app |
 | INV-3 | Look at the draft's box on every chart | It shows no price past the replay time | Live app |
 
 Verify: With three charts open, click a trade on the smallest one, drag its levels, choose a playbook and confirm beside it, without touching the side panel. Then move its stop from another chart.
@@ -84,7 +85,7 @@ Verify: With three charts open, click a trade on the smallest one, drag its leve
 
 - Assumption: the tool follows TradingView's Long and Short Position tools: click for the entry, then drag the box (https://www.tradingview.com/support/solutions/43000475660).
 - Assumption: the first stop is placed at a distance that is easy to see and grab on the clicked chart, and the first target uses the default risk-to-reward. Moving the stop does not move the target, which it does today.
-- Assumption: the comment box and tag buttons stay in the side panel for now. Story 6 replaces the comment box, and epic-notes-become-tags the tag buttons.
+- Assumption: the comment box and tag buttons stay in the side panel for now, filled in for the draft and optional. Story 6 replaces the comment box, and epic-notes-become-tags the tag buttons.
 - Assumption: size is typed in lots. The side panel's Risk Amt helper stays as it is.
 - From the code, 2026-12-26: only one chart gets showTradeOverlay, in App.tsx. confirmPlacement fills an order at once at its own price when it is within 0.01 of the last price, which on EURUSD is 100 pips; use the instrument's smallest price step. It also stores the clicked candle's time as the entry time.
 - From the code, 2026-12-26: a stop moved past the price closes the trade at that better price in the next minute (reproduced with checkTradeHit). Dragging writes the level into activeTrade before it is released, so a running replay checks against it.

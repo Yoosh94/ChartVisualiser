@@ -7,7 +7,7 @@ covers: [E03-REQ-39, E03-REQ-40, E03-REQ-41, E03-REQ-42, E03-REQ-43, E03-REQ-44,
 okrs: [OKR-2]
 invariants: [INV-1, INV-3, INV-4, INV-7]
 context: [_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md]
-after: [4]
+after: [4, "1.2"]
 refined: false
 hitl: false
 risk: high

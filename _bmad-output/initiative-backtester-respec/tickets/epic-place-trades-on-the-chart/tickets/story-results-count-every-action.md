@@ -32,7 +32,7 @@ One module calculates every result from the trade's list of actions. Earlier tra
 - **E03-REQ-14 — Size does not change R:** The app shall give two trades with the same prices and the same proportions closed or added the same R, whatever their size.
 - **E03-REQ-15 — Profit matches the actions:** The app shall calculate profit in points as what the exits brought in minus what the entries cost, for the size traded.
 - **E03-REQ-16 — Cancelled orders do not count:** The app shall leave cancelled orders out of every result.
-- **E03-REQ-17 — One result everywhere:** The app shall show the same R and profit for a trade in the close message, trade list, playbook statistics and Strategy Builder.
+- **E03-REQ-17 — One result everywhere:** The app shall show the same R and profit for a trade in the close message, side panel, trade list, playbook statistics and Strategy Builder.
 - **E03-REQ-18 — Earlier trades kept:** WHEN this change is first used, the app shall keep every saved trade with its entries, exits, stop, target, comment, tags, playbook and screenshots.
 - **E03-REQ-19 — Earlier trades use the same rule:** The app shall show the results of trades saved before this change by the rules in E03-REQ-13 to E03-REQ-15.
 - **E03-REQ-20 — Backup before converting:** IF a new backup of the saved trades cannot be made, THEN the server shall leave them unconverted and the app shall show an error.
@@ -60,7 +60,7 @@ One module calculates every result from the trade's list of actions. Earlier tra
 | E03-REQ-15 | Long 1 at 100, close half at 110, add half at 105, close all at 120 | 22.5 points | Automated test |
 | E03-REQ-15 | The same moves as a short, mirrored | 22.5 points | Automated test |
 | E03-REQ-16 | Cancel a waiting order | It is kept as cancelled and changes no count, win rate or average | Automated test |
-| E03-REQ-17 | Close a trade that was partly closed and added to | The four places show the same R and profit | Automated test and live app |
+| E03-REQ-17 | Close a trade that was partly closed and added to | The five places show the same R and profit | Automated test and live app |
 | E03-REQ-18 | Scratch data from before this change: a closed, a partly closed, an added-to, an open and a waiting trade, and one without a recorded first stop | Each has the same entries, exits, levels, comment, tags, playbook and screenshots; the open and waiting ones carry on | Automated test |
 | E03-REQ-19 | A closed trade of size 2 that showed 4R before | It shows 2R | Automated test |
 | E03-REQ-20 | Repeat with a backup folder that cannot be written | No trade is converted, and an error shows | Automated test |
