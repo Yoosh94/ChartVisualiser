@@ -3,7 +3,7 @@ id: 4
 type: story
 title: "Draw a trade on any chart"
 parent: epic-place-trades-on-the-chart
-covers: [E03-REQ-23, E03-REQ-24, E03-REQ-25, E03-REQ-26, E03-REQ-27, E03-REQ-28, E03-REQ-29, E03-REQ-30, E03-REQ-31, E03-REQ-32, E03-REQ-33, E03-REQ-34, E03-REQ-35, E03-REQ-36, E03-REQ-37, E03-REQ-38]
+covers: [E03-REQ-72, E03-REQ-73, E03-REQ-23, E03-REQ-24, E03-REQ-25, E03-REQ-26, E03-REQ-27, E03-REQ-28, E03-REQ-29, E03-REQ-30, E03-REQ-31, E03-REQ-32, E03-REQ-33, E03-REQ-34, E03-REQ-35, E03-REQ-36, E03-REQ-37, E03-REQ-38]
 okrs: [OKR-2]
 invariants: [INV-1, INV-3, INV-4, INV-7]
 context: [_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md]
@@ -28,7 +28,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 - **E03-REQ-23 — Draft on any chart:** WHEN the user picks Long or Short and clicks an open chart, the app shall draw a draft trade with its entry at the clicked price, a stop and a target.
 - **E03-REQ-24 — Drag a level:** WHEN the user drags the draft's entry, stop or target on any chart, the app shall move that level on every chart and leave the other two.
 - **E03-REQ-25 — Drag the whole draft:** WHEN the user drags the draft by its body, the app shall move entry, stop and target together.
-- **E03-REQ-26 — Figures while dragging:** WHILE a draft is on the chart, the app shall show its risk and target in points, its risk-to-reward and its size beside it.
+- **E03-REQ-26 — Figures while dragging:** WHILE a draft is on the chart, the app shall show its risk and target in points, the R it risks, its risk-to-reward and its size beside it.
 - **E03-REQ-27 — Exact values:** WHEN the user types a price or size for the draft, the app shall use that value.
 - **E03-REQ-28 (OKR-2) — Confirm on the chart:** WHEN the user confirms a draft that has a playbook, the app shall place the trade without the user leaving the chart.
 - **E03-REQ-29 — Playbook on the draft:** IF the user confirms a draft without choosing a playbook, THEN the app shall keep the draft and say that one is needed.
@@ -41,6 +41,8 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 - **E03-REQ-36 — Move levels from any chart:** WHEN the user drags a trade's stop or target, or a waiting order's entry, on any chart, the app shall change it on every chart.
 - **E03-REQ-37 — Counts when released:** WHILE the user is dragging a level, the app shall keep checking the trade against the level it had before.
 - **E03-REQ-38 — Level already passed:** IF the user moves an open trade's stop or target past the last price shown, THEN the app shall keep the old level and say why.
+- **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
+- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R or moves its stop before it fills, the app shall set its size so that a loss at that stop equals that R.
 
 ## Invariants & Boundaries
 
@@ -59,6 +61,8 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 | E03-REQ-24 | Drag the stop on the daily chart, then the target on the 1-minute chart | Only that level moves, on every chart | Automated test and live app |
 | E03-REQ-25 | Drag the box up by 5 points | All three levels rise by 5 points | Automated test |
 | E03-REQ-26 | Entry 100, stop 90; drag the target from 120 to 130 | Risk 10, target 30 and risk-to-reward 3 show while dragging | Automated test |
+| E03-REQ-72 | Place a draft and set it to 0.7R | 0.7R shows beside it and is saved with the entry | Automated test and live app |
+| E03-REQ-73 | Risk 0.7R with the stop 10 points away, then drag the stop to 5 points away | The size doubles and a loss at the stop is still 0.7R | Automated test |
 | E03-REQ-27 | Type entry 1.08345 on EURUSD and size 0.35 | The draft uses exactly those | Automated test |
 | E03-REQ-28 | Place a trade using only the chart, with the side panel closed | It is placed and saved | Live app |
 | E03-REQ-29 | Confirm without a playbook, then choose one and confirm | Refused with a reason and the draft stays; then placed | Automated test and live app |
@@ -86,6 +90,9 @@ Verify: With three charts open, click a trade on the smallest one, drag its leve
 - Assumption: the tool follows TradingView's Long and Short Position tools: click for the entry, then drag the box (https://www.tradingview.com/support/solutions/43000475660).
 - Assumption: the first stop is placed at a distance that is easy to see and grab on the clicked chart, and the first target uses the default risk-to-reward. Moving the stop does not move the target, which it does today.
 - Assumption: the comment box and tag buttons stay in the side panel for now, filled in for the draft and optional. Story 6 replaces the comment box, and epic-notes-become-tags the tag buttons.
-- Assumption: size is typed in lots. The side panel's Risk Amt helper stays as it is.
+- Assumption: a draft starts at 1R. A size can still be typed, and the R then follows it.
+- Assumption: the side panel's Risk Amt helper gives way to the choice of R.
+- Open question: what is 1R worth, so that the app can work out a size in lots? Settled before story 4 starts.
+- Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
 - From the code, 2026-12-26: only one chart gets showTradeOverlay, in App.tsx. confirmPlacement fills an order at once at its own price when it is within 0.01 of the last price, which on EURUSD is 100 pips; use the instrument's smallest price step. It also stores the clicked candle's time as the entry time.
 - From the code, 2026-12-26: a stop moved past the price closes the trade at that better price in the next minute (reproduced with checkTradeHit). Dragging writes the level into activeTrade before it is released, so a running replay checks against it.

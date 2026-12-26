@@ -31,7 +31,7 @@ The user can have more than one trade open, and manage each where they see it. E
 - **E03-REQ-42 — Close from any chart:** WHEN the user closes a trade or cancels an order on any chart, the app shall do so without the user leaving the chart.
 - **E03-REQ-43 — Partly close from any chart:** WHEN the user closes part of a trade on any chart, the app shall take it from the entries they choose, oldest first unless they say otherwise, and leave each remaining stop as it is.
 - **E03-REQ-44 — More than is open:** IF the user asks to partly close more than is open, THEN the app shall close nothing and say how much is open.
-- **E03-REQ-45 — Add any size with its own stop:** WHEN the user adds to an open trade on any chart, the app shall add an entry with the size and stop they give, also when it makes the trade larger than it began.
+- **E03-REQ-45 — Add with its own stop and risk:** WHEN the user adds to an open trade on any chart, the app shall add an entry with the stop and R they give, also when it makes the trade larger than it began.
 - **E03-REQ-66 — A stop closes its own entry:** WHEN price reaches an entry's stop, the app shall close what is open of that entry and keep the trade's other entries open.
 - **E03-REQ-69 — New trade or averaging in:** WHILE a trade is open, WHEN the user starts an entry, the app shall have them choose between a new trade and adding to a named open trade, and show that choice in the side panel and on the confirm button until the entry is placed or cancelled.
 - **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart.
@@ -86,5 +86,6 @@ Verify: Hold two trades in one backtest. Add to one and partly close the other f
 - Assumption: replay also stops when one entry's stop closes only part of a trade.
 - Assumption: a long and a short can be open together, and each keeps its own result.
 - Assumption: a partial close or an addition happens at once. Orders that wait to do either are not part of this epic.
+- Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
 - Decision: 2026-12-26, an added entry can have its own stop, part of a trade can be closed, starting a new trade and averaging in are clearly told apart, and trades show as totals that open to every entry and exit (user).
 - From the code, 2026-12-26: the store, passMinutes in src/utils/tradeStep.ts, the close message in App.tsx, TradePanel.tsx and analyzeContext.ts all expect one activeTrade.

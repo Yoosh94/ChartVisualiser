@@ -62,9 +62,9 @@ One copy of every trade (story 2):
 Results count every action (story 3):
 
 - **E03-REQ-12 — Every action kept:** WHEN a trade is placed, filled, added to, partly closed, closed or cancelled, or its stop or target moves, the app shall add that action to the trade with its UTC time, and its price and size where they apply.
-- **E03-REQ-13 — R from every entry's risk:** The app shall calculate a trade's R as its profit divided by the sum, over its entries, of the distance from each entry to its own stop when it filled, times its size.
-- **E03-REQ-65 — A stop for each entry:** The app shall keep each entry of a trade with its time, price, size and own stop.
-- **E03-REQ-14 — Size does not change R:** The app shall give two trades with the same prices and the same proportions closed or added the same R, whatever their size.
+- **E03-REQ-13 — R adds up by entry:** The app shall calculate a trade's R as the sum over its exits of the R the entry risked, times the share of that entry closed, times the price move in the trade's favour divided by that entry's distance to its stop when it filled.
+- **E03-REQ-65 — A stop and risk for each entry:** The app shall keep each entry of a trade with its time, price, size, own stop and the R it risks.
+- **E03-REQ-14 — R follows what was risked:** The app shall give a trade's result in proportion to the R its entries risk, whatever 1R is worth.
 - **E03-REQ-15 — Profit matches the actions:** The app shall calculate profit in points as what the exits brought in minus what the entries cost, for the size traded.
 - **E03-REQ-16 — Cancelled orders do not count:** The app shall leave cancelled orders out of every result.
 - **E03-REQ-17 — One result everywhere:** The app shall show the same R and profit for a trade in the close message, side panel, trade list, playbook statistics and Strategy Builder.
@@ -81,7 +81,7 @@ Draw a trade on any chart (story 4):
 - **E03-REQ-23 — Draft on any chart:** WHEN the user picks Long or Short and clicks an open chart, the app shall draw a draft trade with its entry at the clicked price, a stop and a target.
 - **E03-REQ-24 — Drag a level:** WHEN the user drags the draft's entry, stop or target on any chart, the app shall move that level on every chart and leave the other two.
 - **E03-REQ-25 — Drag the whole draft:** WHEN the user drags the draft by its body, the app shall move entry, stop and target together.
-- **E03-REQ-26 — Figures while dragging:** WHILE a draft is on the chart, the app shall show its risk and target in points, its risk-to-reward and its size beside it.
+- **E03-REQ-26 — Figures while dragging:** WHILE a draft is on the chart, the app shall show its risk and target in points, the R it risks, its risk-to-reward and its size beside it.
 - **E03-REQ-27 — Exact values:** WHEN the user types a price or size for the draft, the app shall use that value.
 - **E03-REQ-28 (OKR-2) — Confirm on the chart:** WHEN the user confirms a draft that has a playbook, the app shall place the trade without the user leaving the chart.
 - **E03-REQ-29 — Playbook on the draft:** IF the user confirms a draft without choosing a playbook, THEN the app shall keep the draft and say that one is needed.
@@ -94,6 +94,8 @@ Draw a trade on any chart (story 4):
 - **E03-REQ-36 — Move levels from any chart:** WHEN the user drags a trade's stop or target, or a waiting order's entry, on any chart, the app shall change it on every chart.
 - **E03-REQ-37 — Counts when released:** WHILE the user is dragging a level, the app shall keep checking the trade against the level it had before.
 - **E03-REQ-38 — Level already passed:** IF the user moves an open trade's stop or target past the last price shown, THEN the app shall keep the old level and say why.
+- **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
+- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R or moves its stop before it fills, the app shall set its size so that a loss at that stop equals that R.
 
 Hold several trades at once (story 5):
 
@@ -103,7 +105,7 @@ Hold several trades at once (story 5):
 - **E03-REQ-42 — Close from any chart:** WHEN the user closes a trade or cancels an order on any chart, the app shall do so without the user leaving the chart.
 - **E03-REQ-43 — Partly close from any chart:** WHEN the user closes part of a trade on any chart, the app shall take it from the entries they choose, oldest first unless they say otherwise, and leave each remaining stop as it is.
 - **E03-REQ-44 — More than is open:** IF the user asks to partly close more than is open, THEN the app shall close nothing and say how much is open.
-- **E03-REQ-45 — Add any size with its own stop:** WHEN the user adds to an open trade on any chart, the app shall add an entry with the size and stop they give, also when it makes the trade larger than it began.
+- **E03-REQ-45 — Add with its own stop and risk:** WHEN the user adds to an open trade on any chart, the app shall add an entry with the stop and R they give, also when it makes the trade larger than it began.
 - **E03-REQ-66 — A stop closes its own entry:** WHEN price reaches an entry's stop, the app shall close what is open of that entry and keep the trade's other entries open.
 - **E03-REQ-69 — New trade or averaging in:** WHILE a trade is open, WHEN the user starts an entry, the app shall have them choose between a new trade and adding to a named open trade, and show that choice in the side panel and on the confirm button until the entry is placed or cancelled.
 - **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart.
@@ -136,7 +138,7 @@ Write notes at entry and exit (story 6):
 | **S1** | Closed trades keep later prices hidden | E03-REQ-01 to E03-REQ-04, E03-REQ-63, E03-REQ-64 | INV-3, INV-7 | OKR-2 |
 | **S2** | One copy of every trade | E03-REQ-05 to E03-REQ-11 | INV-4, INV-7 | OKR-2 |
 | **S3** | Results count every action | E03-REQ-12 to E03-REQ-22, E03-REQ-65, E03-REQ-67, E03-REQ-68 | INV-1, INV-4, INV-7 | OKR-2 |
-| **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-38 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
+| **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-38, E03-REQ-72, E03-REQ-73 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S5** | Hold several trades at once | E03-REQ-39 to E03-REQ-50, E03-REQ-66, E03-REQ-69 to E03-REQ-71 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S6** | Write notes at entry and exit | E03-REQ-51 to E03-REQ-62 | INV-3, INV-4, INV-7 | OKR-2 |
 
@@ -149,7 +151,8 @@ Write notes at entry and exit (story 6):
 - A skip stops at the minute that fills an order, or hits a stop or a target.
 - The user holds two open trades in one backtest, adds to one with its own stop and partly closes the other.
 - A trade with several entries and exits shows as one trade that opens to list each of them.
-- A trade's R and profit are the same on every screen, and its size does not change its R.
+- A trade's R and profit are the same on every screen, and they follow the R each entry risked.
+- The user chooses how many R each entry risks, and the app works out its size.
 - INV-3: a closed trade shows nothing from after the replay time.
 - INV-4: trades, notes and screenshots appear in both Chrome profiles.
 
@@ -178,8 +181,8 @@ Write notes at entry and exit (story 6):
 - Decision: 2026-12-26, after going back, a closed trade's exit and result stay hidden until replay reaches the exit again (user).
 - Assumption: going back before a trade's entry hides the whole trade, as INV-3 implies. Playbook statistics and the Strategy Builder, which span backtests, still count it.
 - Decision: 2026-12-26, the user must choose a playbook for every trade, and can change it later (user).
-- Open question: with a stop on each entry, what is 1R? Drafted as the risk of all entries added together, awaiting the user. Settled before story 3 starts.
-- Source conflict: AD-5 says R uses the risk at the first fill. It changes if the answer above is as drafted.
+- Open question: what is 1R worth, so that the app can work out a size in lots? Settled before story 4 starts.
+- Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
 - Open question: which entries does a partial close come out of? Drafted as the user's choice, oldest first.
 - Assumption: a trade has one target, which closes every entry still open.
 - Decision: 2026-12-26, an added entry can have its own stop, part of a trade can be closed, starting a new trade and averaging in are clearly told apart, and trades show as totals that open to every entry and exit (user).
