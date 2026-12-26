@@ -46,6 +46,8 @@ Closed trades keep later prices hidden (story 1):
 - **E03-REQ-02 — Later screenshots hidden:** WHILE the replay time is before the last price a saved screenshot shows, the app shall hide that screenshot and say why.
 - **E03-REQ-03 — Potential Max RR stops at the replay time:** WHILE a backtest is open, the app shall work out each closed trade's Potential Max RR only from prices up to the replay time.
 - **E03-REQ-04 — Potential Max RR catches up:** WHEN replay moves on after a trade has closed, the app shall update that trade's Potential Max RR until its first stop is hit or the day it closed on ends.
+- **E03-REQ-63 — Later results hidden:** WHILE the replay time is before a trade's exit, the app shall leave that exit and the trade's result out of the open backtest's trade list, side panel and totals.
+- **E03-REQ-64 — Later trades hidden:** WHILE the replay time is before a trade's entry, the app shall leave that trade out of the open backtest's trade list, side panel and totals.
 
 One copy of every trade (story 2):
 
@@ -124,7 +126,7 @@ Write notes at entry and exit (story 6):
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | Closed trades keep later prices hidden | E03-REQ-01 to E03-REQ-04 | INV-3, INV-7 | OKR-2 |
+| **S1** | Closed trades keep later prices hidden | E03-REQ-01 to E03-REQ-04, E03-REQ-63, E03-REQ-64 | INV-3, INV-7 | OKR-2 |
 | **S2** | One copy of every trade | E03-REQ-05 to E03-REQ-11 | INV-4, INV-7 | OKR-2 |
 | **S3** | Results count every action | E03-REQ-12 to E03-REQ-22 | INV-1, INV-4, INV-7 | OKR-2 |
 | **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-38 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
@@ -165,6 +167,8 @@ Write notes at entry and exit (story 6):
 - Assumption: today's tag buttons stay reachable until E05 replaces them.
 - Assumption: this epic calculates R and profit in points. E06 adds lot sizes, US dollars and commission to the same module.
 - Decision: 2026-12-25, trade screenshots and the Potential Max RR figure must respect INV-3, which the user confirmed. Today both can use prices from after the replay time.
+- Decision: 2026-12-26, after going back, a closed trade's exit and result stay hidden until replay reaches the exit again (user).
+- Assumption: going back before a trade's entry hides the whole trade, as INV-3 implies. Playbook statistics and the Strategy Builder, which span backtests, still count it.
 - Decision: 2026-12-26, the user must choose a playbook for every trade, and can change it later (user).
 - Open question: does adding to a trade raise its 1R? The stories are written for no: 1R stays the risk at the first fill, as AD-5 says. Settled before story 3 starts.
 - Open question: when price jumps past a stop, for example over a weekend, should the trade close at the first price after the jump? Today it closes at the stop, which makes the loss look smaller. The stories keep today's rule.
