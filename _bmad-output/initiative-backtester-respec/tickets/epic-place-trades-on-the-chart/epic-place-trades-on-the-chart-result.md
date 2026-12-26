@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: built
 interactive: false
 review: medium
 baseline_revision: 3c912f79163d415806ff5395b67252e1d6d377e6
@@ -58,9 +58,9 @@ Results that changed:
 
 | Trade | Old | New | Why |
 | --- | --- | --- | --- |
-| Short 2 lots with re-entry | P&L 13.84, R 0.270 | P&L 11.86, R 0.119 | Exits now use the oldest entry's own price, not the average; 11.86 is what the fills add up to. R now divides by size. |
-| Short 2 lots | R 0.083 | R 0.042 | The old R ignored size. |
-| Open long 3 lots | R -0.028 | R -0.0094 | The old R ignored size. |
+| Short 2 lots with re-entry | P&L 13.84, R 0.270 | P&L 11.86, R 0.119 | Exits now use the oldest entry's own price, not the average; 11.86 is what the fills add up to. The old R was multiplied by the size; the new R is not. |
+| Short 2 lots | R 0.083 | R 0.042 | The old R was multiplied by the size. |
+| Open long 3 lots | R -0.028 | R -0.0094 | The old R was multiplied by the size. |
 | Size 1, three 0.3333 partials | P&L 0.96657, 0.0001 left open | P&L 0.96668, nothing open | The last exit takes all that was left. |
 | Max RR: the four trades above | 0.392, 0.345, 0.063, 0.088 | 0.291, 0.230, 0.032, 0.128 | The old value scaled with the size left, or was stale (the last one). |
 
