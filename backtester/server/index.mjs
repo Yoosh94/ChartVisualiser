@@ -31,7 +31,7 @@ const docPath = (collection, key) => path.join(DATA_DIR, safeName(collection), s
 
 // Collections whose only saved copy is here. Each document carries a revision number, and a save made
 // from an older revision is refused (409).
-const VERSIONED = new Set(['playbooks', 'backtests', 'backtest-drawings', 'emas']);
+const VERSIONED = new Set(['playbooks', 'backtests', 'backtest-drawings', 'emas', 'reminders']);
 const store = createDocStore();
 /** Every change to saved data goes through `gate.write`, so that none is made during a backup. */
 const gate = createGate();
@@ -45,7 +45,7 @@ const backup = createBackups({
 });
 
 /** Raised when the app depends on something new here, so it can say that an older server is running. */
-const STORE_VERSION = 8;   // keep in step with src/utils/serverStatus.ts
+const STORE_VERSION = 9;   // keep in step with src/utils/serverStatus.ts
 
 // Trades are listed on every page load and paged through by the trade list, so that collection is
 // held in memory (docIndex.mjs). Every other collection is still read from disk per request.

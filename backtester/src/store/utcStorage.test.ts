@@ -71,7 +71,7 @@ describe('trades', () => {
     s.addBox(box());
     await s.revealNext();   // the 10:00 minute
 
-    drawTrade({ entry: 100, stop: 95, playbook: 'pb1', comment: 'test' });
+    drawTrade({ entry: 100, stop: 95, playbook: 'pb1' });
     await useStore.getState().confirmPlacement({ atMarket: true });
     await s.manualCloseTrade(101, candles[1].time);
 

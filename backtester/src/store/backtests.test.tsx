@@ -68,7 +68,7 @@ async function create(over: Partial<BacktestForm> = {}) {
   return s().openBacktest!.uid;
 }
 async function buy(entry: number, stop: number, target: number, size = 1, playbook = 'pb1') {
-  await placeTrade({ entry, stop, target, size, playbook, comment: 'why' });
+  await placeTrade({ entry, stop, target, size, playbook });
 }
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const savedBacktest = (uid: string) => server.get(`backtests/${uid}`) as unknown as Backtest;

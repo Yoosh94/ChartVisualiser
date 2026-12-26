@@ -354,7 +354,7 @@ describe('Trade placement flow', () => {
 
     // 4. Confirm
     useStore.setState({ openBacktest: makeBacktest({ symbol: 'TEST', riskAmount: 5 }) });
-    useStore.getState().updateDraft({ playbookUid: 'pb1', comment: 'Test trade' });
+    useStore.getState().updateDraft({ playbookUid: 'pb1' });
     await useStore.getState().confirmPlacement();
 
     const state = useStore.getState();
@@ -367,7 +367,6 @@ describe('Trade placement flow', () => {
     // Price is 106, so buying at 100 is a limit order: pending, with no entry leg until filled
     expect(state.activeTrade!.status).toBe('pending');
     expect(state.activeTrade!.legs).toHaveLength(0);
-    expect(state.activeTrade!.comment).toBe('Test trade');
     expect(state.activeTrade!.uid).toBeDefined();
 
     expect(state.trades).toHaveLength(1);
@@ -379,7 +378,7 @@ describe('Trade placement flow', () => {
     await useStore.getState().goToDate(DAY1);
     await useStore.getState().revealNext(); // close 103
 
-    await placeTrade({ entry: 102, stop: 95, target: 120, comment: 'Limit' });
+    await placeTrade({ entry: 102, stop: 95, target: 120 });
     expect(useStore.getState().activeTrade!.status).toBe('pending');
 
     await useStore.getState().revealNext(); // range 101-108 includes 102
@@ -409,7 +408,7 @@ describe('Trade placement flow', () => {
     const playbooks = useStore.getState().playbooks;
     const pbId = playbooks.find(p => p.name === 'Breakout')!.uid;
 
-    await placeTrade({ entry: 100, stop: 95, target: 110, playbook: pbId, comment: 'With playbook' });
+    await placeTrade({ entry: 100, stop: 95, target: 110, playbook: pbId });
 
     const trade = useStore.getState().activeTrade!;
     expect(trade.playbookUid).toBe(pbId);
@@ -456,7 +455,7 @@ async function placeTestTrade(opts?: {
   await startOnDay1();
 
   // A market order, so that it fills at once.
-  drawTrade({ direction, entry, stop: sl, target: tp, size, playbook: 'pb1', comment: 'test' });
+  drawTrade({ direction, entry, stop: sl, target: tp, size, playbook: 'pb1' });
   await useStore.getState().confirmPlacement();
   // So that it is filled at once, whatever the last price is.
   const waiting = useStore.getState().activeTrade!;
@@ -531,14 +530,13 @@ describe('adding to a trade', () => {
     expect(useStore.getState().activeTrade!.currentSize).toBe(0.5);
 
     // Re-enter
-    await addToTrade(105, 0.3, 'Re-add');
+    await addToTrade(105, 0.3);
 
     const updated = useStore.getState().activeTrade!;
     expect(updated.currentSize).toBeCloseTo(0.8);
     expect(updated.legs).toHaveLength(3);
     expect(updated.legs[2].type).toBe('reentry');
     expect(updated.legs[2].size).toBe(0.3);
-    expect(updated.legs[2].comment).toBe('Re-add');
   });
 
   it('updates weighted entry price after re-entry', async () => {

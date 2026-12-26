@@ -241,11 +241,14 @@ describe('replay with several trades', () => {
 
   const minutes: Record<string, [number, number]> = { '10:05': [100, 98], '10:12': [105, 95] };
   const ways: [string, () => Promise<unknown>][] = [
-    ['one skip', () => skip(10, 13)],
+    // Each stops at 10:05 too, where the order fills.
+    ['two skips', async () => { await skip(10, 13); await skip(10, 13); }],
     ['single steps', async () => { while (s().replayTime < at('10:13')) await step(() => s().revealNext()); }],
     ['auto-play', async () => {
-      s().setAutoPlay(true);
-      while (s().backtest.isAutoPlaying) await step(() => s().revealNext());
+      while (s().replayTime < at('10:13')) {
+        s().setAutoPlay(true);
+        while (s().backtest.isAutoPlaying) await step(() => s().revealNext());
+      }
     }],
   ];
 

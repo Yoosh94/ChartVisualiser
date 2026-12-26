@@ -278,27 +278,21 @@ describe('on screen', () => {
     page.remove();
   });
 
-  it('the draft asks for a playbook, keeps what was typed when there is none, and the panel can change it later', async () => {
+  it('the draft asks for a playbook, and the panel can change it later', async () => {
     await show(<><FakeChart /><TradePanel /></>);
     await act(async () => prepare());
     expect([select().value, choices()]).toEqual(['', ['Choose', 'raja banks', 'Other']]);
-    const note = page.querySelector('textarea')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'my note');
-      note.dispatchEvent(new Event('input', { bubbles: true }));
-    });
     await click(button('Buy now'));
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('Choose a playbook');
-    expect(page.querySelector('textarea')!.value).toBe('my note');
     await choose('pb2');
     expect(page.querySelector('[role="alert"]')).toBeNull();
     expect(choices()).toEqual(['raja banks', 'Other']);
     expect(document.activeElement).not.toBe(select());   // or an arrow key would change it instead of moving replay
     await click(button('Buy now'));
-    expect(s().activeTrade).toMatchObject({ playbookUid: 'pb2', comment: 'my note' });
+    expect(s().activeTrade).toMatchObject({ playbookUid: 'pb2' });
     expect([select().value, choices()]).toEqual(['pb2', ['raja banks', 'Other']]);
     await choose('pb1');
-    expect(savedTrades()).toMatchObject([{ playbookUid: 'pb1', comment: 'my note' }]);
+    expect(savedTrades()).toMatchObject([{ playbookUid: 'pb1' }]);
   });
 
   it('the trade list changes it with the rest of an edit, or not when cancelled', async () => {

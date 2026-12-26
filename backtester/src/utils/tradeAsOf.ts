@@ -14,7 +14,7 @@ const DAY = 86400;
 const OLD_SHOT_CANDLES_AFTER = 240;
 
 /** Whether replay has passed the one-minute candle that starts at `time`. */
-const hasHappened = (time: number, replayTime: number) => time + 60 <= replayTime;
+export const hasHappened = (time: number, replayTime: number) => time + 60 <= replayTime;
 
 /** The end of the day, in the chart's time zone, that a trade closed on. Potential Max RR stops there. */
 function closingDayEnd(exitTime: number, ianaZone: string): number {
@@ -90,6 +90,25 @@ function rewound(trade: Trade, replayTime: number): Trade {
   });
   // It has no result yet, even where part of it was closed by then.
   return { ...view, pnl: undefined, pnlPercent: undefined, riskReward: undefined, rMultiple: undefined, weightedExitPrice: undefined };
+}
+
+/**
+ * A trade that closed in the minute it filled, as it was when it filled: open, with nothing that says it
+ * closed or how it went. For while its entry note is asked for.
+ */
+export function asFilled(trade: Trade): Trade {
+  const actions = trade.actions!.slice(0, trade.actions!.findIndex(a => a.type === 'filled') + 1).map(action => {
+    const known = { ...action };
+    delete known.best;
+    return known;
+  });
+  return {
+    ...withResults({
+      ...trade, actions, closeReason: undefined, maxRR: 0, potentialMaxRR: undefined, hasScreenshots: false,
+      maxFavorableExcursion: 0, maxAdverseExcursion: 0, unrealizedPnl: 0,
+      metadata: trade.metadata && { ...trade.metadata, exitZoneTags: [] },
+    }),
+  };
 }
 
 /**

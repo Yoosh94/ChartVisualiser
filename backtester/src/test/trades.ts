@@ -11,13 +11,12 @@ interface Draw {
   /** Left out, it is at the default R:R. */
   target?: number;
   playbook?: string;
-  comment?: string;
   /** Typed, so that results in points are easy to follow. */
   size?: number;
 }
 
 /** Draw a draft in the store, ready to confirm. 1R is set so that the size given risks exactly 1R. */
-export function drawTrade({ direction = 'long', entry, stop, target, playbook, comment, size = 1 }: Draw): void {
+export function drawTrade({ direction = 'long', entry, stop, target, playbook, size = 1 }: Draw): void {
   const s = () => useStore.getState();
   if (entry === undefined) s().startMarketPlacement(direction);
   else {
@@ -27,7 +26,7 @@ export function drawTrade({ direction = 'long', entry, stop, target, playbook, c
   const price = s().placement.entryPrice!;
   s().updateDraft({
     stopLoss: stop, takeProfit: target ?? calculateTakeProfit(price, stop, direction, s().defaultRR),
-    size, addTo: null, ...(playbook && { playbookUid: playbook }), ...(comment !== undefined && { comment }),
+    size, addTo: null, ...(playbook && { playbookUid: playbook }),
   });
   const open = s().openBacktest!;
   useStore.setState({ openBacktest: { ...open, riskAmount: Math.abs(price - stop) * contractOf(open.symbol).size * size } });
@@ -39,13 +38,13 @@ export async function placeTrade(draw: Draw): Promise<void> {
 }
 
 /** Add to the trade the side panel shows, at a typed price and size. Its stop is the trade's unless given. */
-export async function addToTrade(price: number, size: number, comment?: string, stop?: number): Promise<void> {
+export async function addToTrade(price: number, size: number, stop?: number): Promise<void> {
   const s = () => useStore.getState();
   const trade = s().activeTrade;
   if (!trade) return;
   s().startAddition(trade.uid);
   if (s().placement.step !== 'draft') return;
-  s().updateDraft({ entryPrice: price, stopLoss: stop ?? trade.stopLoss, takeProfit: trade.takeProfit, size, comment });
+  s().updateDraft({ entryPrice: price, stopLoss: stop ?? trade.stopLoss, takeProfit: trade.takeProfit, size });
   const open = s().openBacktest!;
   if (!open.riskAmount) useStore.setState({ openBacktest: { ...open, riskAmount: 100 } });
   await s().confirmPlacement();

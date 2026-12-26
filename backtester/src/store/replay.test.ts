@@ -40,7 +40,7 @@ async function open(candles: Candle[], date: string, hours?: number) {
   if (hours !== undefined) await s().revealToTime(hours, 0);
 }
 async function buy(entry: number, stop: number, target: number) {
-  await placeTrade({ entry, stop, target, comment: 'test' });
+  await placeTrade({ entry, stop, target });
 }
 const savedTrade = async () => s().trades[0];
 
@@ -180,6 +180,8 @@ describe('an open trade while replay moves', () => {
     expect(s().activeTrade!.status).toBe('pending');
 
     await s().goToNextDayAtTime(14, 0);
+    expect(now()).toBe('2024-11-04T12:31');   // it stops where the order fills, for the entry note
+    await s().goToNextDayAtTime(14, 0);
 
     expect(now()).toBe('2024-11-04T16:46');
     const trade = await savedTrade();
@@ -200,7 +202,10 @@ describe('an open trade while replay moves', () => {
       return { ...rest, legs: legs.map(l => ({ type: l.type, time: l.time, price: l.price, size: l.size })), replay: now() };
     };
     const stepped = await result(async () => { for (let i = 0; i < 400 && s().activeTrade; i++) await s().revealNext(); });
-    const skipped = await result(() => s().goToNextDayAtTime(14, 0));
+    const skipped = await result(async () => {
+      await s().goToNextDayAtTime(14, 0);   // to the fill
+      await s().goToNextDayAtTime(14, 0);
+    });
 
     expect(stepped.status).toBe('closed');
     expect(skipped).toEqual(stepped);
@@ -492,7 +497,7 @@ describe("an order placed before the day's first candle", () => {
   async function order(direction: 'long' | 'short', entry: number, stop: number) {
     await open(dip(week, '2024-11-04T13:05:00Z', 95), '2024-11-05');
     expect(s().visibleCandles).toHaveLength(0);
-    await placeTrade({ direction, entry, stop, comment: 'test' });
+    await placeTrade({ direction, entry, stop });
   }
 
   it.each([['long', 96, 90], ['long', 104, 98], ['short', 104, 110], ['short', 96, 102]] as const)(
@@ -518,7 +523,7 @@ describe("an order placed before the day's first candle", () => {
   it('waits when no price was shown yet at all', async () => {
     await open(week, '2024-11-01');
     useStore.setState({ replayTime: week[0].time });
-    await placeTrade({ entry: 96, stop: 90, comment: 'test' });
+    await placeTrade({ entry: 96, stop: 90 });
     expect(s().activeTrade!.status).toBe('pending');
   });
 });

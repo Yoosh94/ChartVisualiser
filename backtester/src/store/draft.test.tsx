@@ -315,7 +315,7 @@ describe('what 1R is worth', () => {
 });
 
 describe('confirming', () => {
-  it('needs a playbook, then places from the box with the comment and tags of the panel', async () => {
+  it('needs a playbook, then places from the box with the tags of the panel', async () => {
     await open();
     useStore.setState({
       showTradePanel: true, patternTags: [{ id: 'bos', name: 'BOS', type: 'pattern', color: '#fff' } as never],
@@ -324,11 +324,10 @@ describe('confirming', () => {
     await draw();
     await click(cardButton('Buy now'));
     expect(card().querySelector('[role="alert"]')!.textContent).toContain('Choose a playbook');
-    await type(page.querySelector('textarea')!, 'my note');
     await click([...page.querySelectorAll('button')].find(b => b.textContent === 'BOS')!);
     await choose();
     await click(cardButton('Buy now'));
-    expect(saved()).toMatchObject([{ status: 'active', comment: 'my note', metadata: { patternTags: ['bos'] } }]);
+    expect(saved()).toMatchObject([{ status: 'active', metadata: { patternTags: ['bos'] } }]);
     expect(page.querySelector('[data-draft]')).toBeNull();
   });
 

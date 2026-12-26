@@ -10,6 +10,7 @@ import { openR } from '../../../server/tradeResults.mjs';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import { justClosed, openTrades, tradeLabel } from '../../utils/openTrades';
+import { noteParts, noteText } from '../../utils/tradeNotes';
 import type { Trade, TagDefinition } from '../../types';
 import { lastEnded } from '../../utils/replay';
 import { tradeAsOf } from '../../utils/tradeAsOf';
@@ -254,8 +255,7 @@ function TradePanel() {
   const open = openTrades(trades);
   const nameOf = useTradeName();
 
-  // The comment and tags of the draft are kept with it, to be saved when it is confirmed on a chart.
-  const comment = placement.comment ?? '';
+  // The tags of the draft are kept with it, to be saved when it is confirmed on a chart.
   const selectedPatternTags = placement.patternTags ?? [];
   const selectedInteractionTags = placement.interactionTags ?? [];
   /** 1R as being typed; null shows the saved amount. */
@@ -650,14 +650,17 @@ function TradePanel() {
             </button>
             {showParts && <TradeParts trade={activeTrade} />}
 
-            {activeTrade.comment && (
-              <>
-                <Divider />
-                <div style={{ fontSize: 12, color: colors.muted }}>
-                  <span style={{ fontWeight: 600 }}>Note:</span> {activeTrade.comment}
-                </div>
-              </>
-            )}
+            {(['entry', 'exit'] as const).map((side) => {
+              const text = noteText(noteParts(activeTrade), side);
+              return text && (
+                <Fragment key={side}>
+                  <Divider />
+                  <div style={{ fontSize: 12, color: colors.muted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    <span style={{ fontWeight: 600 }}>{side === 'entry' ? 'Entry note:' : 'Exit note:'}</span> {text}
+                  </div>
+                </Fragment>
+              );
+            })}
 
             {activeTradePlaybook}
 
@@ -860,12 +863,6 @@ function TradePanel() {
                     </>
                     )}
 
-                    <div style={{ marginBottom: 12 }}>
-                      <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Comment</label>
-                      <textarea value={comment} onChange={(e) => updateDraft({ comment: e.target.value })}
-                        placeholder="Trade notes..." rows={3}
-                        style={{ ...baseInput, resize: 'vertical', fontFamily: 'inherit' }} />
-                    </div>
                   </>
                 )}
 

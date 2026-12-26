@@ -8,6 +8,9 @@ import { closeHits, fillOrder, updateTradeExcursions } from './tradeCalculations
 export const gaveUp = (before: Trade, after: Trade): boolean =>
   after.status === 'closed' || (before.status === 'active' && after.currentSize < before.currentSize);
 
+/** Whether a waiting order filled between these two states of it. Replay stops there, to ask for its note. */
+const filled = (before: Trade, after: Trade): boolean => before.status === 'pending' && after.status !== 'pending';
+
 /** Check one minute of one open trade or order, in order: fill, then stops, then target. */
 function passMinute(trade: Trade, candle: Candle): Trade {
   let open = trade;
@@ -25,7 +28,7 @@ function passMinute(trade: Trade, candle: Candle): Trade {
 /**
  * Check the open trades and waiting orders against candles[from] up to, but not including, candles[to],
  * minute by minute, all of them together. `end` is where replay may move to: just past the first candle
- * that closes any of them or any entry of one, or `to`. Every one has then been checked up to there. `trades` come back in
+ * that fills an order or closes any of them or any entry of one, or `to`. Every one has then been checked up to there. `trades` come back in
  * the order given, one that nothing happened to as the same object.
  */
 export function passMinutes(trades: Trade[], candles: Candle[], from: number, to: number): { trades: Trade[]; end: number } {
@@ -33,7 +36,7 @@ export function passMinutes(trades: Trade[], candles: Candle[], from: number, to
   for (let i = from; i < to; i++) {
     const before = current;
     current = current.map(trade => passMinute(trade, candles[i]));
-    if (current.some((trade, k) => gaveUp(before[k], trade))) return { trades: current, end: i + 1 };
+    if (current.some((trade, k) => filled(before[k], trade) || gaveUp(before[k], trade))) return { trades: current, end: i + 1 };
   }
   return { trades: current, end: to };
 }

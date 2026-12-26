@@ -304,7 +304,6 @@ export interface TradePlacement {
   playbookUid?: string;
   /** What is still missing, said when the user tried to confirm. */
   problem?: string;
-  comment?: string;
   patternTags?: string[];
   interactionTags?: string[];
   /** The chart that shows the draft's controls: the one last clicked or dragged on. */

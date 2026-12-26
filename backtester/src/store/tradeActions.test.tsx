@@ -65,6 +65,7 @@ async function managedTrade() {
   await place(99);
   await to('10:05');
   await s().adjustActiveTradeLevels({ stopLoss: 96 });
+  await to('10:20');   // stops where the order fills
   await to('10:20');
   await s().adjustActiveTradeLevels({ takeProfit: 140 });
   await s().partialExitTrade(110, now(), 0.5);

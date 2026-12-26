@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import ChartContainer from './Chart/ChartContainer';
 import TradePanel from './Trade/TradePanel';
 import TradeList from './Trade/TradeList';
+import NotePopup from './Trade/NotePopup';
 import BacktestList from './Backtest/BacktestList';
 import PlaybookManager from './Playbook/PlaybookManager';
 import StrategyBuilder from './Strategy/StrategyBuilder';
@@ -160,6 +161,8 @@ export default function App() {
     (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Replay must not move on while a note is asked for.
+      if (useStore.getState().notePrompts.length) return;
 
       if (e.key === 'Escape') {
         cancelPlacement();
@@ -780,6 +783,8 @@ export default function App() {
           ))}
         </div>
       )}
+
+      {isActive && <NotePopup />}
 
       {/* ===== MAIN CONTENT ===== */}
       {!isActive && <BacktestList />}

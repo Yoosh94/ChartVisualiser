@@ -3,7 +3,7 @@
 // Every save and delete goes through here. One that fails is kept and tried again until it reaches the
 // server or the page is reloaded, and useServerStatus counts it so the user is told meanwhile.
 //
-// Versioned collections (playbooks, backtests, backtest-drawings, emas) have their only saved copy on the server. Their saves
+// Versioned collections (playbooks, backtests, backtest-drawings, emas, reminders) have their only saved copy on the server. Their saves
 // carry the revision they were made from, and the server refuses one made from an older copy. A refused
 // change is not sent again: the user has to reload to get the newer copy. Nor is a change to a backtest
 // that was deleted, or to anything in it.

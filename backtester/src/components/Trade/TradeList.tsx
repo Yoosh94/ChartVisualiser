@@ -3,7 +3,8 @@ import PlaybookSelect from '../Playbook/PlaybookSelect';
 import TradeParts from './TradeParts';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore, type TradeShots } from '../../store/useStore';
-import { screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
+import { hasHappened, screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
+import { noteParts, noteText } from '../../utils/tradeNotes';
 import type { Trade, TradeMetadata } from '../../types';
 import { formatInZone } from '../../utils/timezone';
 import { checkServer, useServerStatus } from '../../utils/serverStatus';
@@ -186,12 +187,16 @@ const detailLabel: React.CSSProperties = {
 // ============================================================
 
 function TradeExpandedRow({ trade }: { trade: Trade }) {
-  const { playbooks, zoneTags, patternTags, interactionTags, editTrade, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
+  const { playbooks, zoneTags, patternTags, interactionTags, saveTradeNotes, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
   const { trades, candles, replayTime, selectedTicker } = useStore();
   // `trade` is what may be shown at the replay time. Screenshots and saves go by what is stored.
   const stored = trades.find(t => t.uid === trade.uid) ?? trade;
   const [isEditing, setIsEditing] = useState(false);
-  const [editComment, setEditComment] = useState(trade.comment || '');
+  // The notes that may be shown: going back hides one with the addition or exit it is about.
+  const notes = noteParts(stored).filter(p => trade === stored || p.at === null || hasHappened(p.time, replayTime));
+  /** What has been typed in the note boxes since the edit began, by the note's `at`. */
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [saveFailed, setSaveFailed] = useState(false);
   /** The playbook chosen since the edit began, or undefined to leave it as it is. */
   const [editPlaybookUid, setEditPlaybookUid] = useState<string>();
   // Lazy-load the (potentially large) screenshots from the server only when this row is expanded.
@@ -242,17 +247,20 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
       interactionTags: editInteractionTags,
     };
 
-    await editTrade(trade.uid, {
-      comment: editComment || undefined,
-      metadata,
-      playbookUid: editPlaybookUid,
-    });
+    const changed = notes.flatMap(p => (typed[String(p.at)] === undefined ? [] : [{ at: p.at, text: typed[String(p.at)] }]));
+    setSaveFailed(false);
+    if (!(await saveTradeNotes(trade.uid, { metadata, playbookUid: editPlaybookUid }, changed))) {
+      setSaveFailed(true);
+      return;
+    }
+    setTyped({});
     setEditPlaybookUid(undefined);
     setIsEditing(false);
   };
 
   const handleCancel = () => {
-    setEditComment(trade.comment || '');
+    setTyped({});
+    setSaveFailed(false);
     setEditPlaybookUid(undefined);
     setEditPatternTags(trade.metadata?.patternTags || []);
     setEditInteractionTags(trade.metadata?.interactionTags || []);
@@ -341,10 +349,12 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
               <span style={detailLabel}>Playbook: </span>
               <span>{playbookNameOf(trade, playbooks) || '—'}</span>
             </div>
-            <div style={{ marginBottom: 6 }}>
-              <span style={detailLabel}>Comment: </span>
-              <span>{trade.comment || '—'}</span>
-            </div>
+            {(['entry', 'exit'] as const).map(side => (
+              <div key={side} style={{ marginBottom: 6, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                <span style={detailLabel}>{side === 'entry' ? 'Entry note: ' : 'Exit note: '}</span>
+                <span>{noteText(notes, side) || '—'}</span>
+              </div>
+            ))}
             {/* Show metadata tags */}
             {trade.metadata && (
               <div style={{ marginBottom: 6 }}>
@@ -535,12 +545,25 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
               </div>
             )}
 
-            {/* Comment */}
-            <div style={{ marginBottom: 8 }}>
-              <label style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 3 }}>Comment</label>
-              <textarea value={editComment} onChange={e => setEditComment(e.target.value)}
-                rows={2} style={{ ...selectStyle, width: '100%', resize: 'vertical', fontFamily: 'inherit', fontSize: 11 }} />
-            </div>
+            {/* One box for the entry note, and one for each addition and exit */}
+            {notes.map(p => {
+              const label = p.kind === 'entry' ? 'Entry note' : p.kind === 'exit' ? 'Exit note'
+                : `Note on the ${p.kind === 'addition' ? 'addition' : 'part closed'}, ${formatInZone(p.time, timezone, true)}`;
+              return (
+                <label key={String(p.at)} style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 8 }}>
+                  {label}
+                  <textarea value={typed[String(p.at)] ?? p.text}
+                    onChange={e => setTyped({ ...typed, [String(p.at)]: e.target.value })}
+                    rows={2} style={{ ...selectStyle, display: 'block', width: '100%', marginTop: 3, resize: 'vertical', fontFamily: 'inherit', fontSize: 11 }} />
+                </label>
+              );
+            })}
+
+            {saveFailed && (
+              <div role="alert" style={{ color: '#f87171', fontSize: 12, marginBottom: 6 }}>
+                Your changes could not be saved. Your text is still here: try again.
+              </div>
+            )}
 
             {/* Save/Cancel */}
             <div style={{ display: 'flex', gap: 6 }}>
@@ -827,7 +850,7 @@ const TradeList: React.FC = () => {
               <th style={thStyle} onClick={() => handleSort('duration')}>Duration{sortIndicator('duration')}</th>
               <th style={thStyle} onClick={() => handleSort('playbookName')}>Playbook{sortIndicator('playbookName')}</th>
               <th style={thStyle} onClick={() => handleSort('closeReason')}>Reason{sortIndicator('closeReason')}</th>
-              <th style={thStyle}>Comment</th>
+              <th style={thStyle}>Entry note</th>
               <th style={{ ...thStyle, cursor: 'default' }}>Actions</th>
             </tr>
           </thead>
@@ -867,8 +890,8 @@ const TradeList: React.FC = () => {
                     <td style={tdStyle}>{formatDuration(trade.duration)}</td>
                     <td style={tdStyle}>{playbookNameOf(trade, playbooks) || '—'}</td>
                     <td style={tdStyle}>{trade.closeReason || '—'}</td>
-                    <td style={{ ...tdStyle, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }} title={trade.comment}>
-                      {truncate(trade.comment, 30)}
+                    <td style={{ ...tdStyle, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }} title={noteText(noteParts(trade), 'entry')}>
+                      {truncate(noteText(noteParts(trade), 'entry'), 30)}
                     </td>
                     <td style={tdStyle} onClick={(e) => e.stopPropagation()}>
                       {deleteConfirmId === trade.uid ? (
