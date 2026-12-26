@@ -27,9 +27,18 @@ export function potentialMaxRRAt(trade: Trade, candles: Candle[], replayTime: nu
   return calculatePotentialMaxRR(trade, candles.slice(lowerBoundByTime(candles, trade.entryTime), end));
 }
 
-/** Years load one at a time, so a trade's own prices may not be in memory. */
+const utcYear = (time: number) => new Date(time * 1000).getUTCFullYear();
+
+/**
+ * Years load one at a time, so a trade's own prices may not be in memory. The entry time need not have a
+ * candle: it can be the start of a longer one.
+ */
 function hasPricesOf(trade: Trade, candles: Candle[]): boolean {
-  return [trade.entryTime, trade.exitTime!].every(t => candles[lowerBoundByTime(candles, t)]?.time === t);
+  for (let year = utcYear(trade.entryTime); year <= utcYear(trade.exitTime!); year++) {
+    const first = candles[lowerBoundByTime(candles, Date.UTC(year, 0, 1) / 1000)];
+    if (!first || utcYear(first.time) !== year) return false;
+  }
+  return true;
 }
 
 /**
@@ -116,11 +125,15 @@ export function screenshotsEnd(
   if (shots.endTime !== undefined) return shots.endTime;
   const exit = shots.exitTime ?? exitTime;
   if (exit === undefined) return Infinity;   // nothing says how far they go
+  const final = candles[candles.length - 1];
+  const reachesEnd = final !== undefined && lastYear !== undefined && utcYear(final.time) >= lastYear;
   let last = candles[lowerBoundByTime(candles, exit) + OLD_SHOT_CANDLES_AFTER];
   if (!last) {
-    last = candles[candles.length - 1];
     // Prices not loaded yet can hold the 240th candle. Without any, the screenshot stops where prices do.
-    if (!last || (lastYear !== undefined && new Date(last.time * 1000).getUTCFullYear() < lastYear)) return Infinity;
+    if (!final || (lastYear !== undefined && !reachesEnd)) return Infinity;
+    last = final;
   }
-  return Math.max(exit + DAY, last.time + 60);
+  const end = Math.max(exit + DAY, last.time + 60);
+  // No screenshot draws past the instrument's last price, and replay can get no further.
+  return reachesEnd ? Math.min(end, final.time + 60) : end;
 }

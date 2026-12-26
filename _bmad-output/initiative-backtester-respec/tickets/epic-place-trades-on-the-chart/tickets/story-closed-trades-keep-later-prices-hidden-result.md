@@ -39,3 +39,10 @@ Tests are in `src/store/laterPrices.test.tsx` unless named.
 ## Separate finding
 
 The browser console logs "Maximum update depth exceeded" while stepping a backtest with 500 closed trades in the live check. It also happens without this change. Not fixed.
+
+## Review fixes
+
+Tests are in `backtester/src/utils/tradeAsOf.test.ts`.
+
+- Potential Max RR no longer needs a candle at the entry time, which can be the start of a 4-hour, daily or weekly candle. It only checks that every year from entry to exit is loaded.
+- An older screenshot's end is now capped at the instrument's last price, so it does not stay hidden at the end of the data.
