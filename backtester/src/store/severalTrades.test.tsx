@@ -218,6 +218,8 @@ describe('a level typed in the side panel', () => {
     await start();
     const a = await place('long', 90, 120);
     await show();
+    // Not asking: the label stops short of the right, where its levels can still be taken hold of.
+    expect(label('main', a).style.maxWidth).toBe('564px');
     await click(button(label('main', a), 'Close'));
     const box = label('main', a);
     expect([box.style.maxWidth, box.style.boxSizing]).toEqual(['588px', 'border-box']);

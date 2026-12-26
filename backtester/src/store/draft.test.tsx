@@ -190,8 +190,16 @@ describe('the draft on a narrow chart', () => {
 
     await click(cardButton('Buy now'));   // no playbook chosen
 
-    expect(card().querySelector('[role="alert"]')).not.toBeNull();
-    expect(card().querySelector('[aria-label="Playbook"]')).not.toBeNull();
+    const playbook = card().querySelector('[aria-label="Playbook"]')!;
+    const reason = () => card().querySelector('[role="alert"]')!;
+    expect(playbook).not.toBeNull();
+    // Under the header, over everything else, so that a short chart shows it without scrolling.
+    expect(card().children[1]).toBe(reason());
+
+    card().scrollTop = 80;   // scrolled down to the buttons
+    await click(cardButton('Buy now'));
+    expect(card().scrollTop).toBe(0);
+
     await click(cardButton('Less'));
     expect(card().querySelector('[aria-label="Playbook"]')).toBeNull();
   });

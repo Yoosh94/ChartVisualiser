@@ -15,7 +15,7 @@ const HEIGHT = 22;
 const TOP = 26;
 /** A plot narrower than this has short buttons, so that a label still says which trade it is. */
 const NARROW = 260;
-/** Left clear beside a label on a narrow plot, so that a level behind it can still be dragged. */
+/** Left clear beside a label, so that a level behind a long one can still be dragged. */
 const GRAB = 36;
 
 const box = {
@@ -79,7 +79,7 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
               useStore.getState().chooseTrade(trade.uid);
             }}
             style={{
-              ...box, maxWidth: spot.width - (narrow && !asking ? GRAB : 2 * box.left), top: tops[i], pointerEvents, border: `1px ${pending ? 'dashed' : 'solid'} ${color}`,
+              ...box, maxWidth: spot.width - (asking ? 2 * box.left : GRAB), top: tops[i], pointerEvents, border: `1px ${pending ? 'dashed' : 'solid'} ${color}`,
               ...(open.length > 1 && trade.uid === chosenUid && { boxShadow: `0 0 0 1px ${color}` }),
               // The one being closed is over any it has grown onto.
               zIndex: asking ? 1 : 0,

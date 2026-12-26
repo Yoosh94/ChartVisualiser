@@ -2,7 +2,7 @@
 // and on one chart the controls that confirm it. Every chart draws the same draft from the store.
 // The box holds levels only, so it shows no price past the replay time.
 
-import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { moneyOf, useStore } from '../../store/useStore';
 import { pricePrecision } from '../../utils/pips';
 import { lastEnded } from '../../utils/replay';
@@ -84,6 +84,7 @@ export default function DraftBox(props: Props) {
   const drawingMode = useStore(s => s.drawingMode);
   /** Whether the controls of a narrow chart are unfolded. */
   const [unfolded, setUnfolded] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { void ensureRate(); }, [ensureRate, symbol, replayYear]);
 
@@ -140,12 +141,18 @@ export default function DraftBox(props: Props) {
   // What stops a draft being confirmed is shown with the rest of the controls, so a refusal unfolds them.
   const confirm = async (how?: { atMarket: boolean }) => {
     await confirmPlacement(how);
-    if (useStore.getState().placement.problem) setUnfolded(true);
+    if (!useStore.getState().placement.problem) return;
+    setUnfolded(true);
+    // On a narrow chart the reason is at the top of the controls, which may be scrolled down to the buttons.
+    if (narrow && cardRef.current) cardRef.current.scrollTop = 0;
   };
   const atLast = lastPrice !== undefined && atLastPrice(entryPrice, lastPrice, symbol);
   const verb = direction === 'long' ? 'Buy' : 'Sell';
   const color = direction === 'long' ? GREEN : RED;
   const fillTitle = lastPrice === undefined ? undefined : `Fill at ${lastPrice}`;
+  const problem = placement.problem && (
+    <div role="alert" style={{ color: RED, marginBottom: 6 }}>{placement.problem}</div>
+  );
   const orderStyle: CSSProperties = {
     background: 'transparent', color, border: `1px solid ${color}`, ...(atLast && { visibility: 'hidden' }),
   };
@@ -212,7 +219,7 @@ export default function DraftBox(props: Props) {
 
       {hasControls && !folded && (
         <div
-          role="group" aria-label="Draft trade"
+          ref={cardRef} role="group" aria-label="Draft trade"
           onKeyDown={e => { if (e.key === 'Escape') cancelPlacement(); }}
           style={{
             ...panel, left: cardLeft, width: narrow ? Math.min(CARD_WIDTH, spot.width - 8) : CARD_WIDTH, padding: 8,
@@ -231,6 +238,8 @@ export default function DraftBox(props: Props) {
               </button>
             )}
           </div>
+          {/* A short chart shows only the top of the controls without scrolling. */}
+          {narrow && problem}
           <EntryChoice />
           {adding && <div style={{ marginBottom: 6 }}>The target is the whole trade's.</div>}
           <div style={{ marginBottom: 6, lineHeight: 1.4 }}>{summary}</div>
@@ -251,7 +260,7 @@ export default function DraftBox(props: Props) {
             <PlaybookSelect value={placement.playbookUid} onChange={playbookUid => updateDraft({ playbookUid })}
               style={{ ...field, marginBottom: 6, ...(placement.problem && { border: `1px solid ${RED}` }) }} />
           )}
-          {placement.problem && <div role="alert" style={{ color: RED, marginBottom: 6 }}>{placement.problem}</div>}
+          {!narrow && problem}
           <div style={{ display: 'flex', gap: 4 }}>
             {adding ? (
               <button onClick={() => void confirm()} style={{ ...button, flex: 3, background: color, color: '#000' }}>
