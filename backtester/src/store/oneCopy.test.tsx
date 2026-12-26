@@ -16,6 +16,7 @@ import { checkServer, useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved } from '../utils/serverStore';
 import { captureTradeScreenshots } from '../utils/tradeScreenshot';
 import { useStore } from './useStore';
+import { placeTrade } from '../test/trades';
 
 vi.mock('../utils/tradeScreenshot', () => ({ captureTradeScreenshots: vi.fn() }));
 const drawn = { chart1m: 'data:1', chart3m: 'data:3', chart15m: null, endTime: 1730718000 };
@@ -45,11 +46,7 @@ const clearBrowser = () => Promise.all(db.tables.map(t => t.clear()));
 const open = async (uid = 'one') => expect(await s().openSavedBacktest(uid)).toBeNull();
 const lastMinute = () => s().visibleCandles.at(-1)!.time;
 async function buy() {
-  s().startMarketPlacement('long');
-  s().setPlacementStopLoss(90);
-  s().setPlacementTakeProfit(120);
-  s().setPlacementPlaybook('pb1');
-  await s().confirmPlacement('');
+  await placeTrade({ stop: 90, target: 120 });
 }
 async function close() {
   await s().manualCloseTrade(101, lastMinute());

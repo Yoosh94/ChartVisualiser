@@ -19,7 +19,7 @@ const button: CSSProperties = {
 const quietButton: CSSProperties = { ...button, background: 'transparent', color: '#ddd', border: '1px solid #333', marginRight: 8 };
 const field: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, color: muted, fontSize: 12 };
 
-const emptyForm: BacktestForm = { name: '', symbol: '', startDate: '', commission: '' };
+const emptyForm: BacktestForm = { name: '', symbol: '', startDate: '', commission: '', riskAmount: '' };
 
 /** The first screen: the saved backtests, to open, rename or delete, and the form to start one. */
 export default function BacktestList() {
@@ -84,6 +84,9 @@ export default function BacktestList() {
               <label style={field}>Start date<input style={input} type="date" value={form.startDate} onChange={set('startDate')} /></label>
               <label style={field}>Commission (US dollars per lot, round trip)
                 <input style={input} type="number" step="any" value={form.commission} onChange={set('commission')} />
+              </label>
+              <label style={field}>1R (US dollars risked)
+                <input style={input} type="number" step="any" value={form.riskAmount} onChange={set('riskAmount')} />
               </label>
             </div>
             <button type="submit" style={{ ...button, cursor }} disabled={!!busy}>Start</button>

@@ -12,6 +12,7 @@ import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useStore } from './useStore';
+import { placeTrade } from '../test/trades';
 
 vi.mock('lightweight-charts', () => ({
   ColorType: {}, CrosshairMode: {}, LineStyle: {}, CandlestickSeries: 'candles', LineSeries: 'line',
@@ -69,11 +70,7 @@ async function backTo(clock: string) {
 }
 /** Buy at 100 with 1R = 1 point. */
 async function buy(target = 120) {
-  s().startMarketPlacement('long');
-  s().setPlacementStopLoss(99);
-  s().setPlacementTakeProfit(target);
-  s().setPlacementPlaybook('pb1');
-  await s().confirmPlacement('');
+  await placeTrade({ stop: 99, target });
 }
 const lastMinute = () => s().visibleCandles.at(-1)!.time;
 async function close(price = 101) {

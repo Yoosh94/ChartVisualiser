@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type {
   Backtest, Candle, Trade, Playbook, TradeDirection,
   BacktestState, TradePlacement, PlaybookStats,
-  TagCategory, TagDefinition, TagDefinitionType, TradeMetadata,
+  TagCategory, TagDefinition, TagDefinitionType,
   SplitViewConfig, ChartBox, ChartLine, ChartRay, ChartFib, ChartTool, BacktestDrawings, Timeframe,
   EMAConfig,
 } from '../types';
@@ -23,7 +23,7 @@ import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
 import { DEFAULT_TIMEZONE, isNyseRegularHours, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
 import { dayStartHourFor } from '../utils/tradingDay';
 import {
-  calculateTakeProfit, closeTrade, calculatePlaybookStats, cancelOrder, moveLevels, placeTrade,
+  calculateRisk, closeTrade, calculatePlaybookStats, cancelOrder, moveLevels, placeTrade,
   createPartialExit, createReentry,
   detectZoneTags,
 } from '../utils/tradeCalculations';
@@ -48,7 +48,10 @@ import { deleteWithContents } from '../utils/deleteBacktest';
 import { NO_DRAWINGS, boxLabel, drawingsIn, newBox } from '../utils/drawings';
 import { loadEmas, saveEmas } from '../utils/emaStore';
 import { removeLooseDrawings } from '../utils/looseDrawings';
-import { formProblem, noPricesFrom, type BacktestForm } from '../utils/backtestForm';
+import { formProblem, noPricesFrom, riskAmountProblem, type BacktestForm } from '../utils/backtestForm';
+import { contractOf, ratePairFor, sizeEntry, sizeProblem, usdPerQuoteAt } from '../utils/lots';
+import { priceFormatFor } from '../utils/pips';
+import { checkDraft, newLevels, noRate, type Money } from '../utils/tradeDraft';
 import { removeLooseTrades } from '../utils/looseTrades';
 import {
   deletePlaybook, editedPlaybook, inPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookInUse, playbookOf, playbookProblem,
@@ -153,16 +156,22 @@ interface AppStore {
 
   // ---- Trade Placement ----
   placement: TradePlacement;
+  /** Wait for a click on a chart to draw a draft. Refused while a trade is open or an order waits. */
   startPlacement: (direction: TradeDirection) => void;
-  /** Begin a MARKET order: entry is taken at the current price immediately, skipping the
-   *  click-to-set-entry step and jumping straight to setting the stop loss. */
+  /** Draw a draft at the last price shown, with no click. */
   startMarketPlacement: (direction: TradeDirection) => void;
-  setPlacementEntry: (price: number, time: number) => void;
-  setPlacementStopLoss: (price: number) => void;
-  setPlacementTakeProfit: (price: number) => void;
-  setPlacementPlaybook: (uid: string) => void;
-  /** Place the trade in the open backtest, on its instrument and playbook. */
-  confirmPlacement: (comment: string, size?: number, metadata?: TradeMetadata) => Promise<void>;
+  /** The click: draw the draft with its entry at `price` and its stop `stopDistance` away. */
+  placeDraft: (price: number, stopDistance: number, chartId?: string) => void;
+  /** Change the draft. Giving `risk` drops a typed size. */
+  updateDraft: (changes: Partial<TradePlacement>) => void;
+  /** Place the draft. `atMarket` enters at the last price shown instead of the draft's entry. */
+  confirmPlacement: (options?: { atMarket?: boolean }) => Promise<void>;
+  /** Set what 1R is worth in US dollars in the open backtest. It applies to entries placed afterwards. */
+  setRiskAmount: (amount: number) => void;
+  /** Candles of the pairs that convert to US dollars, by symbol. */
+  rateCandles: Record<string, Candle[]>;
+  /** Load the prices that convert the open instrument's currency to US dollars at the replay time. */
+  ensureRate: () => Promise<void>;
   cancelPlacement: () => void;
   defaultRR: number;
   setDefaultRR: (rr: number) => void;
@@ -587,7 +596,8 @@ export const useStore = create<AppStore>((set, get) => ({
       if (replayTime === null) return noPricesFrom(form.startDate);
       const created: Backtest = {
         uid: crypto.randomUUID(), name: form.name.trim(), symbol: form.symbol,
-        startDate: form.startDate, commission: Number(form.commission), replayTime, createdAt: new Date(),
+        startDate: form.startDate, commission: Number(form.commission), riskAmount: Number(form.riskAmount),
+        replayTime, createdAt: new Date(),
       };
       if (!(await createBacktest(created))) return 'The backtest was not created, because the server did not save it.';
       set({ backtests: [created, ...(get().backtests ?? [])] });
@@ -770,121 +780,146 @@ export const useStore = create<AppStore>((set, get) => ({
   // ---- Trade Placement ----
   placement: { ...initialPlacement },
   defaultRR: 2,
+  rateCandles: {},
 
   setDefaultRR: (rr) => set({ defaultRR: rr }),
 
   startPlacement: (direction) => {
     if (!get().openBacktest) return;   // a trade must belong to one
+    if (openTrade(get())) {
+      set({ replayNotice: { text: 'A trade is already open. Close it, or cancel its order, to place another.' } });
+      return;
+    }
     set({
       placement: { step: 'entry', direction },
       showTradePanel: true,
     });
+    void get().ensureRate();
   },
 
   startMarketPlacement: (direction) => {
-    // Enter at the current (last revealed) price immediately — skip the entry-click step and go
-    // straight to the stop loss. Without any revealed price there's no market to trade at, so
-    // fall back to the normal click-to-place flow.
-    if (!get().openBacktest) return;
-    const { visibleCandles } = get();
-    const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
-    if (!lastCandle) {
-      get().startPlacement(direction);
-      return;
-    }
+    // A draft at the last price shown, with no click needed. Without any price there is nothing to draw it at.
+    const { candles, replayTime } = get();
+    get().startPlacement(direction);
+    const last = lastEnded(candles, replayTime);
+    // Some way off the price, until the user drags it.
+    if (last && get().placement.step === 'entry') get().placeDraft(last.close, last.close * 0.001);
+  },
+
+  placeDraft: (price, stopDistance, chartId) => {
+    const { placement, defaultRR, openBacktest: open } = get();
+    if (!open || placement.step !== 'entry') return;
     set({
       placement: {
-        step: 'stopLoss',
-        direction,
-        isMarket: true,
-        entryPrice: lastCandle.close,
-        entryTime: lastCandle.time,
+        ...placement, step: 'draft', risk: 1, chartId,
+        ...newLevels(price, stopDistance, placement.direction, defaultRR, open.symbol),
       },
-      showTradePanel: true,
     });
   },
 
-  setPlacementEntry: (price, time) => {
-    set({
-      placement: { ...get().placement, entryPrice: price, entryTime: time, step: 'stopLoss' },
-    });
-  },
-
-  setPlacementStopLoss: (price) => {
-    const { placement, defaultRR } = get();
-    if (!placement.entryPrice) return;
-
-    const tp = calculateTakeProfit(placement.entryPrice, price, placement.direction, defaultRR);
-
-    // Go straight to confirm — TP is a suggestion, user can adjust via chart clicks
+  updateDraft: (changes) => {
+    const { placement } = get();
+    if (placement.step !== 'draft') return;
     set({
       placement: {
         ...placement,
-        stopLoss: price,
-        takeProfit: tp,
-        step: 'confirm',
+        ...('risk' in changes && { size: undefined }),   // the size follows the R again
+        ...changes,
+        problem: undefined,
       },
     });
   },
 
-  setPlacementTakeProfit: (price) => {
-    // Stay on confirm step — just update TP price, don't change step
+  setRiskAmount: (amount) => {
+    const { openBacktest: open, backtests, replayTime, placement } = get();
+    if (!open || riskAmountProblem(amount)) return;
     set({
-      placement: { ...get().placement, takeProfit: price },
+      openBacktest: { ...open, riskAmount: amount },
+      backtests: backtests && backtests.map(b => (b.uid === open.uid ? { ...b, riskAmount: amount } : b)),
+      placement: { ...placement, problem: undefined },
     });
+    void saveBacktest(open.uid, { replayTime, riskAmount: amount });
   },
 
-  setPlacementPlaybook: (uid) => {
-    set({ placement: { ...get().placement, playbookUid: uid, problem: undefined } });
-  },
-
-  confirmPlacement: async (comment, size = 1.0, metadata?) => {
-    const { placement, openBacktest: open, backtest, playbooks, candles, replayTime } = get();
-    if (!open || !placement.entryPrice || !placement.stopLoss) return;
-    const problem = playbookProblem(placement.playbookUid, playbooks);
-    if (problem) {
-      set({ placement: { ...placement, problem } });
-      return;
+  ensureRate: async () => {
+    const { openBacktest: open, availableTickers, replayTime, candles } = get();
+    if (!open || usdPerQuoteAt(open.symbol, replayTime, candles, ratePairOf(get())) !== null) return;
+    const pair = ratePairFor(contractOf(open.symbol).quote, open.symbol, availableTickers.map(t => t.symbol));
+    const ticker = pair && availableTickers.find(t => t.symbol === pair.symbol);
+    if (!ticker) return;
+    const year = new Date(replayTime * 1000).getUTCFullYear();
+    // The year before holds the price until the new year's first one.
+    for (const y of [year, year - 1]) {
+      if (!ticker.years.includes(y)) continue;
+      const loaded = get().rateCandles[ticker.symbol] ?? [];
+      if (!loaded.some(c => new Date(c.time * 1000).getUTCFullYear() === y)) {
+        let more: Candle[];
+        try {
+          more = await loadYearData(ticker.dataPath, y);
+        } catch (e) {
+          console.error('[rates] could not load prices', e);
+          return;
+        }
+        const now = get().rateCandles[ticker.symbol] ?? [];
+        if (!now.some(c => new Date(c.time * 1000).getUTCFullYear() === y)) {
+          set({ rateCandles: { ...get().rateCandles, [ticker.symbol]: [...now, ...more].sort((a, b) => a.time - b.time) } });
+        }
+      }
+      if (usdPerQuoteAt(open.symbol, replayTime, candles, ratePairOf(get())) !== null) return;
     }
+  },
+
+  confirmPlacement: async ({ atMarket = false } = {}) => {
+    if (get().placement.step !== 'draft') return;
+    await get().ensureRate();
+    // Read again after the wait, so that a second press finds the draft gone.
+    const state = get();
+    const { placement, openBacktest: open, backtest, playbooks, candles, replayTime } = state;
+    const { entryPrice, stopLoss, takeProfit } = placement;
+    if (!open || placement.step !== 'draft' || entryPrice === undefined || stopLoss === undefined || takeProfit === undefined) return;
+    if (openTrade(state)) return;   // only one at a time
+    const refuse = (problem: string) => set({ placement: { ...get().placement, problem } });
+    const playbook = playbookProblem(placement.playbookUid, playbooks);
+    if (playbook) return refuse(playbook);
     const { symbol } = open;
 
     // The day may have no candle shown yet, so this can be the previous day's last one.
     const lastCandle = lastEnded(candles, replayTime);
-    // A market order fills at once, and so does one placed at the current price. Any other starts as
-    // pending, and fills when a later candle reaches its price. With no price shown yet, it waits too.
-    const isPending = !placement.isMarket
-      && (!lastCandle || Math.abs(placement.entryPrice - lastCandle.close) >= 0.01);
+    if (atMarket && !lastCandle) return refuse('No price is shown yet to trade at.');
+    const price = atMarket ? lastCandle!.close : entryPrice;
+    // An order at the last price shown fills at once. Any other waits until a later minute reaches it.
+    const filled = lastCandle !== undefined
+      && Math.abs(price - lastCandle.close) < priceFormatFor(symbol).minMove / 2;
+    const checked = checkDraft(placement, { entryPrice: price, stopLoss, takeProfit }, moneyOf(state));
+    if ('problem' in checked) return refuse(checked.problem);
+    const { size } = checked;
 
-    // Everything stored is UTC: the trade and the user's boxes.
-    const entryTs = placement.entryTime || (lastCandle ? lastCandle.time : Date.now() / 1000);
-
-    // Auto-detect entry zone tags from boxes containing the entry point
-    const entryZoneTags = detectZoneTags(placement.entryPrice, entryTs, get().boxes);
-
-    // Merge auto-captured fields into metadata
-    const enrichedMetadata: TradeMetadata = metadata
-      ? { ...metadata, entryZoneTags: [...new Set([...metadata.entryZoneTags, ...entryZoneTags])] }
-      : { patternTags: [], entryZoneTags, exitZoneTags: [], interactionTags: [] };
-
+    // Placed now in market time, whichever candle was clicked.
+    const placedAt = marketTime(state);
     const trade: Trade = {
       uid: newTradeUid(),
       backtestUid: open.uid,
       datasetName: symbol,
       symbol,
-      entryTime: entryTs,
-      entryPrice: placement.entryPrice,
-      stopLoss: placement.stopLoss,
-      initialStopLoss: placement.stopLoss,
-      takeProfit: placement.takeProfit,
-      weightedEntryPrice: placement.entryPrice,
+      entryTime: placedAt,
+      entryPrice: price,
+      stopLoss,
+      initialStopLoss: stopLoss,
+      takeProfit,
+      weightedEntryPrice: price,
       initialSize: size,
       currentSize: size,
       direction: placement.direction,
       legs: [], // Entry leg created on fill
-      status: isPending ? 'pending' : 'active',
-      comment,
+      status: filled ? 'active' : 'pending',
+      comment: placement.comment ?? '',
       ...inPlaybook(playbooks.find(p => p.uid === placement.playbookUid)!),
-      metadata: enrichedMetadata,
+      metadata: {
+        patternTags: placement.patternTags ?? [],
+        entryZoneTags: detectZoneTags(price, placedAt, state.boxes),
+        exitZoneTags: [],
+        interactionTags: placement.interactionTags ?? [],
+      },
       backtestDate: backtest.currentDate,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -895,7 +930,7 @@ export const useStore = create<AppStore>((set, get) => ({
       unrealizedPnl: 0,
     };
 
-    const placed = placeTrade(trade, marketTime(get()), !isPending);
+    const placed = placeTrade(trade, placedAt, filled, checked);
 
     set({
       activeTrade: placed,
@@ -919,11 +954,33 @@ export const useStore = create<AppStore>((set, get) => ({
 
   adjustActiveTradeLevels: async (updates) => {
     set({ levelPreview: null });
+    // A waiting order keeps its R, so a new stop gives it a new size. That can need prices not yet loaded.
+    const sized = (trade: Trade | null) => (trade?.status === 'pending' && updates.stopLoss !== undefined
+      ? trade.actions?.find(a => a.type === 'placed' && a.chosenRisk !== undefined) : undefined);
+    if (sized(get().activeTrade)) await get().ensureRate();
     const { activeTrade } = get();
     if (!activeTrade) return;
     if (activeTrade.status !== 'active' && activeTrade.status !== 'pending') return;
 
-    const moved = moveLevels(activeTrade, updates, marketTime(get()));
+    let resize: { size: number; risk: number } | undefined;
+    const order = sized(activeTrade);
+    const stop = updates.stopLoss;
+    // A stop on the wrong side of the entry gives no distance to size by.
+    if (order && stop !== undefined && calculateRisk(activeTrade.entryPrice, stop, activeTrade.direction) > 0) {
+      const { contract, usdPerQuote } = moneyOf(get());
+      const sizing = usdPerQuote === null ? null : sizeEntry({
+        entry: activeTrade.entryPrice, stop, contract, usdPerQuote,
+        riskAmount: order.riskAmount!, chosenRisk: order.chosenRisk!,
+      });
+      const problem = sizing ? sizeProblem(sizing.size) : noRate(contract.quote);
+      if (problem) {
+        set({ replayNotice: { text: `The stop was not moved. ${problem}` } });
+        return;
+      }
+      resize = sizing!;
+    }
+
+    const moved = moveLevels(activeTrade, updates, marketTime(get()), resize);
     if (moved === activeTrade) return;
     const merged: Trade = { ...moved, updatedAt: new Date() };
 
@@ -1002,6 +1059,13 @@ export const useStore = create<AppStore>((set, get) => ({
     if (!activeTrade || activeTrade.status !== 'active') return;
 
     const { candles, replayTime, displayTimezoneZone } = get();
+    // All that is open can always be closed, whatever it adds up to.
+    const small = size < activeTrade.currentSize - 0.001 ? sizeProblem(size) : null;
+    if (small) {
+      set({ replayNotice: { text: `Nothing was closed. ${small}` } });
+      return;
+    }
+
     const { tradeUpdates } = createPartialExit(activeTrade, exitPrice, exitTime, size, comment);
     if (tradeUpdates.status === 'closed') {
       tradeUpdates.potentialMaxRR = potentialMaxRRAt({ ...activeTrade, exitTime }, candles, replayTime, displayTimezoneZone);
@@ -1019,6 +1083,12 @@ export const useStore = create<AppStore>((set, get) => ({
     if (!activeTrade) return;
     // Allow re-entry on active trades that have been partially closed
     if (activeTrade.status !== 'active') return;
+
+    const small = sizeProblem(size);
+    if (small) {
+      set({ replayNotice: { text: `Nothing was added. ${small}` } });
+      return;
+    }
 
     const { tradeUpdates } = createReentry(activeTrade, entryPrice, entryTime, size, comment);
     const updatedTrade = { ...activeTrade, ...tradeUpdates, updatedAt: new Date() };
@@ -1673,6 +1743,24 @@ async function markMissedScreenshots(get: Get, backtestUid: string, trades: Trad
 /** When something the user does happens, in market time: the start of the last minute shown. */
 function marketTime({ candles, replayTime }: AppStore): number {
   return lastEnded(candles, replayTime)?.time ?? replayTime - 60;
+}
+
+/** The pair that prices the open backtest's currency in US dollars, with what is loaded of its prices. */
+function ratePairOf(state: AppStore): { invert: boolean; candles: Candle[] } | null {
+  const symbol = state.openBacktest?.symbol;
+  if (!symbol) return null;
+  const pair = ratePairFor(contractOf(symbol).quote, symbol, state.availableTickers.map(t => t.symbol));
+  return pair && { invert: pair.invert, candles: state.rateCandles[pair.symbol] ?? [] };
+}
+
+/** What sizes are worked out with in the open backtest, at the replay time. */
+export function moneyOf(state: AppStore): Money {
+  const symbol = state.openBacktest?.symbol ?? '';
+  return {
+    contract: contractOf(symbol),
+    usdPerQuote: usdPerQuoteAt(symbol, state.replayTime, state.candles, ratePairOf(state)),
+    riskAmount: state.openBacktest?.riskAmount,
+  };
 }
 
 /** The trade or waiting order that passing minutes must be checked against. */

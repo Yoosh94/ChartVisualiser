@@ -109,8 +109,12 @@ export interface TradeAction {
   /** `placed`: the stop and target of the order. `filled` and `added`: the entry's own stop. */
   stop?: number;
   target?: number;
-  /** `filled` and `added`: the R the entry risks. */
+  /** `filled` and `added`: the R the entry risks. `placed` and `stopMoved`: the R a waiting order's size
+   *  risks. */
   risk?: number;
+  /** `placed`: the R chosen, which a waiting order's size is kept to, and what 1R was worth in US dollars. */
+  chosenRisk?: number;
+  riskAmount?: number;
   /** `filled` and `added`: the furthest price in its favour while some of it was open, for Max RR. */
   best?: number;
   /** `partlyClosed` and `closed`: which entry it comes out of, counted from 0. Oldest first when missing. */
@@ -208,6 +212,9 @@ export interface Backtest {
   startDate: string;
   /** US dollars per lot, round trip. */
   commission: number;
+  /** What 1R is worth in US dollars. Backtests started before it was asked have none. It can change, and
+   *  applies to entries placed afterwards. */
+  riskAmount?: number;
   /** Where replay is, in UTC seconds: the end of the last one-minute candle shown, or the start of a day
    *  none of whose candles are shown yet. */
   replayTime: number;
@@ -274,22 +281,28 @@ export interface BacktestState {
 }
 
 /** Trade placement mode */
-export type PlacementStep = 'idle' | 'entry' | 'stopLoss' | 'takeProfit' | 'confirm';
+export type PlacementStep = 'idle' | 'entry' | 'draft';
 
+/** A trade being placed: waiting for the click that sets its entry, or a draft on the charts. */
 export interface TradePlacement {
   step: PlacementStep;
   direction: TradeDirection;
   entryPrice?: number;
   stopLoss?: number;
   takeProfit?: number;
-  entryTime?: number;
-  /** True when the entry is taken at market (immediate fill at the current price) rather than a
-   *  clicked limit/stop level. Set by startMarketPlacement; forces an immediate fill on confirm. */
-  isMarket?: boolean;
+  /** The R chosen for the entry. 1 until another is chosen. */
+  risk?: number;
+  /** A typed size in lots. The R then follows it. */
+  size?: number;
   /** The playbook chosen for the trade. It cannot be placed without one. */
   playbookUid?: string;
   /** What is still missing, said when the user tried to confirm. */
   problem?: string;
+  comment?: string;
+  patternTags?: string[];
+  interactionTags?: string[];
+  /** The chart that shows the draft's controls: the one last clicked or dragged on. */
+  chartId?: string;
 }
 
 /** CSV column mapping for generic data import */

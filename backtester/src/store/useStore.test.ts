@@ -2,6 +2,8 @@ import { useStore } from './useStore';
 import { db } from '../db/database';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import type { Candle, BacktestState, TradePlacement } from '../types';
+import { drawTrade, placeTrade } from '../test/trades';
+import { fillOrder } from '../utils/tradeCalculations';
 
 // ---------------------------------------------------------------------------
 // Helper data
@@ -335,45 +337,31 @@ describe('Trade placement flow', () => {
     await useStore.getState().revealNext();
   });
 
-  it('full flow: startPlacement -> entry -> SL -> TP -> confirm', async () => {
-    const entryPrice = 100;
-    const stopLoss = 95;
-    const entryTime = day1Start;
-
+  it('full flow: startPlacement -> click -> drag -> confirm', async () => {
     // 1. Start
     useStore.getState().startPlacement('long');
     expect(useStore.getState().placement.step).toBe('entry');
     expect(useStore.getState().placement.direction).toBe('long');
     expect(useStore.getState().showTradePanel).toBe(true);
 
-    // 2. Entry
-    useStore.getState().setPlacementEntry(entryPrice, entryTime);
-    expect(useStore.getState().placement.step).toBe('stopLoss');
-    expect(useStore.getState().placement.entryPrice).toBe(entryPrice);
-    expect(useStore.getState().placement.entryTime).toBe(entryTime);
+    // 2. The click draws all three levels, the target at the default R:R of 2
+    useStore.getState().placeDraft(100, 5);
+    expect(useStore.getState().placement).toMatchObject({ step: 'draft', entryPrice: 100, stopLoss: 95, takeProfit: 110 });
 
-    // 3. Stop loss — TP is auto-calculated using defaultRR (2)
-    useStore.getState().setPlacementStopLoss(stopLoss);
-    const afterSL = useStore.getState().placement;
-    expect(afterSL.step).toBe('confirm'); // TP is only a suggestion, so there is no separate step
-    expect(afterSL.stopLoss).toBe(stopLoss);
-    // TP should be entry + risk * RR = 100 + 5 * 2 = 110
-    expect(afterSL.takeProfit).toBe(110);
+    // 3. A level moves by itself
+    useStore.getState().updateDraft({ takeProfit: 112 });
+    expect(useStore.getState().placement).toMatchObject({ entryPrice: 100, stopLoss: 95, takeProfit: 112 });
 
-    // 4. Take profit (override)
-    useStore.getState().setPlacementTakeProfit(112);
-    expect(useStore.getState().placement.step).toBe('confirm');
-    expect(useStore.getState().placement.takeProfit).toBe(112);
-
-    // 5. Confirm
-    useStore.getState().setPlacementPlaybook('pb1');
-    await useStore.getState().confirmPlacement('Test trade');
+    // 4. Confirm
+    useStore.setState({ openBacktest: makeBacktest({ symbol: 'TEST', riskAmount: 5 }) });
+    useStore.getState().updateDraft({ playbookUid: 'pb1', comment: 'Test trade' });
+    await useStore.getState().confirmPlacement();
 
     const state = useStore.getState();
     expect(state.placement.step).toBe('idle');
     expect(state.activeTrade).not.toBeNull();
-    expect(state.activeTrade!.entryPrice).toBe(entryPrice);
-    expect(state.activeTrade!.stopLoss).toBe(stopLoss);
+    expect(state.activeTrade!.entryPrice).toBe(100);
+    expect(state.activeTrade!.stopLoss).toBe(95);
     expect(state.activeTrade!.takeProfit).toBe(112);
     expect(state.activeTrade!.direction).toBe('long');
     // Price is 106, so buying at 100 is a limit order: pending, with no entry leg until filled
@@ -383,7 +371,7 @@ describe('Trade placement flow', () => {
     expect(state.activeTrade!.uid).toBeDefined();
 
     expect(state.trades).toHaveLength(1);
-    expect(state.trades[0].entryPrice).toBe(entryPrice);
+    expect(state.trades[0].entryPrice).toBe(100);
     expect(await db.trades.count()).toBe(0);   // the server holds the only saved copy
   });
 
@@ -391,12 +379,7 @@ describe('Trade placement flow', () => {
     await useStore.getState().goToDate(DAY1);
     await useStore.getState().revealNext(); // close 103
 
-    useStore.getState().startPlacement('long');
-    useStore.getState().setPlacementEntry(102, day1Start);
-    useStore.getState().setPlacementStopLoss(95);
-    useStore.getState().setPlacementTakeProfit(120);
-    useStore.getState().setPlacementPlaybook('pb1');
-    await useStore.getState().confirmPlacement('Limit');
+    await placeTrade({ entry: 102, stop: 95, target: 120, comment: 'Limit' });
     expect(useStore.getState().activeTrade!.status).toBe('pending');
 
     await useStore.getState().revealNext(); // range 101-108 includes 102
@@ -408,18 +391,15 @@ describe('Trade placement flow', () => {
     expect(trade.legs[0]).toMatchObject({ type: 'entry', price: 102 });
   });
 
-  it('short trade placement calculates TP correctly', async () => {
+  it('short trade placement puts the stop above and the target below', () => {
     useStore.getState().startPlacement('short');
-    useStore.getState().setPlacementEntry(200, day1Start);
-    useStore.getState().setPlacementStopLoss(210); // SL above entry for short
-
-    const afterSL = useStore.getState().placement;
-    // risk = 210 - 200 = 10, TP = 200 - 10*2 = 180
-    expect(afterSL.takeProfit).toBe(180);
+    useStore.getState().placeDraft(200, 10);
+    // risk = 10, TP = 200 - 10*2 = 180
+    expect(useStore.getState().placement).toMatchObject({ stopLoss: 210, takeProfit: 180 });
   });
 
-  it('confirmPlacement does nothing without entry/SL', async () => {
-    await useStore.getState().confirmPlacement('No trade');
+  it('confirmPlacement does nothing without a draft', async () => {
+    await useStore.getState().confirmPlacement();
     expect(useStore.getState().activeTrade).toBeNull();
   });
 
@@ -429,12 +409,7 @@ describe('Trade placement flow', () => {
     const playbooks = useStore.getState().playbooks;
     const pbId = playbooks.find(p => p.name === 'Breakout')!.uid;
 
-    useStore.getState().startPlacement('long');
-    useStore.getState().setPlacementEntry(100, day1Start);
-    useStore.getState().setPlacementStopLoss(95);
-    useStore.getState().setPlacementTakeProfit(110);
-    useStore.getState().setPlacementPlaybook(pbId);
-    await useStore.getState().confirmPlacement('With playbook');
+    await placeTrade({ entry: 100, stop: 95, target: 110, playbook: pbId, comment: 'With playbook' });
 
     const trade = useStore.getState().activeTrade!;
     expect(trade.playbookUid).toBe(pbId);
@@ -449,7 +424,7 @@ describe('Trade placement flow', () => {
 describe('cancelPlacement', () => {
   it('resets placement state to idle', () => {
     useStore.getState().startPlacement('long');
-    useStore.getState().setPlacementEntry(100, day1Start);
+    useStore.getState().placeDraft(100, 5);
 
     useStore.getState().cancelPlacement();
 
@@ -480,14 +455,15 @@ async function placeTestTrade(opts?: {
 
   await startOnDay1();
 
-  useStore.getState().startPlacement(direction);
-  useStore.getState().setPlacementEntry(entry, day1Start);
-  useStore.getState().setPlacementStopLoss(sl);
-  useStore.getState().setPlacementTakeProfit(tp);
   // A market order, so that it fills at once.
-  useStore.setState({ placement: { ...useStore.getState().placement, isMarket: true } });
-  useStore.getState().setPlacementPlaybook('pb1');
-  await useStore.getState().confirmPlacement('test', size);
+  drawTrade({ direction, entry, stop: sl, target: tp, size, playbook: 'pb1', comment: 'test' });
+  await useStore.getState().confirmPlacement();
+  // So that it is filled at once, whatever the last price is.
+  const waiting = useStore.getState().activeTrade!;
+  if (waiting.status === 'pending') {
+    const filled = fillOrder(waiting, waiting.entryTime);
+    useStore.setState({ activeTrade: filled, trades: [filled], currentDayTrades: [filled] });
+  }
 
   return useStore.getState().activeTrade!.id!;
 }

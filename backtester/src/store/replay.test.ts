@@ -4,6 +4,7 @@ import { makeBacktest, makePlaybook } from '../test/backtests';
 import { db } from '../db/database';
 import { aggregateCandles } from '../utils/aggregation';
 import type { Candle, Trade } from '../types';
+import { placeTrade } from '../test/trades';
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);
@@ -39,12 +40,7 @@ async function open(candles: Candle[], date: string, hours?: number) {
   if (hours !== undefined) await s().revealToTime(hours, 0);
 }
 async function buy(entry: number, stop: number, target: number) {
-  s().startPlacement('long');
-  s().setPlacementEntry(entry, s().visibleCandles.at(-1)!.time);
-  s().setPlacementStopLoss(stop);
-  s().setPlacementTakeProfit(target);
-  s().setPlacementPlaybook('pb1');
-  await s().confirmPlacement('test');
+  await placeTrade({ entry, stop, target, comment: 'test' });
 }
 const savedTrade = async () => s().trades[0];
 
@@ -496,11 +492,7 @@ describe("an order placed before the day's first candle", () => {
   async function order(direction: 'long' | 'short', entry: number, stop: number) {
     await open(dip(week, '2024-11-04T13:05:00Z', 95), '2024-11-05');
     expect(s().visibleCandles).toHaveLength(0);
-    s().startPlacement(direction);
-    s().setPlacementEntry(entry, at('2024-11-04T12:59:00Z'));
-    s().setPlacementStopLoss(stop);
-    s().setPlacementPlaybook('pb1');
-    await s().confirmPlacement('test');
+    await placeTrade({ direction, entry, stop, comment: 'test' });
   }
 
   it.each([['long', 96, 90], ['long', 104, 98], ['short', 104, 110], ['short', 96, 102]] as const)(
@@ -526,11 +518,7 @@ describe("an order placed before the day's first candle", () => {
   it('waits when no price was shown yet at all', async () => {
     await open(week, '2024-11-01');
     useStore.setState({ replayTime: week[0].time });
-    s().startPlacement('long');
-    s().setPlacementEntry(96, week[0].time);
-    s().setPlacementStopLoss(90);
-    s().setPlacementPlaybook('pb1');
-    await s().confirmPlacement('test');
+    await placeTrade({ entry: 96, stop: 90, comment: 'test' });
     expect(s().activeTrade!.status).toBe('pending');
   });
 });

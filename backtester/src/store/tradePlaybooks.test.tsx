@@ -12,6 +12,8 @@ import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useStore } from './useStore';
+import { drawTrade } from '../test/trades';
+import { FakeChartDraft } from '../test/chart';
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Gold on Monday 4 November 2024, always at 100. */
@@ -43,19 +45,14 @@ async function otherProfile() {
 }
 const open = async (uid: string) => expect(await s().openSavedBacktest(uid)).toBeNull();
 const lastMinute = () => s().visibleCandles.at(-1)!.time;
-/** Up to the confirm step, at the market or waiting at a price. */
+/** A draft ready to confirm but for its playbook, at the market or waiting at a price. */
 function prepare(entry?: number) {
-  if (entry === undefined) s().startMarketPlacement('long');
-  else {
-    s().startPlacement('long');
-    s().setPlacementEntry(entry, lastMinute());
-  }
-  s().setPlacementStopLoss(90);
+  drawTrade({ entry, stop: 90 });
 }
 async function buy(playbook: string, entry?: number) {
   prepare(entry);
-  s().setPlacementPlaybook(playbook);
-  await s().confirmPlacement('');
+  s().updateDraft({ playbookUid: playbook });
+  await s().confirmPlacement({ atMarket: entry === undefined });
 }
 const close = () => s().manualCloseTrade(100, lastMinute());
 const savedTrades = (backtestUid = 'one') => server.all('trades').filter(t => t.backtestUid === backtestUid && !t.deletedAt) as unknown as Trade[];
@@ -97,15 +94,15 @@ describe('placing a trade', () => {
     prepare(entry);
     const { placement } = s();
     for (const uid of [undefined, 'gone']) {
-      if (uid) s().setPlacementPlaybook(uid);
-      await s().confirmPlacement('');
+      if (uid) s().updateDraft({ playbookUid: uid });
+      await s().confirmPlacement();
       expect(s().placement).toMatchObject({ ...placement, problem: 'Choose a playbook. Every trade needs one.' });
     }
     await settle();
     expect([s().activeTrade, s().trades, savedTrades(), await db.trades.count()]).toEqual([null, [], [], 0]);
-    s().setPlacementPlaybook('pb2');
+    s().updateDraft({ playbookUid: 'pb2' });
     expect(s().placement.problem).toBeUndefined();
-    await s().confirmPlacement('');
+    await s().confirmPlacement();
     expect(s().activeTrade).toMatchObject({ playbookUid: 'pb2', status: entry ? 'pending' : 'active' });
   });
 
@@ -113,7 +110,7 @@ describe('placing a trade', () => {
     await open('one');
     useStore.setState({ playbooks: [] });
     prepare();
-    await s().confirmPlacement('');
+    await s().confirmPlacement();
     expect(s().placement.problem).toContain('Add one first');
     expect(s().trades).toEqual([]);
   });
@@ -124,7 +121,7 @@ describe('placing a trade', () => {
     await close();
     prepare();
     expect(s().placement.playbookUid).toBeUndefined();
-    s().setPlacementPlaybook('pb1');
+    s().updateDraft({ playbookUid: 'pb1' });
     s().cancelPlacement();
     prepare(95);
     expect(s().placement.playbookUid).toBeUndefined();
@@ -156,7 +153,7 @@ describe('a trade from before', () => {
     expect(playbooksOf(s().trades)).toEqual([['pb1', 'raja banks'], ['pb1', 'raja banks']]);
     await close();
     prepare();
-    await s().confirmPlacement('');
+    await s().confirmPlacement();
     expect(s().placement.problem).toContain('Choose a playbook');
     await buy('pb2');
     await settle();
@@ -281,8 +278,8 @@ describe('on screen', () => {
     page.remove();
   });
 
-  it('the panel asks for a playbook, keeps what was typed when there is none, and can change it later', async () => {
-    await show(<TradePanel />);
+  it('the draft asks for a playbook, keeps what was typed when there is none, and the panel can change it later', async () => {
+    await show(<><FakeChartDraft /><TradePanel /></>);
     await act(async () => prepare());
     expect([select().value, choices()]).toEqual(['', ['Choose', 'raja banks', 'Other']]);
     const note = page.querySelector('textarea')!;
@@ -290,14 +287,14 @@ describe('on screen', () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'my note');
       note.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await click(button('CONFIRM'));
+    await click(button('Buy now'));
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('Choose a playbook');
     expect(page.querySelector('textarea')!.value).toBe('my note');
     await choose('pb2');
     expect(page.querySelector('[role="alert"]')).toBeNull();
     expect(choices()).toEqual(['raja banks', 'Other']);
     expect(document.activeElement).not.toBe(select());   // or an arrow key would change it instead of moving replay
-    await click(button('CONFIRM'));
+    await click(button('Buy now'));
     expect(s().activeTrade).toMatchObject({ playbookUid: 'pb2', comment: 'my note' });
     expect([select().value, choices()]).toEqual(['pb2', ['raja banks', 'Other']]);
     await choose('pb1');

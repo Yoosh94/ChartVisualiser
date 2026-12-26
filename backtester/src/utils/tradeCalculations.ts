@@ -101,9 +101,14 @@ function withAction(trade: Trade, action: TradeAction): Trade {
 const note = (comment?: string) => (comment === undefined ? {} : { comment });
 
 /** A new trade: an order waiting at its price, or with `filled` one that has filled there. */
-export function placeTrade(trade: Trade, placedAt: number, filled: boolean): Trade {
+export function placeTrade(
+  trade: Trade, placedAt: number, filled: boolean, sizing?: { risk: number; chosenRisk: number; riskAmount: number },
+): Trade {
   const { entryPrice: price, initialSize: size, stopLoss: stop, takeProfit: target } = trade;
-  const placed = withAction({ ...trade, actions: [] }, { type: 'placed', time: placedAt, price, size, stop, target });
+  const { risk, chosenRisk, riskAmount } = sizing ?? {};
+  const placed = withAction({ ...trade, actions: [] }, {
+    type: 'placed', time: placedAt, price, size, stop, target, ...(sizing && { risk, chosenRisk, riskAmount }),
+  });
   return filled ? fillOrder(placed, trade.entryTime) : placed;
 }
 
@@ -113,10 +118,12 @@ function entryStop(trade: Trade, price: number): number {
   return calculateRisk(price, trade.stopLoss, trade.direction) > 0 ? trade.stopLoss : effectiveRiskStop(trade);
 }
 
-/** The order fills at its price. */
+/** The order fills at its price, with the R its size was last worked out to risk. */
 export function fillOrder(trade: Trade, time: number): Trade {
+  const sized = trade.actions?.findLast(a => (a.type === 'placed' || a.type === 'stopMoved') && a.risk !== undefined);
   return withAction(trade, {
-    type: 'filled', time, price: trade.entryPrice, size: trade.initialSize, stop: entryStop(trade, trade.entryPrice), risk: 1,
+    type: 'filled', time, price: trade.entryPrice, size: trade.initialSize, stop: entryStop(trade, trade.entryPrice),
+    risk: sized?.risk ?? 1,
   });
 }
 
@@ -124,11 +131,20 @@ export function cancelOrder(trade: Trade, time: number): Trade {
   return withAction(trade, { type: 'cancelled', time });
 }
 
-/** Move the stop or target. Returns the trade itself when neither changes. */
-export function moveLevels(trade: Trade, levels: { stopLoss?: number; takeProfit?: number }, time: number): Trade {
+/**
+ * Move the stop or target. Returns the trade itself when neither changes. `resize` is the new size of a
+ * waiting order whose stop moves.
+ */
+export function moveLevels(
+  trade: Trade, levels: { stopLoss?: number; takeProfit?: number }, time: number, resize?: { size: number; risk: number },
+): Trade {
   let moved = trade;
   if (levels.stopLoss !== undefined && levels.stopLoss !== moved.stopLoss) {
-    moved = { ...withAction(moved, { type: 'stopMoved', time, price: levels.stopLoss }), stopLoss: levels.stopLoss };
+    moved = {
+      ...withAction(moved, { type: 'stopMoved', time, price: levels.stopLoss, ...resize }),
+      stopLoss: levels.stopLoss,
+      ...(resize && { initialSize: resize.size, currentSize: resize.size }),
+    };
   }
   if (levels.takeProfit !== undefined && levels.takeProfit !== moved.takeProfit) {
     moved = { ...withAction(moved, { type: 'targetMoved', time, price: levels.takeProfit }), takeProfit: levels.takeProfit };

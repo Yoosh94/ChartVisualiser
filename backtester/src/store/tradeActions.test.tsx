@@ -16,6 +16,7 @@ import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { useStore } from './useStore';
+import { placeTrade } from '../test/trades';
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Gold on Monday 4 November 2024 at 100, except for the minutes given. */
@@ -53,15 +54,7 @@ async function backTo(clock: string) {
   while (s().replayTime > at(clock)) await s().goBack();
 }
 async function place(entry: number | 'market', stop = 95, target = 130) {
-  if (entry === 'market') s().startMarketPlacement('long');
-  else {
-    s().startPlacement('long');
-    s().setPlacementEntry(entry, s().visibleCandles.at(-1)!.time);
-  }
-  s().setPlacementStopLoss(stop);
-  s().setPlacementTakeProfit(target);
-  s().setPlacementPlaybook('pb1');
-  await s().confirmPlacement('');
+  await placeTrade({ entry: entry === 'market' ? undefined : entry, stop, target });
 }
 const now = () => s().visibleCandles.at(-1)!.time;
 const saved = () => server.all('trades').filter(t => !t.deletedAt) as unknown as Trade[];
@@ -82,9 +75,10 @@ async function managedTrade() {
   await s().manualCloseTrade(120, now());
   await settle();
 }
-// In at 99 (stop 96, so 1R is 3 points): 0.5 out at +11, 0.5 in at 105, then 0.5 out at +21 and 0.5 at +15.
-const PROFIT = 0.5 * 11 + 0.5 * 21 + 0.5 * 15;   // 23.5
-const R = '7.83';                                  // 23.5 / 3
+// The order is for 1 lot at 95 with 1R = $400. Moving its stop to 96 before it fills makes it 1.33 lots.
+// In at 99: 0.5 out at +11, 0.5 in at 105, then 0.83 out at +21 and 0.5 at +15.
+const PROFIT = 0.5 * 11 + 0.83 * 21 + 0.5 * 15;   // 30.43
+const R = '7.61';                                 // $3,043 / $400
 
 async function show(element: React.ReactElement) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -109,10 +103,10 @@ const listAll = () => act(async () => {
   status.dispatchEvent(new Event('change', { bubbles: true }));
 });
 const ALL_PARTS = [
-  ['Entry', '99.00', '1.00', '96.00', ''],
+  ['Entry', '99.00', '1.33', '96.00', ''],
   ['Partial exit', '110.00', '0.50', '', '+5.50'],
   ['Addition', '105.00', '0.50', '96.00', ''],   // the trade's stop when it was added, not the one moved to after
-  ['Exit', '120.00', '1.00', '', '+18.00'],
+  ['Exit', '120.00', '1.33', '', '+24.93'],
 ];
 
 beforeEach(async () => {
@@ -136,16 +130,16 @@ it('adds each thing done to the trade, with its market time, and the other profi
   const [{ actions }] = saved();
   expect(actions!.map(a => [a.type, a.time, a.price, a.size])).toEqual([
     ['placed', at('09:59'), 99, 1],
-    ['stopMoved', at('10:04'), 96, undefined],
-    ['filled', at('10:10'), 99, 1],
+    ['stopMoved', at('10:04'), 96, 1.33],   // the order is resized for its new stop
+    ['filled', at('10:10'), 99, 1.33],
     ['targetMoved', at('10:19'), 140, undefined],
     ['partlyClosed', at('10:19'), 110, 0.5],
     ['added', at('10:29'), 105, 0.5],
     ['stopMoved', at('10:29'), 97, undefined],
-    ['closed', at('10:44'), 120, 1],
+    ['closed', at('10:44'), 120, 1.33],
   ]);
   // The entry's stop is the one it filled with; the addition risks its own loss against the first one's.
-  expect(actions!.filter(a => a.risk !== undefined).map(a => [a.stop, a.risk])).toEqual([[96, 1], [96, 1.5]]);
+  expect(actions!.filter(a => a.type === 'filled' || a.type === 'added').map(a => [a.stop, a.risk])).toEqual([[96, 0.9975], [96, 1.125]]);
 
   await reload();
   await open();

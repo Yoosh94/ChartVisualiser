@@ -106,10 +106,15 @@ export async function createBacktest(backtest: Backtest, trades: Trade[] = []): 
  * they reached the server; if not, they are tried again later, together with any change made since. Give
  * trades whole, and a deleted one with `deletedAt`.
  */
-export async function saveBacktest(uid: string, changes: { name?: string; replayTime?: number; trades?: Trade[] }): Promise<boolean> {
+export async function saveBacktest(
+  uid: string, changes: { name?: string; replayTime?: number; riskAmount?: number; trades?: Trade[] },
+): Promise<boolean> {
   const known = latest.get(uid);
   if (!known) return false;
-  const backtest = { ...known, name: changes.name ?? known.name, replayTime: changes.replayTime ?? known.replayTime };
+  const backtest = {
+    ...known, name: changes.name ?? known.name, replayTime: changes.replayTime ?? known.replayTime,
+    ...(changes.riskAmount !== undefined && { riskAmount: changes.riskAmount }),
+  };
   latest.set(uid, backtest);
   // Only one request runs at a time and a newer one replaces one that waits, so each must hold every trade
   // the server may not have. Once a save has got through, by itself or as a retry, they must not be sent

@@ -11,6 +11,7 @@ import { resetEmaStore } from '../utils/emaStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved, watchServer } from '../utils/serverStore';
 import { useStore } from './useStore';
+import { placeTrade } from '../test/trades';
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);
@@ -61,18 +62,13 @@ async function otherProfile() {
   await reload();
 }
 const form = (over: Partial<BacktestForm> = {}): BacktestForm =>
-  ({ name: 'First', symbol: 'GOLD_DUKA', startDate: '2024-11-04', commission: '7', ...over });
+  ({ name: 'First', symbol: 'GOLD_DUKA', startDate: '2024-11-04', commission: '7', riskAmount: '100', ...over });
 async function create(over: Partial<BacktestForm> = {}) {
   expect(await s().createBacktest(form(over))).toBeNull();
   return s().openBacktest!.uid;
 }
 async function buy(entry: number, stop: number, target: number, size = 1, playbook = 'pb1') {
-  s().startPlacement('long');
-  s().setPlacementEntry(entry, s().visibleCandles.at(-1)!.time);
-  s().setPlacementStopLoss(stop);
-  s().setPlacementTakeProfit(target);
-  s().setPlacementPlaybook(playbook);
-  await s().confirmPlacement('why', size);
+  await placeTrade({ entry, stop, target, size, playbook, comment: 'why' });
 }
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const savedBacktest = (uid: string) => server.get(`backtests/${uid}`) as unknown as Backtest;
@@ -386,8 +382,8 @@ describe('each backtest keeps to itself', () => {
       s().startPlacement('long');
       s().startMarketPlacement('short');
       expect(s().placement.step).toBe('idle');
-      useStore.setState({ placement: { step: 'confirm', direction: 'long', entryPrice: 100, stopLoss: 95 } });
-      await s().confirmPlacement('x');
+      useStore.setState({ placement: { step: 'draft', direction: 'long', entryPrice: 100, stopLoss: 95, takeProfit: 120 } });
+      await s().confirmPlacement();
       s().cancelPlacement();
     }
     await settle();
