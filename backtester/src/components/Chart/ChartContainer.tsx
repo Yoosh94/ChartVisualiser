@@ -16,7 +16,7 @@ import { openTrades } from '../../utils/openTrades';
 import { stopLevels } from '../../utils/tradeEntries';
 import { tradeFills } from '../../utils/tradeMarkers';
 import { TradeDiamonds } from '../../utils/tradeDiamonds';
-import { useLevelDragging } from './levelDrag';
+import { useLevelDragging, useViewChanges } from './levelDrag';
 import { levelsToShow, widenRange } from '../../utils/levelRange';
 import type { Candle, Timeframe, ChartBox, ChartLine, ChartRay, ChartFib } from '../../types';
 import { DEFAULT_FIB_LEVELS } from '../../types';
@@ -895,17 +895,10 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   }, [timeframe]);
 
   // --------------------------------------------------------------------------
-  // Re-render box overlays when chart viewport changes (scroll / zoom)
+  // Re-render box overlays when the chart is scrolled, zoomed or changes size
   // --------------------------------------------------------------------------
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    const handler = () => setOverlayTick((n) => n + 1);
-    chart.timeScale().subscribeVisibleLogicalRangeChange(handler);
-    return () => {
-      chart.timeScale().unsubscribeVisibleLogicalRangeChange(handler);
-    };
-  }, []);
+  const moveOverlays = useCallback(() => setOverlayTick((n) => n + 1), []);
+  useViewChanges({ chartRef, seriesRef, containerRef }, moveOverlays);
 
   // --------------------------------------------------------------------------
   // Update boxes on the primitive when store boxes change
@@ -1724,7 +1717,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
 
         return (
           <>
-            <svg style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 9 }}>
+            <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 9 }}>
               <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={tone} strokeWidth={1.5} strokeDasharray="4 3" />
               <line x1={x1} y1={y1} x2={x2} y2={y1} stroke={tone} strokeWidth={1} strokeDasharray="2 3" opacity={0.5} />
               <line x1={x2} y1={y1} x2={x2} y2={y2} stroke={tone} strokeWidth={1} strokeDasharray="2 3" opacity={0.5} />

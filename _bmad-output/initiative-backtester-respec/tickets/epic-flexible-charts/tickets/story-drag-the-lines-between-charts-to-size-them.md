@@ -9,7 +9,7 @@ invariants: [INV-2, INV-3, INV-7]
 context:
   - _bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md
 after: [epic-trustworthy-times, epic-place-trades-on-the-chart]
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import ChartContainer from './Chart/ChartContainer';
+import SplitPair from './Chart/SplitPair';
 import TradePanel from './Trade/TradePanel';
 import TradeList from './Trade/TradeList';
 import NotePopup from './Trade/NotePopup';
@@ -12,6 +13,7 @@ import DrawingToolbar from './Controls/DrawingToolbar';
 import AiPanel from './Ai/AiPanel';
 import ServerNotice from './ServerNotice';
 import { useStore } from '../store/useStore';
+import { sharesFor } from '../utils/chartSizes';
 import { justClosed, openTrades } from '../utils/openTrades';
 import { watchServer } from '../utils/serverStore';
 import { dbLoadSetting } from '../db/database';
@@ -124,6 +126,8 @@ export default function App() {
   const setShowAiPanel = useStore((s) => s.setShowAiPanel);
   const trades = useStore((s) => s.trades);
   const splitView = useStore((s) => s.splitView);
+  const setChartShare = useStore((s) => s.setChartShare);
+  const shares = sharesFor(splitView);
   const mainTimeframe = useStore((s) => s.mainTimeframe);
 
   // Stable ref for interval callback
@@ -825,38 +829,29 @@ export default function App() {
               </div>
             )}
             {splitView.enabled ? (
-              <>
-                {/* Left column — in 3-pane mode, optionally split into two stacked charts */}
-                <div style={{ ...styles.splitColumn, borderRight: `1px solid ${C.border}` }}>
-                  <div style={styles.splitCell}>
-                    <ChartContainer
-                      timeframe={splitView.leftTimeframe}
-                      chartId="left"
-                      showTradeOverlay={false}
-                    />
-                  </div>
-                  {splitView.panes === 3 && splitView.stackedSide === 'left' && (
-                    <div style={{ ...styles.splitCell, borderTop: `1px solid ${C.border}` }}>
+              // The left column and the right, each of which holds two stacked charts when it is the stacked side.
+              // The trade chart is on the right, at the top of it when that side is stacked.
+              <SplitPair
+                direction="row" share={shares.columns} onShare={(share) => setChartShare('columns', share)}
+                first={
+                  <SplitPair
+                    direction="column" share={shares.rows} onShare={(share) => setChartShare('rows', share)}
+                    first={<ChartContainer timeframe={splitView.leftTimeframe} chartId="left" showTradeOverlay={false} />}
+                    second={splitView.panes === 3 && splitView.stackedSide === 'left' && (
                       <ChartContainer timeframe={splitView.stackedTimeframe} chartId="left-bottom" showTradeOverlay={false} />
-                    </div>
-                  )}
-                </div>
-                {/* Right column — the trade chart on top (full height unless the right side is stacked) */}
-                <div style={styles.splitColumn}>
-                  <div style={styles.splitCell}>
-                    <ChartContainer
-                      timeframe={splitView.rightTimeframe}
-                      chartId="right"
-                      showTradeOverlay={true}
-                    />
-                  </div>
-                  {splitView.panes === 3 && splitView.stackedSide === 'right' && (
-                    <div style={{ ...styles.splitCell, borderTop: `1px solid ${C.border}` }}>
+                    )}
+                  />
+                }
+                second={
+                  <SplitPair
+                    direction="column" share={shares.rows} onShare={(share) => setChartShare('rows', share)}
+                    first={<ChartContainer timeframe={splitView.rightTimeframe} chartId="right" showTradeOverlay={true} />}
+                    second={splitView.panes === 3 && splitView.stackedSide === 'right' && (
                       <ChartContainer timeframe={splitView.stackedTimeframe} chartId="right-bottom" showTradeOverlay={false} />
-                    </div>
-                  )}
-                </div>
-              </>
+                    )}
+                  />
+                }
+              />
             ) : (
               <ChartContainer chartId="main" timeframe={mainTimeframe} showTradeOverlay={true} />
             )}
@@ -986,19 +981,6 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 11,
     cursor: 'pointer',
     lineHeight: '18px',
-  },
-  // Split view: each side is a column; a stacked side holds two cells sharing its height.
-  splitColumn: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden',
-  },
-  splitCell: {
-    flex: 1,
-    minHeight: 0,
-    overflow: 'hidden',
   },
   intervalSlider: {
     width: 60,

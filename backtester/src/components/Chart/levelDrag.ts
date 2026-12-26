@@ -59,6 +59,35 @@ export function useSpot({ chartRef, seriesRef, containerRef }: ChartRefs, prices
   return spot?.ys.length === prices.length ? spot : null;
 }
 
+/** Calls `changed` when what is drawn over the chart has to move: the pane changed size, or its price or time
+ *  scale moved. The chart says nothing about most of these, so it is read every frame. */
+export function useViewChanges({ chartRef, seriesRef, containerRef }: ChartRefs, changed: () => void): void {
+  useEffect(() => {
+    let frame = 0;
+    let shown = '';
+    const read = () => {
+      const chart = chartRef.current;
+      const series = seriesRef.current;
+      const container = containerRef.current;
+      if (chart && series && container) {
+        const { clientWidth, clientHeight } = container;
+        const range = chart.timeScale().getVisibleLogicalRange();
+        const key = JSON.stringify([
+          clientWidth, clientHeight, chart.timeScale().width(), range?.from, range?.to,
+          series.coordinateToPrice(0), series.coordinateToPrice(clientHeight),
+        ]);
+        if (key !== shown) {
+          shown = key;
+          changed();
+        }
+      }
+      frame = requestAnimationFrame(read);
+    };
+    read();
+    return () => cancelAnimationFrame(frame);
+  }, [chartRef, seriesRef, containerRef, changed]);
+}
+
 /** Leave the box being typed in, which saves what is in it, before choosing another trade takes it away.
  *  A press on a chart may not move the focus by itself. */
 export function leaveTypedBox(pressed: Element): void {

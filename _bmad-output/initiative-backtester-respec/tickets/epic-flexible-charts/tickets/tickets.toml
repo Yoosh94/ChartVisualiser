@@ -31,4 +31,3 @@ after = [1]
 hitl = false
 risk = "low"
 refine = true
-unknown = "Should the app reopen with your charts as you left them, one layout per Chrome profile?"

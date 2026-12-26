@@ -1,15 +1,18 @@
 // A stand-in for one chart, so that the draft or trade on it can be drawn and dragged: jsdom has no canvas.
-// Prices are drawn as in chartScale.ts, on a pane 600 wide and 400 high.
+// Prices are drawn as in chartScale.ts, on a pane 600 wide and 400 high unless a
+// width is given.
 import type { ComponentProps } from 'react';
 import DraftBox from '../components/Chart/DraftBox';
 import TradeHandles from '../components/Chart/TradeHandles';
 import TradeLabels from '../components/Chart/TradeLabels';
 import { priceAtY, yOf } from './chartScale';
 
-export function FakeChart({ chartId = 'main', isPrimary = true }: { chartId?: string; isPrimary?: boolean }) {
+export function FakeChart({ chartId = 'main', isPrimary = true, width = 600 }: {
+  chartId?: string; isPrimary?: boolean; width?: number;
+}) {
   const container = document.createElement('div');
   Object.defineProperty(container, 'clientHeight', { value: 400 });
-  const chart = { timeScale: () => ({ width: () => 600, height: () => 26 }), applyOptions: () => {} };
+  const chart = { timeScale: () => ({ width: () => width, height: () => 26 }), applyOptions: () => {} };
   const series = { priceToCoordinate: yOf, coordinateToPrice: priceAtY };
   const props = {
     chartRef: { current: chart }, seriesRef: { current: series }, containerRef: { current: container }, chartId, isPrimary,
