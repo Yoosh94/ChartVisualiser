@@ -412,6 +412,13 @@ async function takeTurn(move: () => Promise<void>): Promise<void> {
   }
 }
 
+/** Run a move of replay in turn. It does nothing if a note is being asked for by the time its turn comes. */
+function takeMove(move: () => Promise<void>): Promise<void> {
+  return takeTurn(async () => {
+    if (!useStore.getState().notePrompts.length) await move();
+  });
+}
+
 /** Load a year during a move. Ends the move if the user stopped the backtest meanwhile. */
 async function loadYear(get: Get, year: number): Promise<void> {
   await get().ensureYearLoaded(year);
@@ -685,12 +692,12 @@ export const useStore = create<AppStore>((set, get) => ({
 
   goToDate: (date) => {
     const stopsWhenAsked = stops;
-    return takeTurn(async () => {
+    return takeMove(async () => {
       if (stops === stopsWhenAsked) await goToDay(get, set, date);
     });
   },
 
-  nextDay: () => takeTurn(async () => {
+  nextDay: () => takeMove(async () => {
     if (!get().backtest.isActive) return;
     const date = await findNextWeekday(get);
     if (date) await goToDay(get, set, date);
@@ -706,7 +713,7 @@ export const useStore = create<AppStore>((set, get) => ({
 
   revealNext: async () => {
     if (moving) return;   // still on the last step — drop this tick
-    await takeTurn(async () => {
+    await takeMove(async () => {
       if (!get().backtest.isActive) return;
       // Step to the close of the candle that the next unseen minute belongs to, cut as the chart cuts
       // it ('auto' = the single-chart timeframe). With Pre/Post off, minutes the chart hides don't
@@ -735,7 +742,7 @@ export const useStore = create<AppStore>((set, get) => ({
     // wait for that one instead.
     if (moving && !isAutoPlaying) return;
     set({ backtest: { ...get().backtest, isAutoPlaying: false } });
-    await takeTurn(async () => {
+    await takeMove(async () => {
       if (!get().backtest.isActive) return;
       const target = await findPreviousClose(get);
       if (target !== null) await loadDay(get, zoneDateOf(target - 1, get().displayTimezoneZone));
@@ -758,7 +765,7 @@ export const useStore = create<AppStore>((set, get) => ({
     });
   },
 
-  revealAll: () => takeTurn(async () => {
+  revealAll: () => takeMove(async () => {
     const { backtest, displayTimezoneZone } = get();
     if (!backtest.isActive) return;
     const dayEnd = zoneDayStart(nextDate(backtest.currentDate), displayTimezoneZone);
@@ -767,7 +774,7 @@ export const useStore = create<AppStore>((set, get) => ({
     await moveForward(get, set, dayEnd, backtest.currentDate);
   }),
 
-  revealToTime: (hours, minutes) => takeTurn(async () => {
+  revealToTime: (hours, minutes) => takeMove(async () => {
     const { backtest, replayTime, displayTimezoneZone } = get();
     if (!backtest.isActive) return;
     set({ lastRevealTime: { hours, minutes } });   // remember it for "next day @ this time"
@@ -781,7 +788,7 @@ export const useStore = create<AppStore>((set, get) => ({
 
   lastRevealTime: null,
 
-  goToNextDayAtTime: (hours, minutes) => takeTurn(async () => {
+  goToNextDayAtTime: (hours, minutes) => takeMove(async () => {
     if (!get().backtest.isActive) return;
     set({ lastRevealTime: { hours, minutes } });
     const date = await findNextWeekday(get);

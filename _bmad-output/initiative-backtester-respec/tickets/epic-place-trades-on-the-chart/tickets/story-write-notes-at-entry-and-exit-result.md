@@ -33,6 +33,17 @@ Tests: N = `backtester/src/store/notes.test.tsx` (the whole app, stand-in charts
 | E03-REQ-62 | N, a saved comment and an imported old file | NOT VERIFIED live |
 | E03-REQ-79, 63 | N "appends for an addition and a stop-out, and hides each on going back" | Addition, stop-out and exit written and seen in the other profile. Going back NOT VERIFIED live |
 
+## Review fixes
+
+Each has a test in N that failed first. None was checked live.
+
+- A move waiting behind one that stopped at a fill no longer runs: every move does nothing while a note is asked for. The page behind the pop-up is inert.
+- A note the server refuses (backtest changed or deleted in the other profile) now says to copy the text and reload.
+- Note boxes are read-only while saving.
+- Escape and Ctrl+Enter in the reminder list box act on the list only. "Save note" saves a list still being changed.
+- In the trade list, a typed note hidden by stepping back keeps the form open and says it was not saved.
+- After a failed save in the trade list, the message says that saving is still tried, also after Cancel.
+
 ## Interfaces
 
 - `utils/tradeNotes.ts`: `noteParts`, `noteText`, `withNote`, `notesDue`. The entry note is `Trade.comment`; an addition's, partial exit's or exit's note is that action's `comment`.

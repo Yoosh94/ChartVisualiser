@@ -365,3 +365,156 @@ describe('notes later', () => {
     expect(page.textContent).toContain('Exit note: —');
   });
 });
+
+const alerts = () => [...page.querySelectorAll('[role="alert"]')].map(a => a.textContent).join(' ');
+/** The other profile saves the backtest, so that this page's next save of it is refused. */
+const saveElsewhere = () => server.put('backtests/one', { ...server.get('backtests/one'), revision: 99, saveId: 'other' });
+const key = (box: Element, name: string, ctrlKey = false) => act(async () => {
+  box.dispatchEvent(new KeyboardEvent('keydown', { key: name, ctrlKey, bubbles: true }));
+  await settle();
+});
+const listEditor = () => dialog()!.querySelector<HTMLTextAreaElement>('[aria-label^="Reminder list"]');
+/** Hold the answers to saves until the returned function is called. */
+function holdSaves() {
+  let release!: () => void;
+  server.holdAnswers = new Promise<void>(resolve => { release = resolve; });
+  return () => step(() => { server.holdAnswers = null; release(); });
+}
+
+describe('while a note is asked for', () => {
+  it('does not run a move that was waiting for the one that stopped', async () => {
+    await start({ '10:05': [106, 94] });
+    const order = await place('long', 95, 130, 99);
+    await step(() => Promise.all([s().revealToTime(12, 0), s().revealToTime(12, 0)]));
+    expect(s().replayTime).toBe(at('10:06'));
+    expect(s().heldResults).toHaveLength(1);
+    expect(trade(order).status).toBe('active');
+    for (const move of [s().revealNext, s().revealAll, s().nextDay, s().goBack, () => s().goToDate('2024-11-04'),
+      () => s().goToNextDayAtTime(12, 0)]) await step(move);
+    expect(s().replayTime).toBe(at('10:06'));
+    expect(s().heldResults).toHaveLength(1);
+  });
+
+  it('makes the page behind the pop-up inert', async () => {
+    await start();
+    const auto = () => page.querySelector('[title^="Toggle Auto-play"]')!;
+    await place('long', 90, 120);
+    expect(auto().closest('[inert]')).not.toBeNull();
+    expect(dialog()!.closest('[inert]')).toBeNull();
+    await close();
+    expect(auto().closest('[inert]')).toBeNull();
+  });
+});
+
+describe('text that could be lost', () => {
+  it('says to copy and reload when the pop-up note is refused', async () => {
+    await start();
+    await place('long', 90, 120);
+    saveElsewhere();
+    await write('mine');
+    expect(alerts()).toContain('Copy your text, then reload');
+    expect(alerts()).not.toContain('try again');
+    expect(noteBox().value).toBe('mine');
+  });
+
+  it('says to copy and reload when a note in the trade list is refused', async () => {
+    await start();
+    await place('long', 90, 120);
+    await close();
+    await openInList();
+    await click(button('Edit Trade'));
+    await type(listBox('Entry note'), 'mine');
+    saveElsewhere();
+    await click(button('Save'));
+    expect(alerts()).toContain('Copy your text, then reload');
+    expect(alerts()).not.toContain('try again');
+  });
+
+  it('cannot be typed over while the pop-up is saving', async () => {
+    await start();
+    await place('long', 90, 120);
+    const release = holdSaves();
+    await write('mine');
+    expect(noteBox().readOnly).toBe(true);
+    await release();
+    expect(dialog()).toBeNull();
+  });
+
+  it('cannot be typed over while the trade list is saving', async () => {
+    await start();
+    await place('long', 90, 120);
+    await close();
+    await openInList();
+    await click(button('Edit Trade'));
+    await type(listBox('Entry note'), 'mine');
+    const release = holdSaves();
+    await click(button('Save'));
+    expect(listBox('Entry note').readOnly).toBe(true);
+    await release();
+    expect(page.textContent).toContain('Entry note: mine');
+  });
+
+  it('handles Escape and Ctrl+Enter in the reminder list box there', async () => {
+    await start();
+    await place('long', 90, 120);
+    await click(button('Change list', dialog()!));
+    await key(listEditor()!, 'Escape');
+    expect(dialog()).not.toBeNull();
+    expect(listEditor()).toBeNull();
+    await click(button('Change list', dialog()!));
+    await type(listEditor()!, 'bias');
+    await key(listEditor()!, 'Escape');
+    expect(listEditor()!.value).toBe('bias');
+    await key(listEditor()!, 'Enter', true);
+    expect(dialog()).not.toBeNull();
+    expect(listEditor()).toBeNull();
+    expect(server.get('reminders/entry')).toMatchObject({ items: ['bias'] });
+  });
+
+  it.each(['', 'mine'])('saves a list still being changed with the note "%s"', async (note) => {
+    await start();
+    await place('long', 90, 120);
+    await click(button('Change list', dialog()!));
+    await type(listEditor()!, 'bias');
+    if (!note) {
+      await key(noteBox(), 'Escape');
+      expect(dialog()).not.toBeNull();
+    }
+    await write(note);
+    expect(dialog()).toBeNull();
+    expect(server.get('reminders/entry')).toMatchObject({ items: ['bias'] });
+  });
+
+  it('stays in the trade list when replay has gone back before what the note is about', async () => {
+    await start();
+    await skip(10, 30);
+    const uid = await place('long', 90, 120);
+    await close();
+    await skip(11);
+    await step(() => s().manualCloseTrade(100, at('10:59'), uid));
+    await close();
+    await openInList();
+    await click(button('Edit Trade'));
+    await type(listBox('Exit note'), 'typed, then stepped back');
+    while (s().replayTime > at('10:45')) await step(() => s().goBack());
+    await click(button('Save'));
+    expect(alerts()).toContain('not saved');
+    expect(saved()[0].actions!.at(-1)!.comment).toBeUndefined();
+    await skip(11);
+    expect(listBox('Exit note').value).toBe('typed, then stepped back');
+    await click(button('Save'));
+    expect(saved()[0].actions!.at(-1)!.comment).toBe('typed, then stepped back');
+  });
+
+  it('says that saving is still tried, so that Cancel does not take the change back', async () => {
+    await start();
+    await place('long', 90, 120);
+    await close();
+    await openInList();
+    await click(button('Edit Trade'));
+    await type(listBox('Entry note'), 'typed offline');
+    server.down = true;
+    await click(button('Save'));
+    expect(alerts()).toContain('keeps trying to save it, also if you press Cancel');
+  });
+});

@@ -4,7 +4,9 @@ import { makeBacktest, makePlaybook } from '../test/backtests';
 import { db } from '../db/database';
 import { aggregateCandles } from '../utils/aggregation';
 import type { Candle, Trade } from '../types';
-import { placeTrade } from '../test/trades';
+import { closeNotesAtOnce, placeTrade } from '../test/trades';
+
+closeNotesAtOnce();
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);

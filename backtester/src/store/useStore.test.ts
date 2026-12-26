@@ -2,8 +2,10 @@ import { useStore } from './useStore';
 import { db } from '../db/database';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import type { Candle, BacktestState, TradePlacement } from '../types';
-import { drawTrade, placeTrade, addToTrade } from '../test/trades';
+import { closeNotesAtOnce, drawTrade, placeTrade, addToTrade } from '../test/trades';
 import { fillOrder } from '../utils/tradeCalculations';
+
+closeNotesAtOnce();
 
 // ---------------------------------------------------------------------------
 // Helper data

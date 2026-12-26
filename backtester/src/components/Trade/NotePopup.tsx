@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useStore } from '../../store/useStore';
+import { cannotBeSaved, COPY_AND_RELOAD } from '../../utils/backtestStore';
 import { playbookNameOf } from '../../utils/playbookStore';
 import { loadReminders, saveReminders } from '../../utils/reminderStore';
 import { formatInZone } from '../../utils/timezone';
@@ -21,12 +22,11 @@ const button: CSSProperties = {
   padding: '6px 14px', cursor: 'pointer',
 };
 
-/** The user's reminder list, beside the box, and the way to change it. */
-function Reminders() {
+/** The user's reminder list, beside the box, and the way to change it. `typed` is the list being changed. */
+function Reminders({ typed, setTyped }: { typed: string | null; setTyped: (typed: string | null) => void }) {
   /** Null until it is loaded. */
   const [items, setItems] = useState<string[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [typed, setTyped] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,6 +37,12 @@ function Reminders() {
     return () => { cancelled = true; };
   }, []);
 
+  const saveList = () => {
+    if (typed === null) return;
+    setItems(saveReminders(typed));
+    setTyped(null);
+  };
+
   return (
     <div aria-label="Reminders" role="group" style={{ width: 180, flexShrink: 0, fontSize: 12, color: '#bbb' }}>
       <div style={{ fontWeight: 600, color: '#888', marginBottom: 4 }}>Reminders</div>
@@ -44,8 +50,16 @@ function Reminders() {
       {typed !== null ? (
         <>
           <textarea aria-label="Reminder list, one to a line" rows={6} value={typed} autoFocus
-            onChange={e => setTyped(e.target.value)} style={field} />
-          <button style={{ ...button, marginTop: 4 }} onClick={() => { setItems(saveReminders(typed)); setTyped(null); }}>
+            onChange={e => setTyped(e.target.value)} style={field}
+            // These keys are about the list, not about the pop-up around it.
+            onKeyDown={e => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveList();
+              // Not once the list is changed, which it would throw away.
+              else if (e.key === 'Escape') { if (typed === items?.join('\n')) setTyped(null); }
+              else return;
+              e.stopPropagation();
+            }} />
+          <button style={{ ...button, marginTop: 4 }} onClick={saveList}>
             Save list
           </button>
         </>
@@ -66,7 +80,9 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
   const playbooks = useStore(s => s.playbooks);
   const zone = useStore(s => s.displayTimezoneZone);
   const [text, setText] = useState('');
-  const [state, setState] = useState<'typing' | 'saving' | 'failed'>('typing');
+  const [state, setState] = useState<'typing' | 'saving' | 'failed' | 'refused'>('typing');
+  /** The reminder list while it is being changed. */
+  const [list, setList] = useState<string | null>(null);
   const dismiss = () => useStore.getState().dismissNote(prompt.id);
 
   if (!trade) return null;
@@ -76,10 +92,15 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
   const forEntry = prompt.kind === 'entry' || prompt.kind === 'addition';
 
   const save = async () => {
+    if (state === 'saving') return;
+    // Closing the pop-up would drop a list still being changed.
+    if (list !== null) saveReminders(list);
+    setList(null);
     if (!text.trim()) return dismiss();
     setState('saving');
+    const uid = useStore.getState().openBacktest?.uid;
     if (await useStore.getState().saveNote(prompt.id, text)) dismiss();
-    else setState('failed');
+    else setState(uid && cannotBeSaved(uid) ? 'refused' : 'failed');
   };
 
   return (
@@ -89,7 +110,7 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
         onKeyDown={e => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void save();
           // Not once something is typed, which it would throw away.
-          else if (e.key === 'Escape' && !text) dismiss();
+          else if (e.key === 'Escape' && !text && list === null) dismiss();
         }}
         style={{
           position: 'absolute', top: '18%', left: '50%', transform: 'translateX(-50%)', width: forEntry ? 560 : 420,
@@ -104,14 +125,14 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
           {action && <span style={{ color: '#888' }}> · {action.price?.toFixed(2)} at {formatInZone(action.time, zone, true)}</span>}
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-          <textarea aria-label={TITLES[prompt.kind]} autoFocus rows={7} value={text}
+          <textarea aria-label={TITLES[prompt.kind]} autoFocus rows={7} value={text} readOnly={state === 'saving'}
             placeholder={forEntry ? 'What do you think now?' : 'What happened, and how did it feel?'}
             onChange={e => setText(e.target.value)} style={{ ...field, flex: 1, minWidth: 0 }} />
-          {forEntry && <Reminders />}
+          {forEntry && <Reminders typed={list} setTyped={setList} />}
         </div>
-        {state === 'failed' && (
+        {(state === 'failed' || state === 'refused') && (
           <div role="alert" style={{ color: '#f87171', fontSize: 12, marginTop: 8 }}>
-            The note could not be saved. Your text is still here: try again.
+            {state === 'refused' ? COPY_AND_RELOAD : 'The note could not be saved. Your text is still here: try again.'}
           </div>
         )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>

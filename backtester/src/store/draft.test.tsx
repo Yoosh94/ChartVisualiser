@@ -8,12 +8,14 @@ import { makeBacktest, makePlaybook } from '../test/backtests';
 import { FakeChart } from '../test/chart';
 import { yOf } from '../test/chartScale';
 import { FakeServer } from '../test/fakeServer';
-import { placeTrade, addToTrade } from '../test/trades';
+import { closeNotesAtOnce, placeTrade, addToTrade } from '../test/trades';
 import type { Backtest, Trade } from '../types';
 import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { moneyOf, useStore } from './useStore';
+
+closeNotesAtOnce();
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Monday 4 November 2024 at one price, except for the minutes given. */

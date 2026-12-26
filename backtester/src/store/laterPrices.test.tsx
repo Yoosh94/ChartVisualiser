@@ -12,7 +12,9 @@ import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useStore } from './useStore';
-import { placeTrade } from '../test/trades';
+import { closeNotesAtOnce, placeTrade } from '../test/trades';
+
+closeNotesAtOnce();
 
 vi.mock('lightweight-charts', () => ({
   ColorType: {}, CrosshairMode: {}, LineStyle: {}, CandlestickSeries: 'candles', LineSeries: 'line',

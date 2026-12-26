@@ -79,6 +79,14 @@ export async function readBacktest(uid: string): Promise<LoadedBacktest & { revi
   };
 }
 
+/** Whether the server has refused this page's changes to a backtest, so that only a reload can help. */
+export function cannotBeSaved(uid: string): boolean {
+  return wasRefused(BACKTESTS, uid) || wasDeleted(BACKTESTS, uid);
+}
+
+/** What to tell someone who has typed a note that cannot be saved on this page. */
+export const COPY_AND_RELOAD = 'This backtest was changed or deleted in another window, so it cannot be saved here. Copy your text, then reload the page.';
+
 /** Load a backtest to work on. Later saves are based on this copy. Throws when it cannot be opened. */
 export async function openBacktest(uid: string): Promise<LoadedBacktest> {
   if (await checkServer() === 'outdated') throw new Error('The server is an older version than the app.');

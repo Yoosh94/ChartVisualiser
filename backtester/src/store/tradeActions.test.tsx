@@ -16,7 +16,9 @@ import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { useStore } from './useStore';
-import { placeTrade, addToTrade } from '../test/trades';
+import { closeNotesAtOnce, placeTrade, addToTrade } from '../test/trades';
+
+closeNotesAtOnce();
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Gold on Monday 4 November 2024 at 100, except for the minutes given. */

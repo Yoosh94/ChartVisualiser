@@ -106,6 +106,7 @@ export default function App() {
   const replayClock = useStore((s) => s.backtest.isActive ? formatInZone(s.replayTime, s.displayTimezoneZone) : null);
   const utcOffset = useStore((s) => s.backtest.isActive ? formatUtcOffset(s.replayTime, s.displayTimezoneZone) : null);
   const replayNotice = useStore((s) => s.replayNotice);
+  const askingForNote = useStore((s) => s.backtest.isActive && s.notePrompts.length > 0);
   const setDisplayTimezone = useStore((s) => s.setDisplayTimezone);
   const prevDay = useStore((s) => s.prevDay);
   const nextDay = useStore((s) => s.nextDay);
@@ -398,7 +399,10 @@ export default function App() {
   // ============================================================
 
   return (
-    <div style={styles.root}>
+    <>
+    {/* The pop-up is beside the page, which is inert meanwhile so that the keyboard cannot reach it. */}
+    {isActive && <NotePopup />}
+    <div style={styles.root} inert={askingForNote}>
       <ServerNotice />
       {/* ===== TOOLBAR ===== */}
       <div style={styles.toolbar}>
@@ -784,8 +788,6 @@ export default function App() {
         </div>
       )}
 
-      {isActive && <NotePopup />}
-
       {/* ===== MAIN CONTENT ===== */}
       {!isActive && <BacktestList />}
 
@@ -896,6 +898,7 @@ export default function App() {
       {/* ===== AI ANALYZE PANEL ===== */}
       <AiPanel />
     </div>
+    </>
   );
 }
 

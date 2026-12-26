@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
 import TradeParts from './TradeParts';
+import { cannotBeSaved, COPY_AND_RELOAD } from '../../utils/backtestStore';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore, type TradeShots } from '../../store/useStore';
 import { hasHappened, screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
@@ -196,7 +197,10 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
   const notes = noteParts(stored).filter(p => trade === stored || p.at === null || hasHappened(p.time, replayTime));
   /** What has been typed in the note boxes since the edit began, by the note's `at`. */
   const [typed, setTyped] = useState<Record<string, string>>({});
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [problem, setProblem] = useState<'failed' | 'refused' | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** Whether the last save left out a note that was hidden. */
+  const [leftOut, setLeftOut] = useState(false);
   /** The playbook chosen since the edit began, or undefined to leave it as it is. */
   const [editPlaybookUid, setEditPlaybookUid] = useState<string>();
   // Lazy-load the (potentially large) screenshots from the server only when this row is expanded.
@@ -235,6 +239,9 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     setList(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
   };
 
+  /** Notes typed before replay went back past what they are about. They have no box until it is there again. */
+  const hidden = Object.keys(typed).filter(at => !notes.some(p => String(p.at) === at));
+
   // They can draw prices that replay has gone back to before.
   const shotsHidden = shots !== null
     && replayTime < screenshotsEnd(shots, stored.exitTime, candles, selectedTicker?.years.at(-1));
@@ -248,19 +255,25 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     };
 
     const changed = notes.flatMap(p => (typed[String(p.at)] === undefined ? [] : [{ at: p.at, text: typed[String(p.at)] }]));
-    setSaveFailed(false);
-    if (!(await saveTradeNotes(trade.uid, { metadata, playbookUid: editPlaybookUid }, changed))) {
-      setSaveFailed(true);
+    setProblem(null);
+    setSaving(true);
+    const uid = useStore.getState().openBacktest?.uid;
+    const saved = await saveTradeNotes(trade.uid, { metadata, playbookUid: editPlaybookUid }, changed);
+    setSaving(false);
+    if (!saved) {
+      setProblem(uid && cannotBeSaved(uid) ? 'refused' : 'failed');
       return;
     }
-    setTyped({});
     setEditPlaybookUid(undefined);
-    setIsEditing(false);
+    setLeftOut(hidden.length > 0);
+    setTyped(Object.fromEntries(hidden.map(at => [at, typed[at]])));
+    if (!hidden.length) setIsEditing(false);
   };
 
   const handleCancel = () => {
     setTyped({});
-    setSaveFailed(false);
+    setProblem(null);
+    setLeftOut(false);
     setEditPlaybookUid(undefined);
     setEditPatternTags(trade.metadata?.patternTags || []);
     setEditInteractionTags(trade.metadata?.interactionTags || []);
@@ -552,22 +565,28 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
               return (
                 <label key={String(p.at)} style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 8 }}>
                   {label}
-                  <textarea value={typed[String(p.at)] ?? p.text}
+                  <textarea value={typed[String(p.at)] ?? p.text} readOnly={saving}
                     onChange={e => setTyped({ ...typed, [String(p.at)]: e.target.value })}
                     rows={2} style={{ ...selectStyle, display: 'block', width: '100%', marginTop: 3, resize: 'vertical', fontFamily: 'inherit', fontSize: 11 }} />
                 </label>
               );
             })}
 
-            {saveFailed && (
+            {problem && (
               <div role="alert" style={{ color: '#f87171', fontSize: 12, marginBottom: 6 }}>
-                Your changes could not be saved. Your text is still here: try again.
+                {problem === 'refused' ? COPY_AND_RELOAD
+                  : 'Your changes could not be saved yet. Your text is still here, and the app keeps trying to save it, also if you press Cancel.'}
+              </div>
+            )}
+            {leftOut && hidden.length > 0 && (
+              <div role="alert" style={{ color: '#f87171', fontSize: 12, marginBottom: 6 }}>
+                A note you typed is about something after the replay time, so it was not saved. Move replay on and save again, or press Cancel to drop it.
               </div>
             )}
 
             {/* Save/Cancel */}
             <div style={{ display: 'flex', gap: 6 }}>
-              <button onClick={handleSave} style={{
+              <button onClick={handleSave} disabled={saving} style={{
                 background: '#4ade80', color: '#000', border: 'none', borderRadius: 4,
                 padding: '5px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
               }}>Save</button>

@@ -11,7 +11,9 @@ import { resetEmaStore } from '../utils/emaStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved, watchServer } from '../utils/serverStore';
 import { useStore } from './useStore';
-import { placeTrade, addToTrade } from '../test/trades';
+import { closeNotesAtOnce, placeTrade, addToTrade } from '../test/trades';
+
+closeNotesAtOnce();
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);

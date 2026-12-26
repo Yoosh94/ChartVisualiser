@@ -7,7 +7,7 @@ import { db } from '../db/database';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import { FakeChart } from '../test/chart';
 import { FakeServer } from '../test/fakeServer';
-import { placeTrade } from '../test/trades';
+import { closeNotesAtOnce, placeTrade } from '../test/trades';
 import { yOf } from '../test/chartScale';
 import type { Trade } from '../types';
 import { levelsToShow } from '../utils/levelRange';
@@ -16,6 +16,8 @@ import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
 import { useStore } from './useStore';
+
+closeNotesAtOnce();
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Gold on Monday 4 November 2024 at 100, except for the minutes given. */

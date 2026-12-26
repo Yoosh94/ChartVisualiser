@@ -49,3 +49,11 @@ export async function addToTrade(price: number, size: number, stop?: number): Pr
   if (!open.riskAmount) useStore.setState({ openBacktest: { ...open, riskAmount: 100 } });
   await s().confirmPlacement();
 }
+
+/** Close each note pop-up as soon as it is asked for, for tests that are not about notes. Replay does not
+ *  move while one is asked for. */
+export function closeNotesAtOnce(): void {
+  useStore.subscribe(({ notePrompts, dismissNote }) => {
+    if (notePrompts.length) dismissNote(notePrompts[0].id);
+  });
+}
