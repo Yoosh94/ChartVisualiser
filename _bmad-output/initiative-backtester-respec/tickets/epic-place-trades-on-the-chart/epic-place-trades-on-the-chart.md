@@ -213,7 +213,7 @@ Write notes at entry and exit (story 6):
 - Decision: 2026-12-26, the user picks which entries a partial close comes out of, oldest first unless they say otherwise (user).
 - Assumption: a trade has one target, which closes every entry still open.
 - Decision: 2026-12-26, an added entry can have its own stop, part of a trade can be closed, starting a new trade and averaging in are clearly told apart, and trades show as totals that open to every entry and exit (user).
-- Open question: when price jumps past a stop, for example over a weekend, should the trade close at the first price after the jump? Today it closes at the stop, which makes the loss look smaller. The stories keep today's rule.
+- Decision (2026-12-27): a stop, target or waiting order that price jumps past fills at the opening price after the jump (`_bmad-output/backlog/story-gapped-stops-close-at-the-open.md`).
 - Decision: 2026-12-26, the two largest stories are split, giving eight (user).
 - Assumption: eight stories in one ordered lane, because they change the same store and chart code. Story 1 needs nothing else here and can be built first or on its own.
 - Assumption: a skip also stops when an order fills, so that the entry note is written before later prices are seen.

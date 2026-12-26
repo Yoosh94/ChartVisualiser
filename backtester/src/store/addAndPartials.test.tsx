@@ -20,12 +20,15 @@ import { useStore } from './useStore';
 closeNotesAtOnce();
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
-/** Gold on Monday 4 November 2024 at 100, except for the minutes given. */
+/** Gold on Monday 4 November 2024 at 100, except for the minutes given. Each opens at the close before it. */
 function prices(moves: Record<string, [high: number, low: number, close?: number]>) {
+  let last = 100;
   return ['Date,Open,High,Low,Close', ...Array.from({ length: 20 * 60 }, (_, i) => {
     const iso = new Date((at('00:00') + i * 60) * 1000).toISOString();
     const [high, low, close = 100] = moves[iso.slice(11, 16)] ?? [100, 100];
-    return `${iso.slice(0, 19).replace('T', ' ')}+00:00,100,${high},${low},${close}`;
+    const open = last;
+    last = close;
+    return `${iso.slice(0, 19).replace('T', ' ')}+00:00,${open},${high},${low},${close}`;
   })].join('\n');
 }
 

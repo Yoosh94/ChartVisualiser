@@ -2,7 +2,7 @@
 // uses this, so one skip and many single steps give the same result.
 
 import type { Candle, Trade } from '../types';
-import { closeHits, fillOrder, updateTradeExcursions } from './tradeCalculations';
+import { checkTradeHit, closeHits, fillOrder, updateTradeExcursions } from './tradeCalculations';
 
 /** Whether something of the trade was closed between these two states of it. */
 export const gaveUp = (before: Trade, after: Trade): boolean =>
@@ -11,15 +11,31 @@ export const gaveUp = (before: Trade, after: Trade): boolean =>
 /** Whether a waiting order filled between these two states of it. Replay stops there, to ask for its note. */
 const filled = (before: Trade, after: Trade): boolean => before.status === 'pending' && after.status !== 'pending';
 
-/** Check one minute of one open trade or order, in order: fill, then stops, then target. */
-function passMinute(trade: Trade, candle: Candle): Trade {
+/**
+ * Check one minute of one open trade or order, in order: fill, then stops, then target. What the candle's
+ * open has already passed happens at the open. `last` is the close before it, the side price comes from.
+ */
+function passMinute(trade: Trade, candle: Candle, last: number | undefined): Trade {
   let open = trade;
+  let heldAtOpen = true;
   if (open.status === 'pending') {
-    // The order fills when the candle trades through its price.
-    if (candle.low > open.entryPrice || candle.high < open.entryPrice) return open;
-    open = { ...fillOrder(open, candle.time), updatedAt: new Date() };
+    const { entryPrice } = open;
+    const jumped = last !== undefined && (last - entryPrice) * (candle.open - entryPrice) < 0;
+    // Otherwise the order fills when the candle trades through its price.
+    if (!jumped && (candle.low > entryPrice || candle.high < entryPrice)) return open;
+    open = { ...fillOrder(open, candle.time, jumped ? candle.open : entryPrice), updatedAt: new Date() };
+    // One that fills during the candle was not there at its open.
+    heldAtOpen = jumped;
   }
   if (open.currentSize <= 0) return open;
+
+  if (heldAtOpen) {
+    const opening = { ...candle, high: candle.open, low: candle.open, close: candle.open };
+    if (checkTradeHit(open, opening)) {
+      open = closeHits({ ...open, ...updateTradeExcursions(open, opening) }, opening, true);
+      if (open.currentSize <= 0) return open;
+    }
+  }
 
   open = { ...open, ...updateTradeExcursions(open, candle) };
   return closeHits(open, candle);
@@ -35,7 +51,7 @@ export function passMinutes(trades: Trade[], candles: Candle[], from: number, to
   let current = trades;
   for (let i = from; i < to; i++) {
     const before = current;
-    current = current.map(trade => passMinute(trade, candles[i]));
+    current = current.map(trade => passMinute(trade, candles[i], candles[i - 1]?.close));
     if (current.some((trade, k) => filled(before[k], trade) || gaveUp(before[k], trade))) return { trades: current, end: i + 1 };
   }
   return { trades: current, end: to };

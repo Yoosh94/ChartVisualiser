@@ -118,14 +118,22 @@ function entryStop(trade: Trade, price: number): number {
   return calculateRisk(price, trade.stopLoss, trade.direction) > 0 ? trade.stopLoss : effectiveRiskStop(trade);
 }
 
-/** The order fills at its price, with the R its size was last worked out to risk. */
-export function fillOrder(trade: Trade, time: number): Trade {
+/**
+ * The order fills, with the R its size was last worked out to risk. `price` is not the order's own when
+ * price jumped past it: the size stays, so the R is what that size can lose from there to the stop, and
+ * none when the price is past the stop too.
+ */
+export function fillOrder(trade: Trade, time: number, price = trade.entryPrice): Trade {
   // The last action that sized the order: placing it, or a move of its entry or stop.
   const sized = trade.actions?.findLast(a => a.type !== 'filled' && a.type !== 'added' && a.risk !== undefined);
-  return withAction(trade, {
-    type: 'filled', time, price: trade.entryPrice, size: trade.initialSize, stop: entryStop(trade, trade.entryPrice),
-    risk: sized?.risk ?? 1,
-  });
+  const stop = entryStop(trade, trade.entryPrice);
+  let risk = sized?.risk ?? 1;
+  if (price !== trade.entryPrice) {
+    const planned = calculateRisk(trade.entryPrice, stop, trade.direction);
+    const actual = Math.max(0, calculateRisk(price, stop, trade.direction));
+    risk = planned > 0 ? Math.round(risk * actual / planned * 1e8) / 1e8 : risk;
+  }
+  return withAction(trade, { type: 'filled', time, price, size: trade.initialSize, stop, risk });
 }
 
 export function cancelOrder(trade: Trade, time: number): Trade {
@@ -311,11 +319,14 @@ export function checkTradeHit(
 /**
  * The trade after a candle: each entry whose stop it reaches is closed at that stop, and then what is left
  * at the target, if it reaches that. Returns the trade itself when it reaches neither.
+ * With `atOpen`, the candle is only its opening price, already past what it reaches, so that everything
+ * reached closes at that price.
  */
-export function closeHits(trade: Trade, candle: Candle): Trade {
+export function closeHits(trade: Trade, candle: Candle, atOpen = false): Trade {
   const hit = checkTradeHit(trade, candle);
   if (!hit) return trade;
-  if (hit === 'take_profit') return { ...trade, ...closeTrade(trade, trade.takeProfit!, candle.time, hit) };
+  const fill = (level: number) => (atOpen ? candle.open : level);
+  if (hit === 'take_profit') return { ...trade, ...closeTrade(trade, fill(trade.takeProfit!), candle.time, hit) };
 
   const held = heldEntries(trade);
   // In the order price reaches them, so that the trade's exit is the last one.
@@ -323,17 +334,17 @@ export function closeHits(trade: Trade, candle: Candle): Trade {
   const stopped = held.filter((e) => reaches(trade, candle, e.stop)).sort((a, b) => way * (a.stop - b.stop));
   // Entries that share a stop close as one.
   if (stopped.length === held.length && stopped.every((e) => e.stop === stopped[0].stop)) {
-    return { ...trade, ...closeTrade(trade, stopped[0].stop, candle.time, 'stop_loss') };
+    return { ...trade, ...closeTrade(trade, fill(stopped[0].stop), candle.time, 'stop_loss') };
   }
   let open = trade;
   for (const e of stopped) {
     open = open.currentSize - e.open <= 0.001
-      ? { ...open, ...closeTrade(open, e.stop, candle.time, 'stop_loss') }
-      : { ...open, ...createPartialExit(open, e.stop, candle.time, e.open, undefined, [e.entry]).tradeUpdates };
+      ? { ...open, ...closeTrade(open, fill(e.stop), candle.time, 'stop_loss') }
+      : { ...open, ...createPartialExit(open, fill(e.stop), candle.time, e.open, undefined, [e.entry]).tradeUpdates };
   }
   const long = trade.direction === 'long';
   if (open.currentSize > 0 && open.takeProfit && (long ? candle.high >= open.takeProfit : candle.low <= open.takeProfit)) {
-    open = { ...open, ...closeTrade(open, open.takeProfit, candle.time, 'take_profit') };
+    open = { ...open, ...closeTrade(open, fill(open.takeProfit), candle.time, 'take_profit') };
   }
   return open;
 }
@@ -548,7 +559,13 @@ export function calculatePotentialMaxRR(
     for (const candle of allCandles) {
       if (candle.time < entry.time || (atClose && candle.time === entry.time)) continue;
       scanned = true;
-      if (long ? candle.low <= riskStop : candle.high >= riskStop) break; // Stopped out
+      if (long ? candle.low <= riskStop : candle.high >= riskStop) { // Stopped out
+        // A trade that closed at this candle's open had that price before its stop was reached.
+        if (candle.time === trade.exitTime && candle.open === trade.exitPrice) {
+          maxFE = Math.max(maxFE, long ? candle.open - entry.price : entry.price - candle.open);
+        }
+        break;
+      }
       maxFE = Math.max(maxFE, long ? candle.high - entry.price : entry.price - candle.low);
     }
     total += maxFE * entry.size * entry.rPerPoint;
