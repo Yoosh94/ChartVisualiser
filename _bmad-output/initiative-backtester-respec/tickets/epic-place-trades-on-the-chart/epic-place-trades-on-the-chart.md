@@ -126,6 +126,7 @@ Add to a trade and take partials (story 8):
 - **E03-REQ-69 — New trade or averaging in:** WHILE a trade is open, WHEN the user starts an entry, the app shall have them choose between a new trade and adding to a named open trade, and show that choice in the side panel and on the confirm button until the entry is placed or cancelled.
 - **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart, unless the new level is already passed by the last price shown.
 - **E03-REQ-71 — Added stop on the wrong side:** IF an added entry's stop is on the wrong side of its price or already passed by the last price shown, THEN the app shall add nothing and say what to correct.
+- **E03-REQ-80 — Adding beyond the target:** IF the price of an addition is at or beyond the trade's target, THEN the app shall add nothing until the user sets a new target past that price, and shall apply that target to the whole trade.
 
 Write notes at entry and exit (story 6):
 
@@ -153,7 +154,7 @@ Write notes at entry and exit (story 6):
 | **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-34, E03-REQ-72 to E03-REQ-75, E03-REQ-78 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S7** | Manage a trade from any chart | E03-REQ-35 to E03-REQ-38 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S5** | Hold several trades at once | E03-REQ-39 to E03-REQ-42, E03-REQ-46 to E03-REQ-50 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
-| **S8** | Add to a trade and take partials | E03-REQ-43 to E03-REQ-45, E03-REQ-66, E03-REQ-69 to E03-REQ-71 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
+| **S8** | Add to a trade and take partials | E03-REQ-43 to E03-REQ-45, E03-REQ-66, E03-REQ-69 to E03-REQ-71, E03-REQ-80 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S6** | Write notes at entry and exit | E03-REQ-51 to E03-REQ-62, E03-REQ-79 | INV-3, INV-4, INV-7 | OKR-2 |
 
 ## Done when
@@ -189,6 +190,7 @@ Write notes at entry and exit (story 6):
 
 ## Notes
 
+- Decision: 2026-12-26, adding at a price beyond the target asks for a new target, which applies to the whole trade (user).
 - Decision: 2026-12-26, an addition or a single entry's stop-out asks for a note, which is appended to the trade's entry or exit note (user).
 - Assumption: each appended part keeps the time of its action, so that going back hides it with that action. A partial close by hand asks for nothing.
 - Decision: 2026-12-26, size is rounded down, and the entry records the R the rounded size really risks (user).

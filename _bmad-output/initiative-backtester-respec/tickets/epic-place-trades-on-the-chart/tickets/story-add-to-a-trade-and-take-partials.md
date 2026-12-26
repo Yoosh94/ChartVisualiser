@@ -3,7 +3,7 @@ id: 8
 type: story
 title: "Add to a trade and take partials"
 parent: epic-place-trades-on-the-chart
-covers: [E03-REQ-43, E03-REQ-44, E03-REQ-45, E03-REQ-66, E03-REQ-69, E03-REQ-70, E03-REQ-71]
+covers: [E03-REQ-43, E03-REQ-44, E03-REQ-45, E03-REQ-66, E03-REQ-69, E03-REQ-70, E03-REQ-71, E03-REQ-80]
 okrs: [OKR-2]
 invariants: [INV-1, INV-3, INV-4, INV-7]
 context: [_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md]
@@ -32,6 +32,7 @@ The user averages into a trade or takes part of it off, from any chart.
 - **E03-REQ-69 — New trade or averaging in:** WHILE a trade is open, WHEN the user starts an entry, the app shall have them choose between a new trade and adding to a named open trade, and show that choice in the side panel and on the confirm button until the entry is placed or cancelled.
 - **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart, unless the new level is already passed by the last price shown.
 - **E03-REQ-71 — Added stop on the wrong side:** IF an added entry's stop is on the wrong side of its price or already passed by the last price shown, THEN the app shall add nothing and say what to correct.
+- **E03-REQ-80 — Adding beyond the target:** IF the price of an addition is at or beyond the trade's target, THEN the app shall add nothing until the user sets a new target past that price, and shall apply that target to the whole trade.
 
 ## Invariants & Boundaries
 
@@ -52,6 +53,7 @@ The user averages into a trade or takes part of it off, from any chart.
 | E03-REQ-70 | Drag a long entry's stop above the last price | The old stop stays, with a reason | Automated test |
 | E03-REQ-71 | Add to a long at 110 with a stop at 112 | Nothing is added, with a reason | Automated test |
 | E03-REQ-71 | Last price 104; add to a long at a typed price of 110 with a stop at 105 | Nothing is added, with a reason | Automated test |
+| E03-REQ-80 | Long with its target at 120; add at 125, first without a new target and then with one at 135. Repeat as a short, mirrored | Nothing is added at first; then the entry is added and every entry has the target 135 | Automated test and live app |
 | E03-REQ-72 | Add to a trade, choosing 0.3R | The entry saves 0.3R and its size follows | Automated test |
 | E03-REQ-46 | Skip forward past one entry's stop, with another entry still open | Replay stops at that minute and the trade stays open | Automated test |
 
@@ -64,6 +66,7 @@ Verify: Add to a trade with its own stop and R, take a partial from the second e
 
 ## Notes
 
+- Decision: 2026-12-26, adding at a price beyond the target asks for a new target, which applies to the whole trade (user).
 - Decision: 2026-12-26, the smallest size allowed is 0.01 lots (user).
 - Decision: 2026-12-26, the user picks which entries a partial close comes out of, oldest first unless they say otherwise (user).
 - Assumption: a trade has one target, which closes every entry still open.
