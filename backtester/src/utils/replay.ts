@@ -21,6 +21,11 @@ export function countEnded(candles: Candle[], replayTime: number): number {
   return lowerBoundByTime(candles, replayTime - MINUTE + 1);
 }
 
+/** The last candle shown at `replayTime`, on whatever day it was. Its close is the current price. */
+export function lastEnded(candles: Candle[], replayTime: number): Candle | undefined {
+  return candles[countEnded(candles, replayTime) - 1];
+}
+
 /** The first candle that ends at or after `time`. */
 export function firstEndingFrom(candles: Candle[], time: number): Candle | undefined {
   return candles[lowerBoundByTime(candles, time - MINUTE)];

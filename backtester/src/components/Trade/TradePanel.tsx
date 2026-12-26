@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { playbookNameOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import type { PlacementStep, Trade, TradeLeg, TradeMetadata, TagDefinition } from '../../types';
+import { lastEnded } from '../../utils/replay';
 import { formatInZone } from '../../utils/timezone';
 
 // ============================================================
@@ -288,6 +289,7 @@ function TagDisplay({ label, labelColor, tagIds, allTags }: {
 
 function TradePanel() {
   const timezone = useStore((s) => s.displayTimezoneZone);
+  const lastPrice = useStore((s) => lastEnded(s.candles, s.replayTime)?.close);
   const {
     placement, activeTrade, openBacktest, playbooks, visibleCandles, defaultRR,
     showTradePanel, startPlacement, startMarketPlacement,
@@ -618,13 +620,10 @@ function TradePanel() {
             <div style={{ padding: '10px 12px' }}>
               <StatRow label="Order Type"
                 value={(() => {
-                  const lastC = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
-                  const curPrice = lastC ? lastC.close : 0;
-                  if (activeTrade.direction === 'long') {
-                    return activeTrade.entryPrice < curPrice ? 'Limit Buy' : 'Stop Buy';
-                  } else {
-                    return activeTrade.entryPrice > curPrice ? 'Limit Sell' : 'Stop Sell';
-                  }
+                  const isLong = activeTrade.direction === 'long';
+                  const side = isLong ? 'Buy' : 'Sell';
+                  if (lastPrice === undefined) return side;
+                  return `${isLong === activeTrade.entryPrice < lastPrice ? 'Limit' : 'Stop'} ${side}`;
                 })()}
                 color={colors.orange} />
               <PriceRow label="Entry Price" value={activeTrade.entryPrice} />

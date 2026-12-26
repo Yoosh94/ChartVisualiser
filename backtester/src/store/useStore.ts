@@ -31,7 +31,7 @@ import {
 import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../utils/dataLoader';
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
 import { lowerBoundByTime } from '../utils/reveal';
-import { candleEnd, countEnded, firstEndingFrom, previousClose, skipTarget } from '../utils/replay';
+import { candleEnd, countEnded, firstEndingFrom, lastEnded, previousClose, skipTarget } from '../utils/replay';
 import { passMinutes } from '../utils/tradeStep';
 import { ALL_SESSIONS_ON, type SessionId, type SessionSwitches } from '../utils/sessions';
 import { nextTradingWeekday, tradingDatesIn, zoneDateOf } from '../utils/tradingDates';
@@ -824,33 +824,16 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   confirmPlacement: async (comment, size = 1.0, metadata?) => {
-    const { placement, openBacktest: open, backtest, playbooks, visibleCandles } = get();
+    const { placement, openBacktest: open, backtest, playbooks, candles, replayTime } = get();
     if (!open || !placement.entryPrice || !placement.stopLoss) return;
     const { symbol, playbookUid } = open;
 
-    // Determine order type based on entry price vs current market price
-    const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
-    const currentPrice = lastCandle ? lastCandle.close : placement.entryPrice;
-
-    // Detect order type:
-    // LONG: entry < current = limit buy (waiting for pullback), entry > current = stop buy (breakout)
-    // SHORT: entry > current = limit sell (waiting for rally), entry < current = stop sell (breakdown)
-    let orderType: 'market' | 'limit' | 'stop' = 'limit';
-    const priceDiff = Math.abs(placement.entryPrice - currentPrice);
-    // A market order always fills immediately; otherwise a near-current entry is effectively market.
-    const isAtMarket = placement.isMarket === true || priceDiff < 0.01;
-
-    if (isAtMarket) {
-      orderType = 'market';
-    } else if (placement.direction === 'long') {
-      orderType = placement.entryPrice < currentPrice ? 'limit' : 'stop';
-    } else {
-      orderType = placement.entryPrice > currentPrice ? 'limit' : 'stop';
-    }
-
-    // Trade starts as PENDING — it will be filled when a future candle hits the entry price
-    // Exception: market orders fill immediately
-    const isPending = orderType !== 'market';
+    // The day may have no candle shown yet, so this can be the previous day's last one.
+    const lastCandle = lastEnded(candles, replayTime);
+    // A market order fills at once, and so does one placed at the current price. Any other starts as
+    // pending, and fills when a later candle reaches its price. With no price shown yet, it waits too.
+    const isPending = !placement.isMarket
+      && (!lastCandle || Math.abs(placement.entryPrice - lastCandle.close) >= 0.01);
 
     // Everything stored is UTC: the trade and the user's boxes.
     const entryTs = placement.entryTime || (lastCandle ? lastCandle.time : Date.now() / 1000);
@@ -1739,7 +1722,7 @@ function viewAt(state: AppStore, time: number, date?: string): Partial<AppStore>
   const { candles, backtest, previousDayCount, displayTimezoneZone: zone } = state;
   if (candles.length === 0) return {};
   const replayTime = date ? Math.max(time, zoneDayStart(date, zone)) : time;
-  const lastShown: Candle | undefined = candles[countEnded(candles, replayTime) - 1];
+  const lastShown = lastEnded(candles, replayTime);
   const ownDate = zoneDateOf(replayTime, zone);
   const isPastLastShown = !lastShown || replayTime > candleEnd(lastShown);
   const currentDate = date

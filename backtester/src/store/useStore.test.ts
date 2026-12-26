@@ -477,13 +477,14 @@ async function placeTestTrade(opts?: {
   const direction = opts?.direction ?? 'long';
   const size = opts?.size ?? 1.0;
 
-  // No candle is revealed, so there is no market price to compare with and the order fills at once.
   await startOnDay1();
 
   useStore.getState().startPlacement(direction);
   useStore.getState().setPlacementEntry(entry, day1Start);
   useStore.getState().setPlacementStopLoss(sl);
   useStore.getState().setPlacementTakeProfit(tp);
+  // A market order, so that it fills at once.
+  useStore.setState({ placement: { ...useStore.getState().placement, isMarket: true } });
   await useStore.getState().confirmPlacement('test', size);
 
   return useStore.getState().activeTrade!.id!;

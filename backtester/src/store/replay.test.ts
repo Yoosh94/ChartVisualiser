@@ -489,3 +489,45 @@ describe('a one-minute step', () => {
     expect(seen).toEqual([[101, 99, 100.5], [104, 99, 103], [104, 97, 98]]);
   });
 });
+
+describe("an order placed before the day's first candle", () => {
+  /** Tuesday 5 November in Sydney starts at 13:00 UTC, while gold trades. The last price shown is 100. */
+  async function order(direction: 'long' | 'short', entry: number, stop: number) {
+    await open(dip(week, '2024-11-04T13:05:00Z', 95), '2024-11-05');
+    expect(s().visibleCandles).toHaveLength(0);
+    s().startPlacement(direction);
+    s().setPlacementEntry(entry, at('2024-11-04T12:59:00Z'));
+    s().setPlacementStopLoss(stop);
+    await s().confirmPlacement('test');
+  }
+
+  it.each([['long', 96, 90], ['long', 104, 98], ['short', 104, 110], ['short', 96, 102]] as const)(
+    'waits for its price: %s at %d', async (direction, entry, stop) => {
+      await order(direction, entry, stop);
+      expect(s().activeTrade).toMatchObject({ status: 'pending', legs: [] });
+      expect((await savedTrade()).status).toBe('pending');
+    });
+
+  it('fills when a candle reaches its price', async () => {
+    await order('long', 96, 90);
+    await s().revealToTime(0, 5);
+    expect(s().activeTrade!.status).toBe('pending');
+    await s().revealToTime(0, 6);
+    expect(s().activeTrade).toMatchObject({ status: 'active', entryPrice: 96, entryTime: at('2024-11-04T13:05:00Z') });
+  });
+
+  it('fills at once at the last price shown', async () => {
+    await order('long', 100, 90);
+    expect(s().activeTrade).toMatchObject({ status: 'active', entryPrice: 100 });
+  });
+
+  it('waits when no price was shown yet at all', async () => {
+    await open(week, '2024-11-01');
+    useStore.setState({ replayTime: week[0].time });
+    s().startPlacement('long');
+    s().setPlacementEntry(96, week[0].time);
+    s().setPlacementStopLoss(90);
+    await s().confirmPlacement('test');
+    expect(s().activeTrade!.status).toBe('pending');
+  });
+});

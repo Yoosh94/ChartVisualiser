@@ -54,7 +54,7 @@ One medium review by three independent reviewers (server and data removal, savin
 ## Open points
 
 - **One unexplained stall.** In one of about ten runs of the auto-play check, the browser sent no save for over 2 seconds, twice. The save went out when the tab closed, and the stored trade and replay time were the same as in the unbroken run. It did not return in six recorded runs, two with the same other scripts running. The server was measured under load: slowest save 0.1 s, no outdated read in 1,526.
-- **Older, not changed:** an order placed before the day's first candle fills at once at the clicked price (`confirmPlacement` in `src/store/useStore.ts`, from reading the code). Story 2 rules out changing when orders fill, so the user decides.
+- **Older, fixed afterwards at the user's request:** an order placed before the day's first candle filled at once at the clicked price. It now waits for its price, measured against the last price shown, also when that was on the day before.
 - Removal of old trades and drawings has only run on scratch data.
 - Every delete of a backtest makes a full backup, and backups are never removed.
 - A last save over 64 KB may be lost if the tab closes at once. Importing or deleting several thousand trades may pass the 15 s limit.
