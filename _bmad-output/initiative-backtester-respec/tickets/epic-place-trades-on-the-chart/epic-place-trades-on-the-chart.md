@@ -93,7 +93,7 @@ Draw a trade on any chart (story 4):
 - **E03-REQ-33 — Orders wait for their price:** WHEN the user places an entry that differs from the last price shown, the app shall keep it as a waiting order until a later minute reaches it.
 - **E03-REQ-34 — Real placing time:** The app shall record an order as placed at the replay time, whichever candle the user clicked.
 - **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
-- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R, or the distance between its price and its stop changes before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
+- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R, or the distance between its price and its stop changes before it fills, the app shall set its size in lots, rounded down to 0.01, so that a loss at that stop is as close as it can be to that many times the backtest's 1R amount without going over, and record the R the rounded size risks.
 - **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
 - **E03-REQ-75 — Earlier backtests:** IF a backtest has no 1R amount, THEN the app shall ask for one before placing a trade in it.
 - **E03-REQ-78 — Smallest size:** IF an entry or partial close would be smaller than 0.01 lots, THEN the app shall not make it and shall say that 0.01 lots is the smallest.
@@ -188,6 +188,8 @@ Write notes at entry and exit (story 6):
 
 ## Notes
 
+- Decision: 2026-12-26, size is rounded down, and the entry records the R the rounded size really risks (user).
+- Assumption: sizes go up in steps of 0.01 lots.
 - Decision: 2026-12-26, the smallest size allowed is 0.01 lots (user).
 - Assumption: an entry whose R and stop work out to less than 0.01 lots cannot be placed; the app says so and never raises the size or the risk by itself.
 - Decision: 2026-12-26, a trade with several entries has one Max RR and Potential Max RR, each entry weighted by the R it risks (user).

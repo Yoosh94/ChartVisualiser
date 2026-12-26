@@ -38,7 +38,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 - **E03-REQ-33 — Orders wait for their price:** WHEN the user places an entry that differs from the last price shown, the app shall keep it as a waiting order until a later minute reaches it.
 - **E03-REQ-34 — Real placing time:** The app shall record an order as placed at the replay time, whichever candle the user clicked.
 - **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
-- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R, or the distance between its price and its stop changes before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
+- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R, or the distance between its price and its stop changes before it fills, the app shall set its size in lots, rounded down to 0.01, so that a loss at that stop is as close as it can be to that many times the backtest's 1R amount without going over, and record the R the rounded size risks.
 - **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
 - **E03-REQ-75 — Earlier backtests:** IF a backtest has no 1R amount, THEN the app shall ask for one before placing a trade in it.
 - **E03-REQ-78 — Smallest size:** IF an entry or partial close would be smaller than 0.01 lots, THEN the app shall not make it and shall say that 0.01 lots is the smallest.
@@ -64,6 +64,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 | E03-REQ-72 | Place a draft and set it to 0.7R | 0.7R shows beside it and is saved with the entry | Automated test and live app |
 | E03-REQ-73 | 1R is $100 on gold; risk 0.7R with the stop 10 points away, then drag the stop to 5 points | A loss at the stop is $70 both times, and the size doubles | Automated test |
 | E03-REQ-73 | Keep the stop and drag the entry to halve the distance, then buy now at a last price further from the stop | The size follows both changes, and a loss at the stop stays $70 | Automated test |
+| E03-REQ-73 | 1R is $100 and the R and stop work out to 0.237 lots | Size is 0.23, and the entry records the R that 0.23 lots risks, which is less than chosen | Automated test |
 | E03-REQ-78 | Choose an R and stop that work out to 0.004 lots, then type a size of 0.005 | Neither can be placed, with a reason, and nothing is rounded up | Automated test |
 | E03-REQ-74 | Start a backtest and give 1R as $100 | It is saved and shows in the other Chrome profile | Automated test and live app |
 | E03-REQ-75 | Place a trade in a backtest made before this change | It asks for the 1R amount first | Automated test |
@@ -87,6 +88,8 @@ Verify: With three charts open, click a trade on the smallest one, drag its leve
 
 ## Notes
 
+- Decision: 2026-12-26, size is rounded down, and the entry records the R the rounded size really risks (user).
+- Assumption: sizes go up in steps of 0.01 lots.
 - Decision: 2026-12-26, the smallest size allowed is 0.01 lots (user).
 - Assumption: an entry whose R and stop work out to less than 0.01 lots cannot be placed; the app says so and never raises the size or the risk by itself.
 - Assumption: the tool follows TradingView's Long and Short Position tools: click for the entry, then drag the box (https://www.tradingview.com/support/solutions/43000475660).
