@@ -44,6 +44,7 @@ The user averages into a trade or takes part of it off, from any chart.
 | --- | --- | --- | --- |
 | E03-REQ-43 | Entries of 1.0 then 1.0; close 0.4 without choosing, then 0.4 from the second | 0.6 of the first and 0.6 of the second stay open, with their own stops | Automated test and live app |
 | E03-REQ-44 | Ask to close 1.5 of 1.0 | Nothing closes, and the app says 1.0 is open | Automated test |
+| E03-REQ-78 | Ask to partly close 0.005 lots | Nothing closes, and the app says 0.01 is the smallest | Automated test |
 | E03-REQ-45 | Add 2.0 to a trade that began at 1.0 | 3.0 is open, and the action is recorded | Automated test |
 | E03-REQ-66 | Long 1 at 100, stop 90; add 1 at 110, stop 105; price falls to 104 | The added entry closes and the first stays open | Automated test |
 | E03-REQ-69 | With one trade open, press L | It asks new trade or add to that trade, and the choice stays on screen until placed or cancelled | Automated test and live app |
@@ -63,6 +64,7 @@ Verify: Add to a trade with its own stop and R, take a partial from the second e
 
 ## Notes
 
+- Decision: 2026-12-26, the smallest size allowed is 0.01 lots (user).
 - Decision: 2026-12-26, the user picks which entries a partial close comes out of, oldest first unless they say otherwise (user).
 - Assumption: a trade has one target, which closes every entry still open.
 - Assumption: replay also stops when one entry's stop closes only part of a trade.

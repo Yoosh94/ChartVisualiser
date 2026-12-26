@@ -3,7 +3,7 @@ id: 4
 type: story
 title: "Draw a trade on any chart"
 parent: epic-place-trades-on-the-chart
-covers: [E03-REQ-23, E03-REQ-24, E03-REQ-25, E03-REQ-26, E03-REQ-27, E03-REQ-28, E03-REQ-29, E03-REQ-30, E03-REQ-31, E03-REQ-32, E03-REQ-33, E03-REQ-34, E03-REQ-72, E03-REQ-73, E03-REQ-74, E03-REQ-75]
+covers: [E03-REQ-23, E03-REQ-24, E03-REQ-25, E03-REQ-26, E03-REQ-27, E03-REQ-28, E03-REQ-29, E03-REQ-30, E03-REQ-31, E03-REQ-32, E03-REQ-33, E03-REQ-34, E03-REQ-72, E03-REQ-73, E03-REQ-74, E03-REQ-75, E03-REQ-78]
 okrs: [OKR-2]
 invariants: [INV-1, INV-3, INV-4, INV-7]
 context: [_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md]
@@ -41,6 +41,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 - **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R, or the distance between its price and its stop changes before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
 - **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
 - **E03-REQ-75 — Earlier backtests:** IF a backtest has no 1R amount, THEN the app shall ask for one before placing a trade in it.
+- **E03-REQ-78 — Smallest size:** IF an entry or partial close would be smaller than 0.01 lots, THEN the app shall not make it and shall say that 0.01 lots is the smallest.
 
 ## Invariants & Boundaries
 
@@ -63,6 +64,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 | E03-REQ-72 | Place a draft and set it to 0.7R | 0.7R shows beside it and is saved with the entry | Automated test and live app |
 | E03-REQ-73 | 1R is $100 on gold; risk 0.7R with the stop 10 points away, then drag the stop to 5 points | A loss at the stop is $70 both times, and the size doubles | Automated test |
 | E03-REQ-73 | Keep the stop and drag the entry to halve the distance, then buy now at a last price further from the stop | The size follows both changes, and a loss at the stop stays $70 | Automated test |
+| E03-REQ-78 | Choose an R and stop that work out to 0.004 lots, then type a size of 0.005 | Neither can be placed, with a reason, and nothing is rounded up | Automated test |
 | E03-REQ-74 | Start a backtest and give 1R as $100 | It is saved and shows in the other Chrome profile | Automated test and live app |
 | E03-REQ-75 | Place a trade in a backtest made before this change | It asks for the 1R amount first | Automated test |
 | E03-REQ-27 | Type entry 1.08345 on EURUSD and size 0.35 | The draft uses exactly those | Automated test |
@@ -85,6 +87,8 @@ Verify: With three charts open, click a trade on the smallest one, drag its leve
 
 ## Notes
 
+- Decision: 2026-12-26, the smallest size allowed is 0.01 lots (user).
+- Assumption: an entry whose R and stop work out to less than 0.01 lots cannot be placed; the app says so and never raises the size or the risk by itself.
 - Assumption: the tool follows TradingView's Long and Short Position tools: click for the entry, then drag the box (https://www.tradingview.com/support/solutions/43000475660).
 - Assumption: the first stop is placed at a distance that is easy to see and grab on the clicked chart, and the first target uses the default risk-to-reward. Moving the stop does not move the target, which it does today.
 - Assumption: the comment box and tag buttons stay in the side panel for now, filled in for the draft and optional. Story 6 replaces the comment box, and epic-notes-become-tags the tag buttons.

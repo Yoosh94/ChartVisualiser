@@ -96,6 +96,7 @@ Draw a trade on any chart (story 4):
 - **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R, or the distance between its price and its stop changes before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
 - **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
 - **E03-REQ-75 — Earlier backtests:** IF a backtest has no 1R amount, THEN the app shall ask for one before placing a trade in it.
+- **E03-REQ-78 — Smallest size:** IF an entry or partial close would be smaller than 0.01 lots, THEN the app shall not make it and shall say that 0.01 lots is the smallest.
 
 Manage a trade from any chart (story 7):
 
@@ -148,7 +149,7 @@ Write notes at entry and exit (story 6):
 | **S1** | Closed trades keep later prices hidden | E03-REQ-01 to E03-REQ-04, E03-REQ-63, E03-REQ-64 | INV-3, INV-7 | OKR-2 |
 | **S2** | One copy of every trade | E03-REQ-05 to E03-REQ-11, E03-REQ-76 | INV-4, INV-7 | OKR-2 |
 | **S3** | Results count every action | E03-REQ-12 to E03-REQ-22, E03-REQ-65, E03-REQ-67, E03-REQ-68, E03-REQ-77 | INV-1, INV-4, INV-7 | OKR-2 |
-| **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-34, E03-REQ-72 to E03-REQ-75 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
+| **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-34, E03-REQ-72 to E03-REQ-75, E03-REQ-78 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S7** | Manage a trade from any chart | E03-REQ-35 to E03-REQ-38 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S5** | Hold several trades at once | E03-REQ-39 to E03-REQ-42, E03-REQ-46 to E03-REQ-50 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S8** | Add to a trade and take partials | E03-REQ-43 to E03-REQ-45, E03-REQ-66, E03-REQ-69 to E03-REQ-71 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
@@ -187,6 +188,8 @@ Write notes at entry and exit (story 6):
 
 ## Notes
 
+- Decision: 2026-12-26, the smallest size allowed is 0.01 lots (user).
+- Assumption: an entry whose R and stop work out to less than 0.01 lots cannot be placed; the app says so and never raises the size or the risk by itself.
 - Decision: 2026-12-26, a trade with several entries has one Max RR and Potential Max RR, each entry weighted by the R it risks (user).
 - Assumption: an entry's best move for Max RR counts only while some of it is open, and for Potential Max RR until its own first stop is hit or the day the trade closed on ends. Partial closes do not reduce its weight, and today's cap of 20 applies to the trade's total.
 - Assumption: this epic moves trades and screenshots to the server only, and export and import keep including them.
