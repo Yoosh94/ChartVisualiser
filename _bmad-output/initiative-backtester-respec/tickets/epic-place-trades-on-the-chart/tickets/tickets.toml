@@ -1,0 +1,97 @@
+# Stories in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Closed trades keep later prices hidden"
+description = "A closed trade no longer gives away prices that replay has not reached, in its screenshots or its Potential Max RR."
+verify = "Close a trade and open its screenshots and Potential Max RR at once: neither shows anything after the replay time. Move on past a better price that day: Potential Max RR rises."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04"]
+okrs = ["OKR-2"]
+invariants = ["INV-3", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-3, AD-4, AD-10)"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "One copy of every trade"
+description = "Trades and their screenshots are saved only on the server, so statistics are the same in both Chrome profiles and an export holds the screenshots."
+verify = "Open playbook statistics in both Chrome profiles and see the same numbers. Export, then import into an empty data folder: the trades and their screenshots are there."
+covers = ["E03-REQ-05", "E03-REQ-06", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-10", "E03-REQ-11"]
+okrs = ["OKR-2"]
+invariants = ["INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-1, AD-2, AD-9, AD-10)"]
+after = [1, "2.5"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Results count every action"
+description = "A trade keeps everything that happened to it, and its R and profit are right for any size, partial close, addition or moved stop."
+verify = "Take the same trade at size 1 and size 2: both show the same R. Partly close one, add back and close it: the profit matches a sum by hand, and is the same in the trade list and the statistics."
+covers = ["E03-REQ-12", "E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-16", "E03-REQ-17", "E03-REQ-18", "E03-REQ-19", "E03-REQ-20", "E03-REQ-21", "E03-REQ-22"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-1, AD-2, AD-5, AD-9, AD-10)"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Draw a trade on any chart"
+description = "The user draws a trade on any open chart, drags its entry, stop and target, and confirms it there. The trade shows on every chart and its levels can be moved from any of them."
+verify = "With three charts open, click a trade on the smallest one, drag its levels, choose a playbook and confirm beside it, without touching the side panel. Then move its stop from another chart."
+covers = ["E03-REQ-23", "E03-REQ-24", "E03-REQ-25", "E03-REQ-26", "E03-REQ-27", "E03-REQ-28", "E03-REQ-29", "E03-REQ-30", "E03-REQ-31", "E03-REQ-32", "E03-REQ-33", "E03-REQ-34", "E03-REQ-35", "E03-REQ-36", "E03-REQ-37", "E03-REQ-38"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-3, AD-5, AD-10)"]
+after = [3]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Hold several trades at once"
+description = "The user holds any number of trades in one backtest, and closes, partly closes or adds to each one from any chart."
+verify = "Hold two trades in one backtest. Add to one and partly close the other from different charts, then skip ahead: replay stops at the first minute that closes one, and the other is still open."
+covers = ["E03-REQ-39", "E03-REQ-40", "E03-REQ-41", "E03-REQ-42", "E03-REQ-43", "E03-REQ-44", "E03-REQ-45", "E03-REQ-46", "E03-REQ-47", "E03-REQ-48", "E03-REQ-49", "E03-REQ-50"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-3, AD-4, AD-5, AD-10)"]
+after = [4]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Write notes at entry and exit"
+description = "The app asks for a note when the user is in a trade and again when it closes, over the chart. A reminder list of the user's own helps them remember what to write."
+verify = "Place a waiting order: nothing is asked. Skip ahead: replay stops as it fills and asks for the entry note. Skip again: replay stops as the trade closes and asks for the exit note. Both show in the other Chrome profile."
+covers = ["E03-REQ-51", "E03-REQ-52", "E03-REQ-53", "E03-REQ-54", "E03-REQ-55", "E03-REQ-56", "E03-REQ-57", "E03-REQ-58", "E03-REQ-59", "E03-REQ-60", "E03-REQ-61", "E03-REQ-62"]
+okrs = ["OKR-2"]
+invariants = ["INV-3", "INV-4", "INV-7"]
+context = ["_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md"]
+references = ["architecture — {project-root}/_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md, section Invariants and decisions (AD-1, AD-2, AD-8, AD-10)"]
+after = [5]
+hitl = false
+risk = "medium"
+refine = true
