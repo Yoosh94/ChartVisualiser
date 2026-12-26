@@ -42,7 +42,7 @@ it('does not send the old level again when the box is left after Enter', async (
   await act(async () => {
     useStore.setState({
       showTradePanel: true, adjustActiveTradeLevels: sent,
-      activeTrade: { id: 1, status: 'pending', direction: 'long', entryPrice: 100, stopLoss: 95, legs: [] } as unknown as Trade,
+      activeTrade: { uid: 't', status: 'pending', direction: 'long', entryPrice: 100, stopLoss: 95, legs: [] } as unknown as Trade,
     });
     root.render(<TradePanel />);
   });
@@ -54,7 +54,7 @@ it('does not send the old level again when the box is left after Enter', async (
   });
   await act(async () => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
   await act(async () => { box.blur(); });
-  expect(sent.mock.calls).toEqual([[{ stopLoss: 90 }]]);
+  expect(sent.mock.calls).toEqual([[{ stopLoss: 90 }, 't']]);
   await act(async () => root.unmount());
   page.remove();
 });

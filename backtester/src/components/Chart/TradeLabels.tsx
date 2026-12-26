@@ -1,0 +1,108 @@
+// A label for each open trade and waiting order, on every chart, beside its entry: which trade it is, and
+// closing it or cancelling its order there. Labels of entries close together are stacked, not overlaid.
+
+import { useMemo, useState, type CSSProperties } from 'react';
+import { useStore } from '../../store/useStore';
+import type { Trade } from '../../types';
+import { openTrades, stackTops, tradeLabel } from '../../utils/openTrades';
+import { playbookNameOf } from '../../utils/playbookStore';
+import { lastEnded } from '../../utils/replay';
+import { useSpot, type ChartRefs } from './levelDrag';
+
+const HEIGHT = 22;
+/** Under the instrument's name, in the chart's top left corner. */
+const TOP = 26;
+
+const box: CSSProperties = {
+  position: 'absolute', left: 6, height: HEIGHT - 2, display: 'flex', alignItems: 'center', gap: 4,
+  padding: '0 3px 0 6px', borderRadius: 4, background: 'rgba(14,14,14,0.94)', color: '#e0e0e0',
+  fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
+};
+const button: CSSProperties = {
+  border: '1px solid #555', borderRadius: 3, background: '#222', color: '#ddd', fontSize: 10, fontWeight: 700,
+  padding: '0 5px', height: 16, cursor: 'pointer',
+};
+
+export default function TradeLabels(refs: ChartRefs) {
+  const trades = useStore(s => s.trades);
+  const chosenUid = useStore(s => s.activeTrade?.uid);
+  const preview = useStore(s => s.levelPreview);
+  const playbooks = useStore(s => s.playbooks);
+  const lastPrice = useStore(s => lastEnded(s.candles, s.replayTime)?.close);
+  const drawingMode = useStore(s => s.drawingMode);
+  const picking = useStore(s => s.placement.step === 'entry');
+  const open = useMemo(() => openTrades(trades), [trades]);
+  const spot = useSpot(refs, open.map(t => (preview?.uid === t.uid ? preview.entryPrice : undefined) ?? t.entryPrice));
+  /** The trade whose exit price is being asked, and what has been typed. */
+  const [closing, setClosing] = useState<{ uid: string; typed: string | null } | null>(null);
+
+  if (!spot || !open.length) return null;
+  const tops = stackTops(spot.ys, HEIGHT, TOP, spot.plot);
+  // A drawing tool, or a click that places a new trade, goes through to the chart.
+  const pointerEvents = drawingMode || picking ? 'none' : 'auto';
+
+  const confirmClose = (trade: Trade) => {
+    const state = useStore.getState();
+    const last = lastEnded(state.candles, state.replayTime);
+    const price = closing?.typed === null ? last?.close : Number(closing?.typed);
+    if (!last || !price || !(price > 0)) return;
+    setClosing(null);
+    void state.manualCloseTrade(price, last.time, trade.uid);
+  };
+
+  return (
+    <div style={{ position: 'absolute', left: 0, top: 0, width: spot.width, height: spot.plot, overflow: 'hidden', pointerEvents: 'none', zIndex: 10 }}>
+      {open.map((trade, i) => {
+        const pending = trade.status === 'pending';
+        const color = trade.direction === 'long' ? '#4ade80' : '#f87171';
+        const asking = closing?.uid === trade.uid && !pending;
+        const text = tradeLabel(trade, playbookNameOf(trade, playbooks), open.length > 1 ? i + 1 : undefined);
+        const name = `${trade.direction} ${pending ? 'order' : 'trade'}`;
+        return (
+          <div
+            key={trade.uid} role="group" aria-label={text} data-label={trade.uid}
+            // Kept from the chart, which would pan or draw under it.
+            onMouseDown={e => { e.stopPropagation(); useStore.getState().chooseTrade(trade.uid); }}
+            style={{
+              ...box, top: tops[i], pointerEvents, border: `1px ${pending ? 'dashed' : 'solid'} ${color}`,
+              ...(open.length > 1 && trade.uid === chosenUid && { boxShadow: `0 0 0 1px ${color}` }),
+              // The one being closed is over any it has grown onto.
+              zIndex: asking ? 1 : 0,
+            }}
+          >
+            <span style={{ color }} title={text}>{text}</span>
+            {asking ? (
+              <>
+                <input
+                  aria-label="Exit price" type="number" step="any" autoFocus
+                  value={closing.typed ?? String(lastPrice ?? '')}
+                  onChange={e => setClosing({ uid: trade.uid, typed: e.target.value })}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') confirmClose(trade);
+                    if (e.key === 'Escape') setClosing(null);
+                  }}
+                  style={{ width: 76, height: 14, background: '#0d0d0d', border: '1px solid #555', borderRadius: 3, color: '#e0e0e0', fontSize: 11 }}
+                />
+                <button onClick={() => confirmClose(trade)} style={{ ...button, background: '#dc2626', color: '#fff' }}>
+                  Confirm
+                </button>
+                <button onClick={() => setClosing(null)} style={button}>Back</button>
+              </>
+            ) : (
+              <button
+                aria-label={pending ? `Cancel ${name}` : `Close ${name}`}
+                onClick={() => {
+                  if (pending) void useStore.getState().cancelOrder(trade.uid);
+                  else setClosing({ uid: trade.uid, typed: null });
+                }}
+                style={button}
+              >
+                {pending ? 'Cancel' : 'Close'}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

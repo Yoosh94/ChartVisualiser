@@ -3,6 +3,7 @@
 import type { ComponentProps } from 'react';
 import DraftBox from '../components/Chart/DraftBox';
 import TradeHandles from '../components/Chart/TradeHandles';
+import TradeLabels from '../components/Chart/TradeLabels';
 import { priceAtY, yOf } from './chartScale';
 
 export function FakeChart({ chartId = 'main', isPrimary = true }: { chartId?: string; isPrimary?: boolean }) {
@@ -16,6 +17,7 @@ export function FakeChart({ chartId = 'main', isPrimary = true }: { chartId?: st
   return (
     <div data-chart={chartId}>
       <TradeHandles chartRef={props.chartRef} seriesRef={props.seriesRef} containerRef={props.containerRef} />
+      <TradeLabels chartRef={props.chartRef} seriesRef={props.seriesRef} containerRef={props.containerRef} />
       <DraftBox {...props} />
     </div>
   );

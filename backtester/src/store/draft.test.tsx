@@ -409,14 +409,14 @@ describe('confirming', () => {
     expect(saved()).toMatchObject([{ status: 'active', entryPrice: 1.085, initialSize: 0.5 }]);
   });
 
-  it('is refused while a trade is open, and places one trade for two presses', async () => {
+  it('places one trade for two presses, and lets another be drawn while it is open', async () => {
     await open();
     await draw();
     await choose();
     await step(() => Promise.all([s().confirmPlacement(), s().confirmPlacement()]));
     expect(saved()).toHaveLength(1);
     await step(() => s().startPlacement('short'));
-    expect([s().placement.step, s().replayNotice!.text]).toEqual(['idle', expect.stringContaining('already open')]);
+    expect([s().placement.step, s().replayNotice]).toEqual(['entry', null]);
   });
 });
 
@@ -485,7 +485,7 @@ describe('a trade on every chart', () => {
     await showCharts();
     await long();
     await hold('left', 'stop', 95, 105);
-    expect(s().levelPreview).toEqual({ stopLoss: 105 });
+    expect(s().levelPreview).toEqual({ stopLoss: 105, uid: s().activeTrade!.uid });
     await step(() => s().revealToTime(10, 30));
     expect(saved()).toMatchObject([{ status: 'active', stopLoss: 95 }]);
     await release();

@@ -11,6 +11,7 @@ import DrawingToolbar from './Controls/DrawingToolbar';
 import AiPanel from './Ai/AiPanel';
 import ServerNotice from './ServerNotice';
 import { useStore } from '../store/useStore';
+import { justClosed, openTrades } from '../utils/openTrades';
 import { watchServer } from '../utils/serverStore';
 import { dbLoadSetting } from '../db/database';
 import { TIMEZONE_OPTIONS, formatInZone, formatUtcOffset } from '../utils/timezone';
@@ -78,7 +79,7 @@ export default function App() {
     type: 'win' | 'loss' | 'info';
     visible: boolean;
   } | null>(null);
-  const prevActiveTradeRef = useRef<ReturnType<typeof useStore.getState>['activeTrade']>(undefined);
+  const prevOpenRef = useRef<ReturnType<typeof useStore.getState>['trades']>([]);
   const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const backtest = useStore((s) => s.backtest);
@@ -119,8 +120,7 @@ export default function App() {
   const setShowStrategyBuilder = useStore((s) => s.setShowStrategyBuilder);
   const setShowSettings = useStore((s) => s.setShowSettings);
   const setShowAiPanel = useStore((s) => s.setShowAiPanel);
-  const activeTrade = useStore((s) => s.activeTrade);
-  const currentDayTrades = useStore((s) => s.currentDayTrades);
+  const trades = useStore((s) => s.trades);
   const splitView = useStore((s) => s.splitView);
   const mainTimeframe = useStore((s) => s.mainTimeframe);
 
@@ -276,40 +276,35 @@ export default function App() {
 
   // ---- Trade close notification ----
   useEffect(() => {
-    const prevTrade = prevActiveTradeRef.current;
-    prevActiveTradeRef.current = activeTrade;
+    const before = prevOpenRef.current;
+    prevOpenRef.current = openTrades(trades);
 
-    // Detect transition from non-null to null (trade just closed). One skip can both fill a waiting
-    // order and close it; an order the user closes by hand never traded, so it says nothing.
-    if (prevTrade && activeTrade === null) {
-      const lastClosed = currentDayTrades.find((t) => t.uid === prevTrade.uid && t.status === 'closed');
-      if (lastClosed && (prevTrade.status === 'active' || lastClosed.closeReason !== 'manual')) {
-        const pnlPts = lastClosed.pnl ?? 0;
-        const rMult = lastClosed.rMultiple ?? 0;
-        const isWin = pnlPts >= 0;
-        const sign = isWin ? '+' : '';
-        let reasonLabel = 'Closed';
-        if (lastClosed.closeReason === 'stop_loss') reasonLabel = 'Stop Loss Hit';
-        else if (lastClosed.closeReason === 'take_profit') reasonLabel = 'Take Profit Hit';
-        else if (lastClosed.closeReason === 'manual') reasonLabel = 'Manual Close';
-        else if (lastClosed.closeReason === 'timeout') reasonLabel = 'Timeout';
+    // One skip can both fill a waiting order and close it, and one minute can close several trades.
+    const closed = justClosed(before, trades);
+    if (!closed.length) return;
+    const signed = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
+    const reasons: Record<string, string> = {
+      stop_loss: 'Stop Loss Hit', take_profit: 'Take Profit Hit', manual: 'Manual Close', timeout: 'Timeout',
+    };
+    const results = closed.map(t =>
+      `${signed(t.pnl ?? 0)} pts (${signed(t.rMultiple ?? 0)}R) - ${reasons[t.closeReason ?? ''] ?? 'Closed'}`);
+    const message = closed.length === 1
+      ? `TRADE CLOSED: ${results[0]}`
+      : `${closed.length} TRADES CLOSED: ${closed.map((t, i) => `${t.direction.toUpperCase()} ${results[i]}`).join('; ')}`;
+    const isWin = closed.reduce((sum, t) => sum + (t.pnl ?? 0), 0) >= 0;
 
-        const message = `TRADE CLOSED: ${sign}${pnlPts.toFixed(2)} pts (${rMult >= 0 ? '+' : ''}${rMult.toFixed(2)}R) - ${reasonLabel}`;
-
-        // Clear any existing timer
-        if (notificationTimerRef.current) {
-          clearTimeout(notificationTimerRef.current);
-        }
-
-        setNotification({ message, type: isWin ? 'win' : 'loss', visible: true });
-
-        notificationTimerRef.current = setTimeout(() => {
-          setNotification(null);
-          notificationTimerRef.current = null;
-        }, 3000);
-      }
+    // Clear any existing timer
+    if (notificationTimerRef.current) {
+      clearTimeout(notificationTimerRef.current);
     }
-  }, [activeTrade, currentDayTrades]);
+
+    setNotification({ message, type: isWin ? 'win' : 'loss', visible: true });
+
+    notificationTimerRef.current = setTimeout(() => {
+      setNotification(null);
+      notificationTimerRef.current = null;
+    }, 3000);
+  }, [trades]);
 
   // ---- Why replay did not move ----
   useEffect(() => {

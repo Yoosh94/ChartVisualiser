@@ -1,10 +1,11 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { Fragment, useState, useMemo, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
 import TradeParts from './TradeParts';
 import { openR } from '../../../server/tradeResults.mjs';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
+import { justClosed, openTrades, tradeLabel } from '../../utils/openTrades';
 import type { Trade, TagDefinition } from '../../types';
 import { LOT_STEP, roundDownLots, sizeProblem } from '../../utils/lots';
 import { lastEnded } from '../../utils/replay';
@@ -248,8 +249,9 @@ function TradePanel() {
     setDefaultRR, setShowTradePanel,
     tagDefinitions, zoneTags, patternTags, interactionTags,
     addTagDefinition, removeTagDefinition,
-    currentDayTrades,
+    trades, chooseTrade,
   } = useStore();
+  const open = openTrades(trades);
 
   // The comment and tags of the draft are kept with it, to be saved when it is confirmed on a chart.
   const comment = placement.comment ?? '';
@@ -275,46 +277,56 @@ function TradePanel() {
   const [reentrySize, setReentrySize] = useState('0.5');
   const [reentryComment, setReentryComment] = useState('');
 
-  // Last closed trade display
-  const [lastClosedTrade, setLastClosedTrade] = useState<Trade | null>(null);
+  // Last closed trades display: several can close in one minute
+  const [lastClosed, setLastClosed] = useState<Trade[]>([]);
   const [closedTradeCountdown, setClosedTradeCountdown] = useState(0);
-  const prevActiveTradeRef = useRef<Trade | null>(null);
+  const prevOpenRef = useRef<Trade[]>([]);
   /** Whether the entries and exits are shown. */
   const [showParts, setShowParts] = useState(false);
 
-  // When activeTrade transitions from non-null to null, capture the last closed trade
+  // When an open trade closes, capture it
   useEffect(() => {
-    const prev = prevActiveTradeRef.current;
-    prevActiveTradeRef.current = activeTrade;
+    const before = prevOpenRef.current;
+    prevOpenRef.current = openTrades(trades);
 
-    // One skip can both fill a waiting order and close it. An order closed by hand never traded.
-    if (prev && activeTrade === null) {
-      const lastClosed = currentDayTrades.find(t => t.uid === prev.uid && t.status === 'closed');
-      if (lastClosed && (prev.status === 'active' || lastClosed.closeReason !== 'manual')) {
-        setLastClosedTrade(lastClosed);
-        setClosedTradeCountdown(5);
-        setShowParts(false);   // or a card expanded before would never count down
-      }
+    const closed = justClosed(before, trades);
+    if (closed.length) {
+      setLastClosed(closed);
+      setClosedTradeCountdown(5);
+      setShowParts(false);   // or a card expanded before would never count down
     }
-  }, [activeTrade, currentDayTrades]);
+  }, [trades]);
+
+  // A dialog, and what was typed in it, belongs to the trade it was opened for. Another can be chosen
+  // while it is open, also by replay closing this one. Reset while rendering, so that no dialog is ever
+  // shown over a trade it was not opened for.
+  const chosenUid = activeTrade?.uid;
+  const [dialogsFor, setDialogsFor] = useState(chosenUid);
+  if (dialogsFor !== chosenUid) {
+    setDialogsFor(chosenUid);
+    setShowCloseDialog(false);
+    setShowPartialDialog(false);
+    setShowReentryDialog(false);
+    setShowParts(false);
+  }
 
   // Countdown timer for last closed trade display. It waits while the trade is expanded.
   useEffect(() => {
     if (showParts && closedTradeCountdown > 0) return;
     if (closedTradeCountdown <= 0) {
-      if (lastClosedTrade) setLastClosedTrade(null);
+      if (lastClosed.length) setLastClosed([]);
       return;
     }
     const timer = setTimeout(() => {
       setClosedTradeCountdown(prev => prev - 1);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [closedTradeCountdown, lastClosedTrade, showParts]);
+  }, [closedTradeCountdown, lastClosed, showParts]);
 
   const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
   // Replay can go back while the result of the last trade is still up.
-  const resultHasHappened = useStore((s) => !s.openBacktest || !lastClosedTrade
-    || tradeAsOf(lastClosedTrade, s.replayTime)?.status === 'closed');
+  const replayTime = useStore((s) => s.replayTime);
+  const results = lastClosed.filter((t) => !openBacktest || tradeAsOf(t, replayTime)?.status === 'closed');
 
   // Active trade live calculations
   const liveStats = useMemo(() => {
@@ -343,7 +355,7 @@ function TradePanel() {
     if (!lastCandle) return;
     const exitPrice = manualExitPrice ? parseFloat(manualExitPrice) : lastCandle.close;
     if (isNaN(exitPrice) || exitPrice <= 0) return;
-    await manualCloseTrade(exitPrice, lastCandle.time);
+    await manualCloseTrade(exitPrice, lastCandle.time, activeTrade?.uid);
     setShowCloseDialog(false);
     setManualExitPrice('');
   };
@@ -361,7 +373,7 @@ function TradePanel() {
     const price = parseFloat(partialExitPrice);
     const size = parseFloat(partialExitSize);
     if (isNaN(price) || isNaN(size) || price <= 0 || size <= 0) return;
-    await partialExitTrade(price, lastCandle.time, size, partialExitComment || undefined);
+    await partialExitTrade(price, lastCandle.time, size, partialExitComment || undefined, activeTrade?.uid);
     // One too small is refused with a message, so keep what was typed.
     if (activeTrade && size < activeTrade.currentSize && sizeProblem(size)) return;
     setShowPartialDialog(false);
@@ -381,7 +393,7 @@ function TradePanel() {
     const price = parseFloat(reentryPrice);
     const size = parseFloat(reentrySize);
     if (isNaN(price) || isNaN(size) || price <= 0 || size <= 0) return;
-    await reenterTrade(price, lastCandle.time, size, reentryComment || undefined);
+    await reenterTrade(price, lastCandle.time, size, reentryComment || undefined, activeTrade?.uid);
     if (sizeProblem(size)) return;
     setShowReentryDialog(false);
   };
@@ -392,7 +404,6 @@ function TradePanel() {
   const riskAmount = openBacktest?.riskAmount;
   const hasActiveTrade = activeTrade != null && activeTrade.status === 'active';
   const hasPendingTrade = activeTrade != null && activeTrade.status === 'pending';
-  const hasAnyTrade = hasActiveTrade || hasPendingTrade;
   const canPartialExit = hasActiveTrade && activeTrade!.currentSize > 0;
   const canReenter = hasActiveTrade && activeTrade!.currentSize < activeTrade!.initialSize;
 
@@ -410,6 +421,8 @@ function TradePanel() {
   return (
     <>
     <style>{`
+      /* A card must keep its height in the scrolling column, not be squashed to fit. */
+      .trade-panel-body > * { flex-shrink: 0; }
       @keyframes tradePanelPulseDot {
         0%, 100% { opacity: 1; transform: scale(1); }
         50% { opacity: 0.4; transform: scale(0.75); }
@@ -438,26 +451,26 @@ function TradePanel() {
       </div>
 
       {/* Scrollable body */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
+      <div className="trade-panel-body" style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column' }}>
 
-        {/* ===== Last Closed Trade Result ===== */}
-        {!hasAnyTrade && lastClosedTrade && resultHasHappened && (
-          <div style={{
+        {/* ===== Last Closed Trade Results ===== */}
+        {results.map((closedTrade) => (
+          <div key={closedTrade.uid} style={{
             marginBottom: 16,
-            border: `2px solid ${(lastClosedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red}`,
+            border: `2px solid ${(closedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red}`,
             borderRadius: 8,
             overflow: 'hidden',
           }}>
             <div style={{
               padding: '10px 12px',
-              background: (lastClosedTrade.pnl ?? 0) >= 0
+              background: (closedTrade.pnl ?? 0) >= 0
                 ? 'rgba(74, 222, 128, 0.15)'
                 : 'rgba(248, 113, 113, 0.15)',
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
             }}>
               <span style={{
                 fontSize: 13, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1,
-                color: (lastClosedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red,
+                color: (closedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red,
               }}>
                 TRADE CLOSED
               </span>
@@ -470,55 +483,71 @@ function TradePanel() {
               <div style={{ textAlign: 'center', marginBottom: 10 }}>
                 <span style={{
                   fontSize: 14, fontWeight: 700,
-                  color: lastClosedTrade.closeReason === 'stop_loss' ? colors.red
-                    : lastClosedTrade.closeReason === 'take_profit' ? colors.green
-                    : lastClosedTrade.closeReason === 'manual' ? colors.blue
+                  color: closedTrade.closeReason === 'stop_loss' ? colors.red
+                    : closedTrade.closeReason === 'take_profit' ? colors.green
+                    : closedTrade.closeReason === 'manual' ? colors.blue
                     : colors.muted,
                 }}>
-                  {lastClosedTrade.closeReason === 'stop_loss' ? 'Stop Loss Hit'
-                    : lastClosedTrade.closeReason === 'take_profit' ? 'Take Profit Hit'
-                    : lastClosedTrade.closeReason === 'manual' ? 'Manual Close'
-                    : lastClosedTrade.closeReason === 'timeout' ? 'Timeout'
+                  {closedTrade.closeReason === 'stop_loss' ? 'Stop Loss Hit'
+                    : closedTrade.closeReason === 'take_profit' ? 'Take Profit Hit'
+                    : closedTrade.closeReason === 'manual' ? 'Manual Close'
+                    : closedTrade.closeReason === 'timeout' ? 'Timeout'
                     : 'Closed'}
                 </span>
               </div>
 
               <StatRow label="P&L"
-                value={`${(lastClosedTrade.pnl ?? 0) >= 0 ? '+' : ''}${(lastClosedTrade.pnl ?? 0).toFixed(2)} pts`}
-                color={(lastClosedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red} />
+                value={`${(closedTrade.pnl ?? 0) >= 0 ? '+' : ''}${(closedTrade.pnl ?? 0).toFixed(2)} pts`}
+                color={(closedTrade.pnl ?? 0) >= 0 ? colors.green : colors.red} />
               <StatRow label="R-Multiple"
-                value={`${(lastClosedTrade.rMultiple ?? 0) >= 0 ? '+' : ''}${(lastClosedTrade.rMultiple ?? 0).toFixed(2)}R`}
-                color={(lastClosedTrade.rMultiple ?? 0) >= 0 ? colors.green : colors.red} />
+                value={`${(closedTrade.rMultiple ?? 0) >= 0 ? '+' : ''}${(closedTrade.rMultiple ?? 0).toFixed(2)}R`}
+                color={(closedTrade.rMultiple ?? 0) >= 0 ? colors.green : colors.red} />
               <StatRow label="Max RR"
-                value={`${(lastClosedTrade.maxRR ?? 0).toFixed(2)}R`}
+                value={`${(closedTrade.maxRR ?? 0).toFixed(2)}R`}
                 color={colors.blue} />
               <StatRow label="Potential Max RR"
-                value={`${(lastClosedTrade.potentialMaxRR ?? lastClosedTrade.maxRR ?? 0).toFixed(2)}R`}
+                value={`${(closedTrade.potentialMaxRR ?? closedTrade.maxRR ?? 0).toFixed(2)}R`}
                 color={colors.purple} />
               <StatRow label="Duration"
-                value={formatDuration(lastClosedTrade.duration ?? 0)} />
+                value={formatDuration(closedTrade.duration ?? 0)} />
 
               <button onClick={() => setShowParts(!showParts)} aria-expanded={showParts} style={partsToggle}>
                 {showParts ? '▾' : '▸'} Entries and exits
               </button>
-              {showParts && <TradeParts trade={lastClosedTrade} />}
+              {showParts && <TradeParts trade={closedTrade} />}
 
               {/* Show trade tags on closed trade */}
-              {lastClosedTrade.metadata && (
+              {closedTrade.metadata && (
                 <div style={{ marginTop: 6 }}>
-                  <TagDisplay label="Entry Zones" labelColor={colors.green} tagIds={lastClosedTrade.metadata.entryZoneTags || []} allTags={zoneTags} />
-                  <TagDisplay label="Exit Zones" labelColor={colors.red} tagIds={lastClosedTrade.metadata.exitZoneTags || []} allTags={zoneTags} />
-                  <TagDisplay label="Patterns" labelColor={colors.blue} tagIds={lastClosedTrade.metadata.patternTags || []} allTags={patternTags} />
-                  <TagDisplay label="Interactions" labelColor={colors.pink} tagIds={lastClosedTrade.metadata.interactionTags || []} allTags={interactionTags} />
+                  <TagDisplay label="Entry Zones" labelColor={colors.green} tagIds={closedTrade.metadata.entryZoneTags || []} allTags={zoneTags} />
+                  <TagDisplay label="Exit Zones" labelColor={colors.red} tagIds={closedTrade.metadata.exitZoneTags || []} allTags={zoneTags} />
+                  <TagDisplay label="Patterns" labelColor={colors.blue} tagIds={closedTrade.metadata.patternTags || []} allTags={patternTags} />
+                  <TagDisplay label="Interactions" labelColor={colors.pink} tagIds={closedTrade.metadata.interactionTags || []} allTags={interactionTags} />
                 </div>
               )}
             </div>
+          </div>
+        ))}
+
+        {/* ===== Which of several open trades is shown below ===== */}
+        {open.length > 1 && (
+          <div role="group" aria-label="Open trades" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 12 }}>
+            {open.map((trade, i) => (
+              <button key={trade.uid} onClick={() => chooseTrade(trade.uid)} aria-pressed={trade.uid === chosenUid}
+                style={{
+                  ...smallButton, textAlign: 'left', background: trade.uid === chosenUid ? colors.border : 'transparent',
+                  color: trade.direction === 'long' ? colors.green : colors.red,
+                  border: `1px ${trade.status === 'pending' ? 'dashed' : 'solid'} ${trade.uid === chosenUid ? colors.text : colors.border}`,
+                }}>
+                {tradeLabel(trade, playbookNameOf(trade, playbooks), i + 1)}
+              </button>
+            ))}
           </div>
         )}
 
         {/* ===== Pending Order Display ===== */}
         {hasPendingTrade && activeTrade && (
-          <div style={{
+          <div key={activeTrade.uid} style={{
             marginBottom: 16, border: `2px dashed ${colors.orange}`, borderRadius: 8, overflow: 'hidden',
           }}>
             <div style={{
@@ -553,9 +582,9 @@ function TradePanel() {
                 color={colors.orange} />
               <PriceRow label="Entry Price" value={activeTrade.entryPrice} />
               <PriceRow label="Stop Loss" value={activeTrade.stopLoss} color={colors.red}
-                editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val })} />
+                editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val }, activeTrade.uid)} />
               <PriceRow label="Take Profit" value={activeTrade.takeProfit} color={colors.green}
-                editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val })} />
+                editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val }, activeTrade.uid)} />
               {activeTradePlaybook}
               <Divider />
               <div style={{ fontSize: 12, color: colors.muted, fontStyle: 'italic' }}>
@@ -572,7 +601,7 @@ function TradePanel() {
 
         {/* ===== Active Trade Display ===== */}
         {hasActiveTrade && activeTrade && (
-          <>
+          <Fragment key={activeTrade.uid}>
             {/* Status banner */}
             <div style={{
               padding: '10px 12px',
@@ -620,9 +649,9 @@ function TradePanel() {
             <PriceRow label="Entry" value={activeTrade.entryPrice} />
             <PriceRow label="Weighted Entry" value={activeTrade.weightedEntryPrice} color={colors.blue} />
             <PriceRow label="Stop Loss" value={activeTrade.stopLoss} color={colors.red}
-              editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val })} />
+              editable onChange={(val) => adjustActiveTradeLevels({ stopLoss: val }, activeTrade.uid)} />
             <PriceRow label="Take Profit" value={activeTrade.takeProfit} color={colors.green}
-              editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val })} />
+              editable onChange={(val) => adjustActiveTradeLevels({ takeProfit: val }, activeTrade.uid)} />
 
             <Divider />
 
@@ -818,12 +847,11 @@ function TradePanel() {
                 </div>
               </div>
             )}
-          </>
+          </Fragment>
         )}
 
         {/* ===== Placement Flow ===== */}
-        {!hasAnyTrade && (
-          <>
+        <div style={{ order: isPlacing ? -1 : 0, marginTop: !isPlacing && open.length ? 16 : 0 }}>
             {placement.step === 'idle' && (
               <>
                 <div style={{ marginBottom: 12, fontSize: 13, color: colors.muted }}>Start a new trade:</div>
@@ -971,8 +999,7 @@ function TradePanel() {
                 </div>
               </>
             )}
-          </>
-        )}
+        </div>
       </div>
     </div>
     </>

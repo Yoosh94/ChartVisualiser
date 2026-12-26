@@ -3,13 +3,13 @@
 
 import type { AutoscaleInfo } from 'lightweight-charts';
 import type { Trade, TradePlacement } from '../types';
+import { isOpen } from './openTrades';
 
-/** The levels a price scale must hold: the open trade's or waiting order's, and the draft's. */
-export function levelsToShow(trade: Trade | null, placement: TradePlacement): number[] {
-  const open = trade && (trade.status === 'active' || trade.status === 'pending') ? trade : null;
-  const draft = placement.step === 'draft' ? placement : null;
-  return [open, draft]
-    .flatMap(t => (t ? [t.entryPrice, t.stopLoss, t.takeProfit] : []))
+/** The levels a price scale must hold: the open trades' and waiting orders', and the draft's. */
+export function levelsToShow(trades: Trade[], placement: TradePlacement): number[] {
+  const draft = placement.step === 'draft' ? [placement] : [];
+  return [...trades.filter(isOpen), ...draft]
+    .flatMap(t => [t.entryPrice, t.stopLoss, t.takeProfit])
     .filter((price): price is number => !!price);
 }
 

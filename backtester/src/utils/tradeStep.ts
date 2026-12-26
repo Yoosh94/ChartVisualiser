@@ -1,10 +1,10 @@
-// What passing minutes do to the open trade or waiting order. Every way of moving replay forward
+// What passing minutes do to the open trades and waiting orders. Every way of moving replay forward
 // uses this, so one skip and many single steps give the same result.
 
 import type { Candle, Trade } from '../types';
 import { checkTradeHit, closeTrade, fillOrder, updateTradeExcursions } from './tradeCalculations';
 
-/** Check one minute, in order: fill, then stop, then target. */
+/** Check one minute of one open trade or order, in order: fill, then stop, then target. */
 function passMinute(trade: Trade, candle: Candle): Trade {
   let open = trade;
   if (open.status === 'pending') {
@@ -21,14 +21,16 @@ function passMinute(trade: Trade, candle: Candle): Trade {
 }
 
 /**
- * Check an open trade against candles[from] up to, but not including, candles[to]. `end` is where
- * replay may move to: just past the candle that closed the trade, or `to`.
+ * Check the open trades and waiting orders against candles[from] up to, but not including, candles[to],
+ * minute by minute, all of them together. `end` is where replay may move to: just past the first candle
+ * that closes any of them, or `to`. Every one has then been checked up to there. `trades` come back in
+ * the order given, one that nothing happened to as the same object.
  */
-export function passMinutes(trade: Trade, candles: Candle[], from: number, to: number): { trade: Trade; end: number } {
-  let current = trade;
+export function passMinutes(trades: Trade[], candles: Candle[], from: number, to: number): { trades: Trade[]; end: number } {
+  let current = trades;
   for (let i = from; i < to; i++) {
-    current = passMinute(current, candles[i]);
-    if (current.status === 'closed') return { trade: current, end: i + 1 };
+    current = current.map(trade => passMinute(trade, candles[i]));
+    if (current.some(trade => trade.status === 'closed')) return { trades: current, end: i + 1 };
   }
-  return { trade: current, end: to };
+  return { trades: current, end: to };
 }

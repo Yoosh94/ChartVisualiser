@@ -1,5 +1,6 @@
 import { useStore } from '../../store/useStore';
 import { reached } from '../../utils/drawings';
+import { openTrades } from '../../utils/openTrades';
 import { formatInZone } from '../../utils/timezone';
 
 interface AnalyzeContext {
@@ -31,10 +32,10 @@ export function gatherContext(): AnalyzeContext {
     return `${b.label || 'zone'} ${lo}-${hi}${tags}, drawn from ${clock(b.startTime)}`;
   });
 
-  const at = s.activeTrade;
-  const activeTrade = at
-    ? `${at.direction} entry ${at.entryPrice} at ${clock(at.entryTime)}, SL ${at.stopLoss}, TP ${at.takeProfit ?? '?'} (${at.status})`
-    : null;
+  // Every open trade and waiting order.
+  const activeTrade = openTrades(s.trades)
+    .map(at => `${at.direction} entry ${at.entryPrice} at ${clock(at.entryTime)}, SL ${at.stopLoss}, TP ${at.takeProfit ?? '?'} (${at.status})`)
+    .join('; ') || null;
   const st = s.playbookStats?.[0];
   const stats = st
     ? `${st.totalTrades} trades, win rate ${st.winRate.toFixed(0)}%, expectancy ${st.expectancy?.toFixed(2)}R`
