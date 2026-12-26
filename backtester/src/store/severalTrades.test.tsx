@@ -194,6 +194,37 @@ describe('several trades at once', () => {
   });
 });
 
+describe('a level typed in the side panel', () => {
+  it.each(['label', 'line'])('is saved when another trade is chosen by its %s on a chart', async (by) => {
+    await start();
+    const a = await place('long', 90, 120);
+    const b = await place('long', 91, 121);
+    await show();
+    await step(() => s().chooseTrade(a));
+    const input = [...page.querySelectorAll('input')].find(i => i.value === '90')!;
+    await act(async () => input.focus());
+    await type(input, '85');
+    const target = by === 'label' ? label('main', b) : chart('main').querySelector<HTMLElement>(`[data-trade="${b}"]`)!;
+    await step(() => {
+      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect([s().activeTrade!.uid, trade(a).stopLoss, trade(b).stopLoss]).toEqual([b, 85, 91]);
+  });
+
+  it('leaves a long label inside the pane, with its buttons in full', async () => {
+    await start();
+    const a = await place('long', 90, 120);
+    await show();
+    await click(button(label('main', a), 'Close'));
+    const box = label('main', a);
+    expect([box.style.maxWidth, box.style.boxSizing]).toEqual(['588px', 'border-box']);
+    const text = box.firstChild as HTMLElement;
+    expect([text.style.overflow, text.style.textOverflow, text.style.minWidth]).toEqual(['hidden', 'ellipsis', '0']);
+    for (const control of box.querySelectorAll<HTMLElement>('input, button')) expect(control.style.flexShrink).toBe('0');
+  });
+});
+
 describe('replay with several trades', () => {
   it('stops at the first minute that closes one, and again at the next', async () => {
     await start({ '10:12': [105, 100], '10:40': [110, 100] });

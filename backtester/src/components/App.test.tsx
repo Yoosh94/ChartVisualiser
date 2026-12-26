@@ -36,3 +36,19 @@ it('offers Auto at the end of a day, as Step, unless it is the last one', async 
   expect(await disabled(1, 10)).toEqual([true, true]);
   await act(async () => root.unmount());
 });
+
+it('gives each of several closes its own line', async () => {
+  const page = document.createElement('div');
+  const root = createRoot(page);
+  await act(async () => { root.render(<App />); });
+  const open = (['long', 'short'] as const).map(direction => ({ uid: direction, direction, status: 'active', entryPrice: 100, stopLoss: 90, currentSize: 1 }));
+  const show = (trades: object[]) => act(async () => useStore.setState({
+    backtest: { ...initial.backtest, isActive: true }, trades: trades as never,
+  }));
+  await show(open);
+  await show(open.map(t => ({ ...t, status: 'closed', closeReason: 'manual', pnl: 1, rMultiple: 1 })));
+  const notice = [...page.querySelectorAll('div')].find(d => !d.childElementCount && d.textContent!.startsWith('2 TRADES CLOSED'))!;
+  expect(notice.textContent).toBe('2 TRADES CLOSED:\nLONG +1.00 pts (+1.00R) - Manual Close\nSHORT +1.00 pts (+1.00R) - Manual Close');
+  expect(notice.style.whiteSpace).toBe('pre-line');
+  await act(async () => root.unmount());
+});

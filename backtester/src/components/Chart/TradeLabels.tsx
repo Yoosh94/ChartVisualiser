@@ -7,20 +7,20 @@ import type { Trade } from '../../types';
 import { openTrades, stackTops, tradeLabel } from '../../utils/openTrades';
 import { playbookNameOf } from '../../utils/playbookStore';
 import { lastEnded } from '../../utils/replay';
-import { useSpot, type ChartRefs } from './levelDrag';
+import { leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
 
 const HEIGHT = 22;
 /** Under the instrument's name, in the chart's top left corner. */
 const TOP = 26;
 
-const box: CSSProperties = {
-  position: 'absolute', left: 6, height: HEIGHT - 2, display: 'flex', alignItems: 'center', gap: 4,
+const box = {
+  position: 'absolute', left: 6, boxSizing: 'border-box', height: HEIGHT - 2, display: 'flex', alignItems: 'center', gap: 4,
   padding: '0 3px 0 6px', borderRadius: 4, background: 'rgba(14,14,14,0.94)', color: '#e0e0e0',
   fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
-};
+} satisfies CSSProperties;
 const button: CSSProperties = {
   border: '1px solid #555', borderRadius: 3, background: '#222', color: '#ddd', fontSize: 10, fontWeight: 700,
-  padding: '0 5px', height: 16, cursor: 'pointer',
+  padding: '0 5px', height: 16, cursor: 'pointer', flexShrink: 0,
 };
 
 export default function TradeLabels(refs: ChartRefs) {
@@ -62,15 +62,19 @@ export default function TradeLabels(refs: ChartRefs) {
           <div
             key={trade.uid} role="group" aria-label={text} data-label={trade.uid}
             // Kept from the chart, which would pan or draw under it.
-            onMouseDown={e => { e.stopPropagation(); useStore.getState().chooseTrade(trade.uid); }}
+            onMouseDown={e => {
+              e.stopPropagation();
+              leaveTypedBox(e.currentTarget);
+              useStore.getState().chooseTrade(trade.uid);
+            }}
             style={{
-              ...box, top: tops[i], pointerEvents, border: `1px ${pending ? 'dashed' : 'solid'} ${color}`,
+              ...box, maxWidth: spot.width - 2 * box.left, top: tops[i], pointerEvents, border: `1px ${pending ? 'dashed' : 'solid'} ${color}`,
               ...(open.length > 1 && trade.uid === chosenUid && { boxShadow: `0 0 0 1px ${color}` }),
               // The one being closed is over any it has grown onto.
               zIndex: asking ? 1 : 0,
             }}
           >
-            <span style={{ color }} title={text}>{text}</span>
+            <span style={{ color, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }} title={text}>{text}</span>
             {asking ? (
               <>
                 <input
@@ -81,7 +85,7 @@ export default function TradeLabels(refs: ChartRefs) {
                     if (e.key === 'Enter') confirmClose(trade);
                     if (e.key === 'Escape') setClosing(null);
                   }}
-                  style={{ width: 76, height: 14, background: '#0d0d0d', border: '1px solid #555', borderRadius: 3, color: '#e0e0e0', fontSize: 11 }}
+                  style={{ width: 76, flexShrink: 0, height: 14, background: '#0d0d0d', border: '1px solid #555', borderRadius: 3, color: '#e0e0e0', fontSize: 11 }}
                 />
                 <button onClick={() => confirmClose(trade)} style={{ ...button, background: '#dc2626', color: '#fff' }}>
                   Confirm

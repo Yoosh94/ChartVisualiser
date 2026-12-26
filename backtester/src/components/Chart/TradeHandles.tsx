@@ -6,7 +6,7 @@ import { useStore } from '../../store/useStore';
 import { openTrades } from '../../utils/openTrades';
 import { roundPrice } from '../../utils/tradeDraft';
 import type { TradeLevels } from '../../utils/tradeLevels';
-import { dragPrice, useSpot, type ChartRefs } from './levelDrag';
+import { dragPrice, leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
 
 const LEVELS = [
   { key: 'takeProfit', name: 'target', color: '#22c55e' },
@@ -49,6 +49,7 @@ export default function TradeHandles(refs: ChartRefs) {
             let levels: TradeLevels | null = null;
             if (event.button === 0) {
               setDragged(id);
+              leaveTypedBox(event.currentTarget);
               chooseTrade(uid);
             }
             dragPrice(event, refs, price => {

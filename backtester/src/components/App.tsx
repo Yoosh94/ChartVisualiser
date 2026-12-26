@@ -290,7 +290,7 @@ export default function App() {
       `${signed(t.pnl ?? 0)} pts (${signed(t.rMultiple ?? 0)}R) - ${reasons[t.closeReason ?? ''] ?? 'Closed'}`);
     const message = closed.length === 1
       ? `TRADE CLOSED: ${results[0]}`
-      : `${closed.length} TRADES CLOSED: ${closed.map((t, i) => `${t.direction.toUpperCase()} ${results[i]}`).join('; ')}`;
+      : [`${closed.length} TRADES CLOSED:`, ...closed.map((t, i) => `${t.direction.toUpperCase()} ${results[i]}`)].join('\n');
     const isWin = closed.reduce((sum, t) => sum + (t.pnl ?? 0), 0) >= 0;
 
     // Clear any existing timer
@@ -804,7 +804,12 @@ export default function App() {
                   color: '#fff',
                   background: notification.type === 'win' ? C.green : notification.type === 'loss' ? C.red : C.blue,
                   boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
-                  whiteSpace: 'nowrap',
+                  // One line for each of several closes, and wrapped where the chart is narrower.
+                  whiteSpace: 'pre-line',
+                  width: 'max-content',
+                  maxWidth: 'calc(100% - 16px)',
+                  boxSizing: 'border-box',
+                  textAlign: 'center',
                   pointerEvents: 'none',
                   animation: 'fadeIn 0.2s ease-out',
                 }}

@@ -27,3 +27,9 @@ it('marks each entry, addition, partial close and exit once replay has reached i
   expect(marked(600)).toEqual(['L x1.00 @ 100.00']);
   expect(marked(60)).toEqual([]);
 });
+
+it('leaves out markers from before the first candle of the pane, which the library would move onto it', () => {
+  const from = (first: number) => tradeMarkers([managed()], 1860, t => t as Time, 2, colors, first).map(m => m.time);
+  expect(from(60)).toEqual([60, 600, 1200, 1800]);
+  expect(from(1200)).toEqual([1200, 1800]);
+});

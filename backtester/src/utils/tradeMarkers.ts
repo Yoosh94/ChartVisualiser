@@ -8,10 +8,11 @@ export interface MarkerColors { entry: string; up: string; down: string }
 
 /**
  * The markers of what replay has reached of these trades. `toChart` places a UTC time on the chart, and
- * `precision` is how many decimals prices are shown to.
+ * `precision` is how many decimals prices are shown to. `from` is the pane's first candle, on the chart.
  */
 export function tradeMarkers(
   trades: Trade[], replayTime: number, toChart: (time: number) => Time, precision: number, colors: MarkerColors,
+  from = -Infinity,
 ): SeriesMarker<Time>[] {
   const markers: SeriesMarker<Time>[] = [];
   // An action has happened once the minute it was in has ended, also on a day with no candle shown yet.
@@ -72,5 +73,6 @@ export function tradeMarkers(
       });
     });
   }
-  return markers;
+  // The library would move an earlier one onto the first candle.
+  return markers.filter(marker => (marker.time as unknown as number) >= from);
 }

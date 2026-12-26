@@ -59,6 +59,13 @@ export function useSpot({ chartRef, seriesRef, containerRef }: ChartRefs, prices
   return spot?.ys.length === prices.length ? spot : null;
 }
 
+/** Leave the box being typed in, which saves what is in it, before choosing another trade takes it away.
+ *  A press on a chart may not move the focus by itself. */
+export function leaveTypedBox(pressed: Element): void {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && !pressed.contains(focused)) focused.blur();
+}
+
 /** Drag from a mouse press: the chart holds still, `move` is told the price under the pointer and the one
  *  pressed, and `release` is called when the button is let go. */
 export function dragPrice(

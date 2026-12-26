@@ -633,7 +633,6 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     () => open.map((t) => (t.uid === levelPreview?.uid ? { ...t, ...levelPreview } : t)),
     [open, levelPreview],
   );
-  const currentDayTrades = useStore((s) => s.currentDayTrades);
   const isActive = useStore((s) => s.backtest.isActive);
 
   const placeDraft = useStore((s) => s.placeDraft);
@@ -1484,7 +1483,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       });
     }
 
-    markers.push(...tradeMarkers(currentDayTrades, replayTime, toChart, priceFormat.precision, COLORS));
+    // Every trade of the backtest: longer charts still show the candles of earlier days.
+    markers.push(...tradeMarkers(trades, replayTime, toChart, priceFormat.precision, COLORS, allCandles[0]?.time ?? Infinity));
 
     // Sort markers by time (required by lightweight-charts).
     markers.sort((a, b) => (a.time as unknown as number) - (b.time as unknown as number));
@@ -1495,7 +1495,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     } else {
       markersPluginRef.current = LightweightCharts.createSeriesMarkers(series, markers);
     }
-  }, [currentDayTrades, replayTime, previousDaysCandles, visibleCandles, showTradeOverlay, axis, timeframe, dayStartHour, priceFormat.precision]);
+  }, [trades, replayTime, allCandles, previousDaysCandles, visibleCandles, showTradeOverlay, axis, timeframe, dayStartHour, priceFormat.precision]);
 
   // --------------------------------------------------------------------------
   // EMA overlays

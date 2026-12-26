@@ -29,7 +29,7 @@ Tests: S = `backtester/src/store/severalTrades.test.tsx` (stand-in charts), M = 
 | E03-REQ-47 | `utils/tradeStep.ts` | S "ends every trade the same way" (one skip, single steps, auto-play) | Live: the waiting order had filled when replay stopped |
 | E03-REQ-48 | `store/useStore.ts:1671` | S "brings them all back in the other profile" | Live: after the first stop, a second browser context showed the two open trades |
 | E03-REQ-49 | `store/useStore.ts:1815` | S "refuses to go back" | Live: "Close or cancel all 3 open trades and waiting orders before going back." |
-| E03-REQ-50 | `utils/tradeMarkers.ts`, `ChartContainer.tsx:1487` | M | Live: arrows on all three panes. Going back between actions was NOT VERIFIED live |
+| E03-REQ-50 | `utils/tradeMarkers.ts`, `ChartContainer.tsx` (markers effect) | M | Live, before the review fixes: arrows on all three panes. Arrows of earlier days NOT VERIFIED live. Going back between actions was NOT VERIFIED live |
 | INV-1 | no change to saved times | full suite | Passed |
 | INV-3 | markers go through `tradeAsOf` and the replay time | M | Passed |
 | INV-4 | saved through `saveBacktest`, all changed trades in one call | S | Live: the second context read the same trades |
@@ -42,9 +42,18 @@ Tests: S = `backtester/src/store/severalTrades.test.tsx` (stand-in charts), M = 
 - Ruling: with more than one open, labels, the panel list and the price lines carry a number (order of placing), so that two alike can be told apart. The numbers move up when one closes.
 - Ruling: a label shows with one trade open too, so that it can be closed from a chart.
 - Ruling: Close on a label asks for the price there. It follows the last price until one is typed. Cancel acts at once, as in the panel.
-- Ruling: markers cover the same trades as before (the current day's), now on every chart. "Today" stays on the primary chart only.
+- Ruling: markers cover every trade of the open backtest, on every chart, from each chart's first candle. "Today" stays on the primary chart only.
 - Ruling: while a click to place a trade is awaited, or a drawing tool is on, labels and handles let the pointer through.
 - Ruling: the AI analysis context names every open trade and order.
+
+## Review fixes
+
+Checked by `npm test` (703 passed), `npx tsc -b` (clean) and `npm run lint` (the same 11 problems). Not checked live.
+
+- Arrows of earlier days' trades no longer vanish from longer charts; those before a chart's first candle are left out (M). `currentDayTrades` is no longer read by the charts.
+- A level typed in the side panel is saved when another trade is chosen from a chart (S).
+- A long label stays inside a narrow chart: its text is cut with an ellipsis, its buttons are not (S, styles only).
+- The notice for several closes has one line for each (`components/App.test.tsx`).
 
 ## Known limits
 
