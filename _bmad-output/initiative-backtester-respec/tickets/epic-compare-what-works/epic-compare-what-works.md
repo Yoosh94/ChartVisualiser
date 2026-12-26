@@ -58,6 +58,6 @@ The user sees which combinations have worked and decides how much to risk on eac
 ## Notes
 
 - Decision: 2026-12-26, the playbook is read from each trade, because one backtest can hold trades of several playbooks (user).
-- Assumption: this epic extends E03's R and profit module with lot sizes, US dollars and commission.
-- Unknown: the lot size of each instrument, and how to convert to US dollars where the pair is not priced in them.
+- Assumption: this epic extends E03's R and profit module with US dollars and commission. Lot sizes come from E03.
+- Decision: 2026-12-26, 1R is a US dollar amount on each backtest, and E03 story 4 settles lot sizes and conversion (user).
 - Parked: OQ-2, Monte Carlo simulation; the user decides once this epic is in use.

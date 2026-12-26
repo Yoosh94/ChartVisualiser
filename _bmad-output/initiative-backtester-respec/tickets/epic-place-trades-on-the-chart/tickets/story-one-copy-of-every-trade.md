@@ -3,7 +3,7 @@ id: 2
 type: story
 title: "One copy of every trade"
 parent: epic-place-trades-on-the-chart
-covers: [E03-REQ-05, E03-REQ-06, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-10, E03-REQ-11]
+covers: [E03-REQ-05, E03-REQ-06, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-76]
 okrs: [OKR-2]
 invariants: [INV-4, INV-7]
 context: [_bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md]
@@ -32,6 +32,7 @@ The server already holds the saved trades. Each Chrome profile still keeps its o
 - **E03-REQ-09 — Same results in both profiles:** The app shall work out playbook statistics and Strategy Builder results from the trades on the server.
 - **E03-REQ-10 — No results without the server:** IF the server cannot be reached, THEN the app shall say that results cannot be loaded, instead of showing none.
 - **E03-REQ-11 — Screenshots in the export file:** WHEN the user exports and then imports a file, the app shall restore each trade's screenshots on its copy.
+- **E03-REQ-76 — Failed screenshot save:** IF a screenshot cannot be saved to the server, THEN the app shall show an error, keep the image and try again while the page is open, and mark the trade as having screenshots only once they are saved.
 
 ## Invariants & Boundaries
 
@@ -53,6 +54,7 @@ The server already holds the saved trades. Each Chrome profile still keeps its o
 | E03-REQ-10 | Stop the server, then open playbook statistics and the Strategy Builder | Each says that results cannot be loaded | Automated test and live app |
 | E03-REQ-11 | Export a backtest whose trades have screenshots, import it into an empty data folder | Each copied trade shows its own screenshots, and the originals keep theirs | Automated test and live app |
 | E03-REQ-11 | Import a file exported before this change | Its trades are added without screenshots, as today | Automated test |
+| E03-REQ-76 | Stop the server, close a trade, then start it again | An error shows; the screenshots are saved afterwards, and the trade shows none until then | Automated test |
 | INV-7 | Open the new app while the previous server still runs | It asks for a restart and changes no saved record | Live app |
 
 Verify: Open playbook statistics in both Chrome profiles and see the same numbers. Export, then import into an empty data folder: the trades and their screenshots are there.

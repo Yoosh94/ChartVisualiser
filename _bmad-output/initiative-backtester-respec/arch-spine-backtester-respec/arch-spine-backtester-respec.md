@@ -127,7 +127,7 @@ Charts hold no trading rules. The app needs no login, because it runs on the use
 
 - **Binds:** E03, E05, E06, E07
 - **Prevents:** Two epics calculating different results for the same trade.
-- **Rule:** A trade stores its actions in order: order placed, filled, added to, partly closed, stop moved, target moved, closed, cancelled. Each action has a UTC time, and a price and size where they apply. One shared module calculates status, open size, R and profit from the actions. R uses the risk at the first fill, not a moved stop. A backtest can hold any number of open trades.
+- **Rule:** A trade stores its actions in order: order placed, filled, added to, partly closed, stop moved, target moved, closed, cancelled. Each action has a UTC time, and a price and size where they apply. One shared module calculates status, open size, R and profit from the actions. Each entry stores its own stop and the R it risks. A trade's R is the sum of its entries' results in R, each measured against that entry's stop distance when it filled, so a later moved stop changes neither. A backtest can hold any number of open trades.
 
 ### AD-6 — Daily candles follow the New York trading day
 
@@ -256,5 +256,5 @@ AD-9 and AD-10 apply to every epic.
 | Partial closes and additions when calculating R | E03 | E03 design starts |
 | Tags on drawn boxes (PRD OQ-4), and re-tagging an edited note | E05 | E05 design starts |
 | Tagging quality check, model and daily spending limit | E05 | Before E05 ships |
-| Lot sizes and conversion to US dollars | E06 | E06 design starts |
+| Lot sizes and conversion to US dollars | E03 | E03 story 4 is refined |
 | News source (PRD OQ-1) | E07 | E07 design starts |
