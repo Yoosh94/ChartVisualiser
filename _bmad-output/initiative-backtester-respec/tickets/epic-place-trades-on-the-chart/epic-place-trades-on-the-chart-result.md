@@ -27,7 +27,7 @@ Baseline checks: 553 tests pass, `npx tsc -b` clean, lint has 13 known problems.
 - Known limit (3.2): export is one string, so about 2,500 or more trades with screenshots fails with a message.
 
 - Ruling: work goes on the thread's branch and reaches `main` through a pull request.
-- Ruling (3.4): lot sizes use common CFD contract sizes while the user has not answered; one table, easy to change.
+- Decision (3.4): lot sizes use common CFD contract sizes (user's choice); one table, easy to change. The story result files that call this an assumption were written before the answer was passed on.
 - Note (3.4): profit in points now counts the size in lots, so it does not compare with earlier size-1 trades. R is unaffected.
 - Separate, older behaviour (3.4): a draft disappears without a message when replay crosses midnight. Not changed.
 - Ruling (3.7): each chart's automatic scale widens to show the levels of the draft, open trade or waiting order.
