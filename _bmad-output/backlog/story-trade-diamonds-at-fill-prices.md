@@ -58,3 +58,4 @@ Verify: with a scratch data folder, place a trade inside a candle's range, step 
 - Decision (2026-12-26): the labels stay.
 - Decision (2026-12-26): new screenshots change too, and show every action rather than one averaged entry and one exit.
 - Note for the builder: the chart library (5.1.0) has no diamond marker shape, only arrows, circles and squares, so the diamond has to be drawn by the app.
+- Decision (2026-12-26): Ayush approved the story. Building it is a separate go-ahead.
