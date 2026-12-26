@@ -9,7 +9,7 @@ invariants: [INV-7]
 context:
   - _bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md
 after: [1]
-refined: false
+refined: true
 hitl: false
 risk: low
 ---
@@ -53,4 +53,4 @@ Verify: Set up three charts, reload the page and see the same layout.
 
 ## Notes
 
-- Open question: should the app reopen with the charts as they were left, and is one layout per Chrome profile right?
+- Decision: 2026-12-26, the app reopens with the charts as they were left, one layout per Chrome profile (user).

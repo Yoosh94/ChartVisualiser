@@ -10,7 +10,7 @@ sources:
   - _bmad-output/initiative-backtester-respec/prd-backtester-respec/prd-backtester-respec.md
 companions:
   - _bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -79,4 +79,4 @@ Charts open as they were left (story 2):
 - Decision: 2026-12-26, no screen design work for this epic (hobby stakes).
 - Decision: 2026-12-26, charts are sized by dragging the lines between them, so they never overlap (user).
 - Assumption: the smallest chart is about 270 by 180 pixels, to be confirmed in the running app.
-- Open question: should the app reopen with the charts as they were left (E04-REQ-08, E04-REQ-09, story 2), and if so is one layout per Chrome profile right?
+- Decision: 2026-12-26, the app reopens with the charts as they were left, one layout per Chrome profile (user).
