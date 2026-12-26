@@ -95,7 +95,9 @@ Draw a trade on any chart (story 4):
 - **E03-REQ-37 — Counts when released:** WHILE the user is dragging a level, the app shall keep checking the trade against the level it had before.
 - **E03-REQ-38 — Level already passed:** IF the user moves an open trade's stop or target past the last price shown, THEN the app shall keep the old level and say why.
 - **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
-- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R or moves its stop before it fills, the app shall set its size so that a loss at that stop equals that R.
+- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R or moves its stop before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
+- **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
+- **E03-REQ-75 — Earlier backtests:** IF a backtest has no 1R amount, THEN the app shall ask for one before placing a trade in it.
 
 Hold several trades at once (story 5):
 
@@ -138,7 +140,7 @@ Write notes at entry and exit (story 6):
 | **S1** | Closed trades keep later prices hidden | E03-REQ-01 to E03-REQ-04, E03-REQ-63, E03-REQ-64 | INV-3, INV-7 | OKR-2 |
 | **S2** | One copy of every trade | E03-REQ-05 to E03-REQ-11 | INV-4, INV-7 | OKR-2 |
 | **S3** | Results count every action | E03-REQ-12 to E03-REQ-22, E03-REQ-65, E03-REQ-67, E03-REQ-68 | INV-1, INV-4, INV-7 | OKR-2 |
-| **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-38, E03-REQ-72, E03-REQ-73 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
+| **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-38, E03-REQ-72 to E03-REQ-75 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S5** | Hold several trades at once | E03-REQ-39 to E03-REQ-50, E03-REQ-66, E03-REQ-69 to E03-REQ-71 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S6** | Write notes at entry and exit | E03-REQ-51 to E03-REQ-62 | INV-3, INV-4, INV-7 | OKR-2 |
 
@@ -164,6 +166,7 @@ Write notes at entry and exit (story 6):
 - Non-goal: orders that wait to add to a trade or close part of it.
 - Non-goal: US dollars, lot values and commission in results; owner: epic-compare-what-works.
 - Touch point: the required playbook on each trade comes from epic-backtests, story 5; this epic keeps it in the new trade tool.
+- Touch point: the start form from epic-backtests, story 2, gains the 1R amount.
 - Touch point: trade screenshots — stay, and move to the server here.
 
 ## References
@@ -176,12 +179,14 @@ Write notes at entry and exit (story 6):
 
 - Assumption: this epic moves trades and screenshots to the server only, and export and import keep including them.
 - Assumption: today's tag buttons stay reachable until E05 replaces them.
-- Assumption: this epic calculates R and profit in points. E06 adds lot sizes, US dollars and commission to the same module.
+- Assumption: this epic calculates R, profit in points and lot sizes. E06 adds profit in US dollars and commission to the same module.
+- Assumption: a backtest's 1R amount can be changed, and applies to entries placed afterwards.
 - Decision: 2026-12-25, trade screenshots and the Potential Max RR figure must respect INV-3, which the user confirmed. Today both can use prices from after the replay time.
 - Decision: 2026-12-26, after going back, a closed trade's exit and result stay hidden until replay reaches the exit again (user).
 - Assumption: going back before a trade's entry hides the whole trade, as INV-3 implies. Playbook statistics and the Strategy Builder, which span backtests, still count it.
 - Decision: 2026-12-26, the user must choose a playbook for every trade, and can change it later (user).
-- Open question: what is 1R worth, so that the app can work out a size in lots? Settled before story 4 starts.
+- Unknown: each instrument's lot size, and the conversion to US dollars where it is not priced in them. Settled before story 4 starts.
+- Decision: 2026-12-26, 1R is a money amount set for each backtest, and lot sizes are worked out from it (user).
 - Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).
 - Open question: which entries does a partial close come out of? Drafted as the user's choice, oldest first.
 - Assumption: a trade has one target, which closes every entry still open.

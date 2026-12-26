@@ -256,5 +256,5 @@ AD-9 and AD-10 apply to every epic.
 | Partial closes and additions when calculating R | E03 | E03 design starts |
 | Tags on drawn boxes (PRD OQ-4), and re-tagging an edited note | E05 | E05 design starts |
 | Tagging quality check, model and daily spending limit | E05 | Before E05 ships |
-| Lot sizes and conversion to US dollars | E06 | E06 design starts |
+| Lot sizes and conversion to US dollars | E03 | E03 story 4 is refined |
 | News source (PRD OQ-1) | E07 | E07 design starts |
