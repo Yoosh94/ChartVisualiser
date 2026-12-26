@@ -38,7 +38,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 - **E03-REQ-33 — Orders wait for their price:** WHEN the user places an entry that differs from the last price shown, the app shall keep it as a waiting order until a later minute reaches it.
 - **E03-REQ-34 — Real placing time:** The app shall record an order as placed at the replay time, whichever candle the user clicked.
 - **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
-- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R or moves its stop before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
+- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R, or the distance between its price and its stop changes before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
 - **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
 - **E03-REQ-75 — Earlier backtests:** IF a backtest has no 1R amount, THEN the app shall ask for one before placing a trade in it.
 
@@ -62,6 +62,7 @@ The user places a trade the way they do in TradingView. Today it takes a click f
 | E03-REQ-26 | Entry 100, stop 90; drag the target from 120 to 130 | Risk 10, target 30 and risk-to-reward 3 show while dragging | Automated test |
 | E03-REQ-72 | Place a draft and set it to 0.7R | 0.7R shows beside it and is saved with the entry | Automated test and live app |
 | E03-REQ-73 | 1R is $100 on gold; risk 0.7R with the stop 10 points away, then drag the stop to 5 points | A loss at the stop is $70 both times, and the size doubles | Automated test |
+| E03-REQ-73 | Keep the stop and drag the entry to halve the distance, then buy now at a last price further from the stop | The size follows both changes, and a loss at the stop stays $70 | Automated test |
 | E03-REQ-74 | Start a backtest and give 1R as $100 | It is saved and shows in the other Chrome profile | Automated test and live app |
 | E03-REQ-75 | Place a trade in a backtest made before this change | It asks for the 1R amount first | Automated test |
 | E03-REQ-27 | Type entry 1.08345 on EURUSD and size 0.35 | The draft uses exactly those | Automated test |
@@ -90,6 +91,7 @@ Verify: With three charts open, click a trade on the smallest one, drag its leve
 - Assumption: a draft starts at 1R. A size can still be typed, and the R then follows it.
 - Assumption: a backtest's 1R amount can be changed, and applies to entries placed afterwards.
 - Assumption: the side panel's Risk Amt helper gives way to the choice of R.
+- Assumption: until story 8, an addition in the side panel takes the trade's stop and counts R in proportion to its risk, as in story 3.
 - Unknown: each instrument's lot size, and the conversion to US dollars where it is not priced in them. Settled before story 4 starts.
 - Decision: 2026-12-26, 1R is a money amount set for each backtest, and lot sizes are worked out from it (user).
 - Decision: 2026-12-26, the user chooses how many R each entry risks, for example 0.7R and then 0.3R with its own stop, and the trade's result is the sum in R (user).

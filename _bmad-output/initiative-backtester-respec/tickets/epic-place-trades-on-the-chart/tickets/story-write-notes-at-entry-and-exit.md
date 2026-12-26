@@ -59,6 +59,7 @@ The user records what they think at the moment they think it. Today there is one
 | E03-REQ-58 | Change the list in one Chrome profile, enter a trade in the other after a reload | The new list shows | Automated test and live app |
 | E03-REQ-59 | Close both pop-ups without writing | The trade is saved with empty notes | Automated test |
 | E03-REQ-60 | Write an exit note a day later in the trade list | It is saved, and nothing else about the trade changed | Automated test |
+| E03-REQ-63 | Write an exit note, then go back to before the exit | The exit note and exit tags are hidden until replay reaches the exit again | Automated test |
 | E03-REQ-61 | Stop the server, write a note and save it | An error shows and the text is still there | Automated test and live app |
 | E03-REQ-62 | Open a trade that had a comment before this change | The comment is its entry note | Automated test |
 | E03-REQ-62 | Import a file exported before this change | Its comments are entry notes | Automated test |

@@ -30,8 +30,8 @@ The user averages into a trade or takes part of it off, from any chart.
 - **E03-REQ-45 — Add with its own stop and risk:** WHEN the user adds to an open trade on any chart, the app shall add an entry with the stop and R they give, also when it makes the trade larger than it began.
 - **E03-REQ-66 — A stop closes its own entry:** WHEN price reaches an entry's stop, the app shall close what is open of that entry and keep the trade's other entries open.
 - **E03-REQ-69 — New trade or averaging in:** WHILE a trade is open, WHEN the user starts an entry, the app shall have them choose between a new trade and adding to a named open trade, and show that choice in the side panel and on the confirm button until the entry is placed or cancelled.
-- **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart.
-- **E03-REQ-71 — Added stop on the wrong side:** IF an added entry's stop is on the wrong side of its price, THEN the app shall add nothing and say what to correct.
+- **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart, unless the new level is already passed by the last price shown.
+- **E03-REQ-71 — Added stop on the wrong side:** IF an added entry's stop is on the wrong side of its price or already passed by the last price shown, THEN the app shall add nothing and say what to correct.
 
 ## Invariants & Boundaries
 
@@ -48,7 +48,11 @@ The user averages into a trade or takes part of it off, from any chart.
 | E03-REQ-66 | Long 1 at 100, stop 90; add 1 at 110, stop 105; price falls to 104 | The added entry closes and the first stays open | Automated test |
 | E03-REQ-69 | With one trade open, press L | It asks new trade or add to that trade, and the choice stays on screen until placed or cancelled | Automated test and live app |
 | E03-REQ-70 | Drag the second entry's stop on another chart, then reload | Only that stop moved | Automated test and live app |
+| E03-REQ-70 | Drag a long entry's stop above the last price | The old stop stays, with a reason | Automated test |
 | E03-REQ-71 | Add to a long at 110 with a stop at 112 | Nothing is added, with a reason | Automated test |
+| E03-REQ-71 | Last price 104; add to a long at a typed price of 110 with a stop at 105 | Nothing is added, with a reason | Automated test |
+| E03-REQ-72 | Add to a trade, choosing 0.3R | The entry saves 0.3R and its size follows | Automated test |
+| E03-REQ-46 | Skip forward past one entry's stop, with another entry still open | Replay stops at that minute and the trade stays open | Automated test |
 
 Verify: Add to a trade with its own stop and R, take a partial from the second entry, then let price reach one entry's stop: only that entry closes.
 

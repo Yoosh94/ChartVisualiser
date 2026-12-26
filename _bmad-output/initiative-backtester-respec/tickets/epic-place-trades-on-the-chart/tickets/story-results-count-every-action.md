@@ -75,9 +75,10 @@ One module calculates every result from the trade's list of actions. Earlier tra
 | E03-REQ-22 | Import a file exported before this change | Its trades have the same entries and exits, with R by the new rule | Automated test |
 | E03-REQ-67 | A trade with two entries and two exits | One row with its totals; statistics count one trade | Automated test |
 | E03-REQ-68 | Expand that trade in the trade list and in the side panel | All four parts show, the entries with their stops and the exits with their profit | Automated test and live app |
+| E03-REQ-63 | Add to a trade and move its stop at 10:30, close it, then go back to 10:15 and expand it | No addition, moved stop, size or total from after 10:15 shows | Automated test |
 | INV-7 | Open the new app while the previous server still runs | It asks for a restart and changes no saved record | Live app |
 
-Verify: Take the same trade risking 1R and then 0.5R: it shows +2R and then +1R at a target twice the stop distance. Partly close one, add back and close it: the profit matches a sum by hand, and is the same in the trade list and the statistics.
+Verify: Close a trade at a target twice the stop distance, at size 1 and again at size 2: both show +2R. Partly close one, add back and close it: the profit matches a sum by hand, and is the same in the trade list and the statistics.
 
 ## References
 

@@ -46,7 +46,7 @@ Closed trades keep later prices hidden (story 1):
 - **E03-REQ-02 — Later screenshots hidden:** WHILE the replay time is before the last price a saved screenshot shows, the app shall hide that screenshot and say why.
 - **E03-REQ-03 — Potential Max RR stops at the replay time:** WHILE a backtest is open, the app shall work out each closed trade's Potential Max RR only from prices up to the replay time.
 - **E03-REQ-04 — Potential Max RR catches up:** WHEN replay moves on after a trade has closed, the app shall update that trade's Potential Max RR until its first stop is hit or the day it closed on ends.
-- **E03-REQ-63 — Later results hidden:** WHILE the replay time is before a trade's exit, the app shall leave that exit and the trade's result out of the open backtest's trade list, side panel and totals.
+- **E03-REQ-63 — Later results hidden:** WHILE the replay time is before a trade's exit, the app shall leave that exit, the trade's result, its exit note and exit tags, and everything done to the trade after the replay time out of the open backtest's trade list, side panel and totals.
 - **E03-REQ-64 — Later trades hidden:** WHILE the replay time is before a trade's entry, the app shall leave that trade out of the open backtest's trade list, side panel and totals.
 
 One copy of every trade (story 2):
@@ -58,6 +58,7 @@ One copy of every trade (story 2):
 - **E03-REQ-09 — Same results in both profiles:** The app shall work out playbook statistics and Strategy Builder results from the trades on the server.
 - **E03-REQ-10 — No results without the server:** IF the server cannot be reached, THEN the app shall say that results cannot be loaded, instead of showing none.
 - **E03-REQ-11 — Screenshots in the export file:** WHEN the user exports and then imports a file, the app shall restore each trade's screenshots on its copy.
+- **E03-REQ-76 — Failed screenshot save:** IF a screenshot cannot be saved to the server, THEN the app shall show an error, keep the image and try again while the page is open, and mark the trade as having screenshots only once they are saved.
 
 Results count every action (story 3):
 
@@ -91,7 +92,7 @@ Draw a trade on any chart (story 4):
 - **E03-REQ-33 — Orders wait for their price:** WHEN the user places an entry that differs from the last price shown, the app shall keep it as a waiting order until a later minute reaches it.
 - **E03-REQ-34 — Real placing time:** The app shall record an order as placed at the replay time, whichever candle the user clicked.
 - **E03-REQ-72 — Choose what each entry risks:** WHEN the user places or adds an entry, the app shall let them choose how many R it risks.
-- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R or moves its stop before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
+- **E03-REQ-73 — Size from the risk:** WHEN the user chooses an entry's R, or the distance between its price and its stop changes before it fills, the app shall set its size in lots so that a loss at that stop equals that many times the backtest's 1R amount.
 - **E03-REQ-74 — 1R set on the backtest:** WHEN the user starts a backtest, the app shall ask what 1R is worth in US dollars.
 - **E03-REQ-75 — Earlier backtests:** IF a backtest has no 1R amount, THEN the app shall ask for one before placing a trade in it.
 
@@ -100,7 +101,7 @@ Manage a trade from any chart (story 7):
 - **E03-REQ-35 — Seen on every chart:** WHILE a trade is open or an order is waiting, the app shall show its entry, stop and target on every open chart.
 - **E03-REQ-36 — Move levels from any chart:** WHEN the user drags a trade's stop or target, or a waiting order's entry, on any chart, the app shall change it on every chart.
 - **E03-REQ-37 — Counts when released:** WHILE the user is dragging a level, the app shall keep checking the trade against the level it had before.
-- **E03-REQ-38 — Level already passed:** IF the user moves an open trade's stop or target past the last price shown, THEN the app shall keep the old level and say why.
+- **E03-REQ-38 — Level already passed:** IF the user moves an open trade's stop or target past the last price shown, or moves a waiting order's entry, stop or target onto the wrong side of another, THEN the app shall keep the old level and say why.
 
 Hold several trades at once (story 5):
 
@@ -121,8 +122,8 @@ Add to a trade and take partials (story 8):
 - **E03-REQ-45 — Add with its own stop and risk:** WHEN the user adds to an open trade on any chart, the app shall add an entry with the stop and R they give, also when it makes the trade larger than it began.
 - **E03-REQ-66 — A stop closes its own entry:** WHEN price reaches an entry's stop, the app shall close what is open of that entry and keep the trade's other entries open.
 - **E03-REQ-69 — New trade or averaging in:** WHILE a trade is open, WHEN the user starts an entry, the app shall have them choose between a new trade and adding to a named open trade, and show that choice in the side panel and on the confirm button until the entry is placed or cancelled.
-- **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart.
-- **E03-REQ-71 — Added stop on the wrong side:** IF an added entry's stop is on the wrong side of its price, THEN the app shall add nothing and say what to correct.
+- **E03-REQ-70 — Move one entry's stop:** WHEN the user drags the stop of one entry, the app shall move only that stop, on every chart, unless the new level is already passed by the last price shown.
+- **E03-REQ-71 — Added stop on the wrong side:** IF an added entry's stop is on the wrong side of its price or already passed by the last price shown, THEN the app shall add nothing and say what to correct.
 
 Write notes at entry and exit (story 6):
 
@@ -144,7 +145,7 @@ Write notes at entry and exit (story 6):
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
 | **S1** | Closed trades keep later prices hidden | E03-REQ-01 to E03-REQ-04, E03-REQ-63, E03-REQ-64 | INV-3, INV-7 | OKR-2 |
-| **S2** | One copy of every trade | E03-REQ-05 to E03-REQ-11 | INV-4, INV-7 | OKR-2 |
+| **S2** | One copy of every trade | E03-REQ-05 to E03-REQ-11, E03-REQ-76 | INV-4, INV-7 | OKR-2 |
 | **S3** | Results count every action | E03-REQ-12 to E03-REQ-22, E03-REQ-65, E03-REQ-67, E03-REQ-68 | INV-1, INV-4, INV-7 | OKR-2 |
 | **S4** | Draw a trade on any chart | E03-REQ-23 to E03-REQ-34, E03-REQ-72 to E03-REQ-75 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
 | **S7** | Manage a trade from any chart | E03-REQ-35 to E03-REQ-38 | INV-1, INV-3, INV-4, INV-7 | OKR-2 |
