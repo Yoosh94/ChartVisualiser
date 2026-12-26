@@ -44,6 +44,9 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 
 - The app is used from two Chrome profiles, each with its own IndexedDB. Sync new user data through the server, not IndexedDB alone.
 - Never use Dexie `id` across browsers; it differs per profile. Match on `uid` (tag definitions use their slug `id`).
-- Playbooks are saved only on the server, with a revision number: use `src/utils/playbookStore.ts`. A new kind of record saved this way goes in `VERSIONED` in `server/index.mjs` and uses the versioned calls in `src/utils/serverStore.ts`.
+- Playbooks and backtests are saved only on the server, with a revision number: use `src/utils/playbookStore.ts` and `src/utils/backtestStore.ts`. A new kind of record saved this way goes in `VERSIONED` in `server/index.mjs` and uses the versioned calls in `src/utils/serverStore.ts`.
 - `serverList` returns null when the server cannot be reached. Never treat that as an empty list, or stale copies get pushed over newer ones.
-- Delete trades with `serverTombstoneTrade`, never `serverDeleteTrade` or by removing the file; otherwise the other profile uploads them again. Re-created trades need a new `uid`.
+- Every trade belongs to a backtest. Save the replay time and the trades that changed with it in one `saveBacktest` call, so they always match; the server refuses to change such a trade any other way. The trades in IndexedDB are a copy for statistics and the Strategy Builder, never sent back.
+- Delete a trade by saving it through `saveBacktest` with `deletedAt` set, never by removing its file. Re-created trades need a new `uid`.
+- Before removing user data, call `backUpBeforeRemoval` (`src/utils/backups.ts`) with the browser's own records too. If it fails, remove nothing.
+- When new client code needs a newer server, raise `STORE_VERSION` in `server/index.mjs` and `src/utils/serverStatus.ts` together: the user can reload the page while the old server still runs.

@@ -131,6 +131,7 @@ const LINE_STYLES: { value: 'solid' | 'dashed' | 'dotted'; label: string }[] = [
 
 function DrawingToolbar() {
   const backtest = useStore((s) => s.backtest);
+  const openBacktest = useStore((s) => s.openBacktest);
   const splitView = useStore((s) => s.splitView);
   const setSplitPanes = useStore((s) => s.setSplitPanes);
   const setStackedSide = useStore((s) => s.setStackedSide);
@@ -220,6 +221,15 @@ function DrawingToolbar() {
 
   return (
     <div style={barStyle}>
+      {openBacktest && (
+        <span
+          style={{ fontWeight: 600, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          title={`${openBacktest.name} (${openBacktest.symbol})`}
+        >
+          {openBacktest.name}
+        </span>
+      )}
+
       {/* ---- Split View: one chart, two side by side, or three (one side split top/bottom) ---- */}
       <span style={{ color: colors.muted }}>Split:</span>
       <div style={segmentedGroup}>

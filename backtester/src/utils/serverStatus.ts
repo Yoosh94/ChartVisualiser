@@ -2,8 +2,8 @@
 
 import { create } from 'zustand';
 
-/** Lowest server version this app can save playbooks to. Keep in step with STORE_VERSION in server/index.mjs. */
-const STORE_VERSION = 2;
+/** Lowest server version this app can save backtests and playbooks to. Keep in step with STORE_VERSION in server/index.mjs. */
+const STORE_VERSION = 3;
 
 export type Connection =
   | 'unknown'
@@ -20,10 +20,12 @@ interface ServerStatus {
   unsaved: number;
   /** Changes the server refused because they were made from an older copy. */
   refused: number;
+  /** Why trades without a backtest could not be removed, or null. */
+  removalError: string | null;
 }
 
 export const useServerStatus = create<ServerStatus>(() => ({
-  connection: 'unknown', backupError: null, unsaved: 0, refused: 0,
+  connection: 'unknown', backupError: null, unsaved: 0, refused: 0, removalError: null,
 }));
 
 let checking: Promise<Connection> | null = null;

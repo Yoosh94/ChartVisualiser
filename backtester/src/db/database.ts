@@ -1,7 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { Trade, Playbook, TagCategory, TagDefinition, ChartDrawings } from '../types';
 import { DELETED_TAGS_SETTING } from '../utils/tagSync';
-import { DELETED_TRADES_SETTING } from '../utils/tradeSync';
 
 /** A playbook as browsers stored it before the server held the only copy. */
 export type BrowserPlaybook = Omit<Playbook, 'uid'> & { id?: number; uid?: string };
@@ -137,43 +136,8 @@ export async function updateTrade(id: number, updates: Partial<Trade>): Promise<
   await db.trades.update(id, updates);
 }
 
-/** Insert or update a trade by its stable `uid`, WITHOUT bumping updatedAt (server sync supplies the
- *  authoritative timestamps — bumping here would make reconciliation ping-pong). Returns local id. */
-export async function upsertTradeByUid(trade: Trade): Promise<number> {
-  const existing = trade.uid ? await db.trades.where('uid').equals(trade.uid).first() : undefined;
-  if (existing?.id != null) {
-    await db.trades.update(existing.id, { ...trade, id: existing.id });
-    return existing.id;
-  }
-  const rest = { ...trade };
-  delete rest.id;   // let IndexedDB assign a fresh local id
-  return db.trades.add(rest);
-}
-
-/** Link a trade to its playbook. Not an edit by the user, so `updatedAt` stays: a newer date would beat an
- *  edit that another browser has not sent yet. */
-export async function linkTrade(id: number, playbookUid: string): Promise<void> {
-  await db.trades.update(id, { playbookUid });
-}
-
 export async function deleteTrade(id: number): Promise<void> {
   await db.trades.delete(id);
-}
-
-/** The trades placed on a day, and the closed ones held during any of it. `dayStart` and `dayEnd` are
- *  the day's UTC bounds, end exclusive. */
-export async function getTradesOnDay(symbol: string, date: string, dayStart: number, dayEnd: number): Promise<Trade[]> {
-  return db.trades
-    .where({ symbol })
-    .filter(t => t.backtestDate === date
-      || (t.status === 'closed' && t.exitTime !== undefined && t.exitTime >= dayStart && t.entryTime < dayEnd))
-    .toArray();
-}
-
-export async function getTradesBySymbol(symbol: string): Promise<Trade[]> {
-  return db.trades
-    .where({ symbol })
-    .toArray();
 }
 
 export async function getAllTrades(): Promise<Trade[]> {
@@ -322,20 +286,6 @@ export async function getDeletedPlaybookUids(): Promise<Set<string>> {
 
 export async function clearDeletedPlaybookUids(): Promise<void> {
   await db.settings.delete(DELETED_PLAYBOOKS_SETTING);
-}
-
-/** Uids of trades deleted in this or another browser. */
-export async function getDeletedTradeUids(): Promise<Set<string>> {
-  const stored = await dbLoadSetting<string[]>(DELETED_TRADES_SETTING);
-  return new Set(stored ?? []);
-}
-
-export async function addDeletedTradeUids(uids: string[]): Promise<void> {
-  if (uids.length === 0) return;
-  const known = await getDeletedTradeUids();
-  const merged = new Set([...known, ...uids]);
-  // Every sync re-reports every tombstone on the server; only write when one is new.
-  if (merged.size > known.size) await dbSaveSetting(DELETED_TRADES_SETTING, [...merged]);
 }
 
 /** Tags deleted in this browser, keyed by id — each a tombstone carrying its `deletedAt`. */

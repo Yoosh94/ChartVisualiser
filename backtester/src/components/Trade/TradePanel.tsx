@@ -289,7 +289,7 @@ function TagDisplay({ label, labelColor, tagIds, allTags }: {
 function TradePanel() {
   const timezone = useStore((s) => s.displayTimezoneZone);
   const {
-    placement, activeTrade, playbooks, visibleCandles, defaultRR,
+    placement, activeTrade, openBacktest, playbooks, visibleCandles, defaultRR,
     showTradePanel, startPlacement, startMarketPlacement,
     setPlacementEntry, setPlacementStopLoss, setPlacementTakeProfit,
     confirmPlacement, cancelPlacement, manualCloseTrade,
@@ -301,7 +301,6 @@ function TradePanel() {
   } = useStore();
 
   const [comment, setComment] = useState('');
-  const [selectedPlaybookUid, setSelectedPlaybookUid] = useState<string | undefined>(undefined);
   const [positionSize, setPositionSize] = useState(1.0);
   const [riskAmount, setRiskAmount] = useState<number>(0);
   const [showTagManager, setShowTagManager] = useState(false);
@@ -413,9 +412,8 @@ function TradePanel() {
       exitZoneTags: [],
       interactionTags: selectedInteractionTags,
     };
-    await confirmPlacement(comment, selectedPlaybookUid, positionSize, metadata);
+    await confirmPlacement(comment, positionSize, metadata);
     setComment('');
-    setSelectedPlaybookUid(undefined);
     setPositionSize(1.0);
     setSelectedPatternTags([]);
     setSelectedInteractionTags([]);
@@ -424,7 +422,6 @@ function TradePanel() {
   const handleCancel = () => {
     cancelPlacement();
     setComment('');
-    setSelectedPlaybookUid(undefined);
     setSelectedPatternTags([]);
     setSelectedInteractionTags([]);
   };
@@ -640,12 +637,7 @@ function TradePanel() {
                 Waiting for next candle to reach entry price...
               </div>
               <Divider />
-              <button onClick={async () => {
-                if (activeTrade.id) {
-                  await useStore.getState().removeTradeById(activeTrade.id);
-                  useStore.setState({ activeTrade: null });
-                }
-              }}
+              <button onClick={() => { if (activeTrade.id) void useStore.getState().removeTradeById(activeTrade.id); }}
                 style={{ ...baseButton, width: '100%', background: colors.red, color: '#fff', fontSize: 13 }}>
                 Cancel Order
               </button>
@@ -1065,13 +1057,8 @@ function TradePanel() {
                   <>
                     <Divider />
                     <div style={{ marginBottom: 10 }}>
-                      <label style={{ display: 'block', fontSize: 12, color: colors.muted, marginBottom: 4 }}>Playbook</label>
-                      <select value={selectedPlaybookUid ?? ''}
-                        onChange={(e) => setSelectedPlaybookUid(e.target.value || undefined)}
-                        style={{ ...baseInput, cursor: 'pointer' }}>
-                        <option value="">None</option>
-                        {playbooks.map((pb) => (<option key={pb.uid} value={pb.uid}>{pb.name}</option>))}
-                      </select>
+                      <span style={{ fontSize: 12, color: colors.muted }}>Playbook: </span>
+                      {playbooks.find(p => p.uid === openBacktest?.playbookUid)?.name ?? '—'}
                     </div>
 
                     {/* ===== TAG SECTION ===== */}

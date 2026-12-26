@@ -11,9 +11,10 @@ import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { backupFolderFor, createDailyBackup } from './backup.mjs';
+import { InvalidSave, createBacktests } from './backtests.mjs';
+import { backupFolderFor, createBackups, createGate } from './backup.mjs';
 import { createDocIndex } from './docIndex.mjs';
-import { createDocStore } from './docStore.mjs';
+import { createDocStore, safeName } from './docStore.mjs';
 import { parseTradeQuery, queryTrades } from './tradeQuery.mjs';
 import { CHARTS, createScreenshotStore, versionTag } from './screenshots.mjs';
 
@@ -25,15 +26,17 @@ const PORT = process.env.AI_PROXY_PORT || 8787;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_DATA_DIR = path.join(__dirname, 'data');
 const DATA_DIR = process.env.DATA_DIR || LIVE_DATA_DIR;
-const safeName = (s) => String(s).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 128) || '_';
 const docPath = (collection, key) => path.join(DATA_DIR, safeName(collection), safeName(key) + '.json');
 
 // Collections whose only saved copy is here. Each document carries a revision number, and a save made
 // from an older revision is refused (409).
-const VERSIONED = new Set(['playbooks']);
+const VERSIONED = new Set(['playbooks', 'backtests']);
 const store = createDocStore();
-const backup = createDailyBackup({
+/** Every change to saved data goes through `gate.write`, so that none is made during a backup. */
+const gate = createGate();
+const backup = createBackups({
   dataDir: DATA_DIR,
+  quietly: gate.quietly,
   backupDir: backupFolderFor(DATA_DIR, {
     liveDataDir: LIVE_DATA_DIR,
     repoDir: path.join(__dirname, '..', '..'),
@@ -41,12 +44,13 @@ const backup = createDailyBackup({
 });
 
 /** Raised when the app depends on something new here, so it can say that an older server is running. */
-const STORE_VERSION = 2;   // keep in step with src/utils/serverStatus.ts
+const STORE_VERSION = 3;   // keep in step with src/utils/serverStatus.ts
 
 // Trades are listed on every page load and paged through by the trade list, so that collection is
 // held in memory (docIndex.mjs). Every other collection is still read from disk per request.
 const tradesIndex = createDocIndex(path.join(DATA_DIR, 'trades'));
 const indexFor = (collection) => (safeName(collection) === 'trades' ? tradesIndex : null);
+const backtests = createBacktests({ dir: path.join(DATA_DIR, 'backtests'), fileOf: docPath, store, trades: tradesIndex });
 const screenshots = createScreenshotStore((uid) => docPath('trade-screenshots', uid));
 
 // ---- Provider resolution -------------------------------------------------
@@ -156,6 +160,7 @@ function buildPrompt(ctx) {
 
 // ---- Routes --------------------------------------------------------------
 const app = express();
+app.use('/api/backups', express.json({ limit: '512mb' }));   // may hold every screenshot a browser has
 app.use(express.json({ limit: '32mb' }));   // trade screenshots (base64 PNGs, wide for long trades)
 
 app.get('/api/health', (_req, res) => {
@@ -198,11 +203,23 @@ app.post('/api/analyze', async (req, res) => {
 // PUT  /api/store/:collection/:key  -> writes the request body as the stored JSON. A versioned
 //                                      collection answers { revision }, or 409 { current } when the
 //                                      body's revision is not the stored one
+//      A trade that belongs to a backtest is only changed by saving that backtest (`tradeChanges`, see
+//      backtests.mjs); changing it here answers 409
 // GET  /api/store/:collection            -> array of every document in the collection
+class InBacktest extends Error {}
+
+/** For store.put: refuses to change a trade on its own when it belongs to a backtest. */
+const looseTradeOnly = (req) => (current) => {
+  if (current?.backtestUid || req.body?.backtestUid) throw new InBacktest();
+};
+
+const isTrades = (collection) => safeName(collection) === 'trades';
+
 app.get('/api/store/:collection', async (req, res) => {
   try {
     const index = indexFor(req.params.collection);
     if (index) {
+      await gate.write(() => backtests.settle());
       await index.ensureLoaded();
       if (index.ok) {
         res.set('ETag', index.etag);
@@ -244,27 +261,67 @@ app.get('/api/store/:collection/:key', async (req, res) => {
 });
 
 app.delete('/api/store/:collection/:key', async (req, res) => {
-  const index = indexFor(req.params.collection);
+  const { collection, key } = req.params;
   try {
-    await store.remove(docPath(req.params.collection, req.params.key));
-    index?.remove(safeName(req.params.key));
+    await gate.write(async () => {
+      if (isTrades(collection)) await store.read(docPath(collection, key), looseTradeOnly(req));
+      await store.remove(docPath(collection, key));
+      indexFor(collection)?.remove(safeName(key));
+    });
     res.json({ ok: true });
   } catch (e) {
+    if (e instanceof InBacktest) return res.status(409).json({ error: 'belongs to a backtest' });
     console.error('store delete error:', e?.message || e);
     res.status(500).json({ error: String(e?.message || e) });
   }
 });
 
 app.put('/api/store/:collection/:key', async (req, res) => {
+  const { collection, key } = req.params;
   try {
-    const versioned = VERSIONED.has(safeName(req.params.collection));
-    const saved = await store.put(docPath(req.params.collection, req.params.key), req.body, { versioned });
+    const versioned = VERSIONED.has(safeName(collection));
+    const saved = await gate.write(async () => {
+      if (safeName(collection) === 'backtests') return backtests.save(key, req.body);
+      const before = isTrades(collection) ? looseTradeOnly(req) : undefined;
+      const result = await store.put(docPath(collection, key), req.body, { versioned, before });
+      // Only once it is on disk, so the in-memory copy never holds a write that failed.
+      if (!result.refused) indexFor(collection)?.set(safeName(key), result.doc, result.text);
+      return result;
+    });
     if (saved.refused) return res.status(409).json({ error: 'outdated', current: saved.current });
-    // Only once it is on disk, so the in-memory copy never holds a write that failed.
-    indexFor(req.params.collection)?.set(safeName(req.params.key), saved.doc, saved.text);
     res.json(versioned ? { ok: true, revision: saved.doc.revision } : { ok: true });
   } catch (e) {
+    if (e instanceof InBacktest) return res.status(409).json({ error: 'belongs to a backtest' });
+    if (e instanceof InvalidSave) return res.status(400).json({ error: e.message });
     console.error('store write error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+// ---- Backtest + backup routes --------------------------------------------
+// GET  /api/backtests/:uid -> { backtest, trades } as of the same save, or 404. It is saved with
+//                             PUT /api/store/backtests/:uid
+// POST /api/backups { reason, records } -> { folder }: an extra backup, to make before removing
+//      records. `records` holds the browser's own copies, as { collection: { key: record } }. Any
+//      other answer means there is no backup
+app.get('/api/backtests/:uid', async (req, res) => {
+  try {
+    const loaded = await gate.write(() => backtests.load(req.params.uid));
+    if (!loaded) return res.status(404).json({ error: 'no such backtest' });
+    res.set('Cache-Control', 'no-store');
+    res.json(loaded);
+  } catch (e) {
+    console.error('backtest load error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+app.post('/api/backups', async (req, res) => {
+  try {
+    const { reason, records } = req.body ?? {};
+    res.json({ folder: await backup.beforeRemoval(String(reason), records) });
+  } catch (e) {
+    console.error('[backup] failed:', e?.message || e);
     res.status(500).json({ error: String(e?.message || e) });
   }
 });
@@ -335,6 +392,7 @@ app.listen(PORT, (e) => {
     process.exit(1);
   }
   void backup.start();
+  backtests.recover().catch((err) => console.error('[backtests] recovery failed:', err?.message || err));
   console.log(`AI proxy listening on http://localhost:${PORT}`);
   console.log(`Document store at ${DATA_DIR}`);
   tradesIndex.ready.then(() => {

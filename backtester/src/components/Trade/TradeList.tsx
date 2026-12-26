@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
+import { playbookNameOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import type { Trade, TradeMetadata } from '../../types';
 import { formatInZone } from '../../utils/timezone';
@@ -186,9 +186,6 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
 
   const [isEditing, setIsEditing] = useState(false);
   const [editComment, setEditComment] = useState(trade.comment || '');
-  /** The playbook picked in this edit ('' for none), or null while it has not been changed. */
-  const [pickedPlaybook, setPickedPlaybook] = useState<string | null>(null);
-
   // Lazy-load the (potentially large) screenshots only when this row is expanded. Server-first
   // (by uid) so they show even on a browser that didn't capture them, then the local cache.
   const [shots, setShots] = useState<{ chart1m?: string; chart3m?: string; chart15m?: string } | null>(null);
@@ -222,7 +219,6 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
   };
 
   const handleSave = async () => {
-    const playbook = playbooks.find(p => p.uid === pickedPlaybook);
     const existingMeta = trade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
     const metadata: TradeMetadata = {
       ...existingMeta,
@@ -232,16 +228,13 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
 
     await editTradeById(trade.id!, {
       comment: editComment || undefined,
-      ...(pickedPlaybook !== null && { playbookUid: playbook?.uid, playbookName: playbook?.name }),
       metadata,
     });
-    setPickedPlaybook(null);
     setIsEditing(false);
   };
 
   const handleCancel = () => {
     setEditComment(trade.comment || '');
-    setPickedPlaybook(null);
     setEditPatternTags(trade.metadata?.patternTags || []);
     setEditInteractionTags(trade.metadata?.interactionTags || []);
     setIsEditing(false);
@@ -381,15 +374,6 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
         ) : (
           <>
             {/* Edit mode */}
-            <div style={{ marginBottom: 8 }}>
-              <label style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 3 }}>Playbook</label>
-              <select value={pickedPlaybook ?? playbookOf(trade, playbooks)?.uid ?? ''} onChange={e => setPickedPlaybook(e.target.value)}
-                style={selectStyle}>
-                <option value="">None</option>
-                {playbooks.map(pb => <option key={pb.uid} value={pb.uid}>{pb.name}</option>)}
-              </select>
-            </div>
-
             {/* Pattern tags */}
             <div style={{ marginBottom: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
@@ -553,7 +537,6 @@ const TradeList: React.FC = () => {
     playbooks,
     showTradeList,
     setShowTradeList,
-    loadTrades,
     loadPlaybooks,
     removeTradeById,
   } = useStore();
@@ -563,7 +546,6 @@ const TradeList: React.FC = () => {
   const [isResizing, setIsResizing] = useState(false);
 
   // ---- Filters ----
-  const [filterPlaybook, setFilterPlaybook] = useState<string>('all');
   const [filterDirection, setFilterDirection] = useState<string>('all');
   const [filterResult, setFilterResult] = useState<string>('all');
   // Defaults to 'closed' to match the historical behavior (this list was hardcoded to closed-only
@@ -586,10 +568,9 @@ const TradeList: React.FC = () => {
   // ---- Load on mount ----
   useEffect(() => {
     if (showTradeList) {
-      loadTrades();
       loadPlaybooks();
     }
-  }, [showTradeList, loadTrades, loadPlaybooks]);
+  }, [showTradeList, loadPlaybooks]);
 
   // ---- Resize handling ----
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -621,12 +602,6 @@ const TradeList: React.FC = () => {
       result = result.filter((t) => t.status === filterStatus);
     }
 
-    if (filterPlaybook !== 'all') {
-      result = filterPlaybook === 'none'
-        ? result.filter((t) => !t.playbookUid && !t.playbookName)
-        : result.filter((t) => playbookOf(t, playbooks)?.uid === filterPlaybook);
-    }
-
     if (filterDirection !== 'all') {
       result = result.filter((t) => t.direction === filterDirection);
     }
@@ -645,7 +620,7 @@ const TradeList: React.FC = () => {
     }
 
     return result;
-  }, [trades, playbooks, filterStatus, filterPlaybook, filterDirection, filterResult, filterDateFrom, filterDateTo]);
+  }, [trades, filterStatus, filterDirection, filterResult, filterDateFrom, filterDateTo]);
 
   // ---- Sorting ----
   const sortedTrades = useMemo(() => {
@@ -766,15 +741,6 @@ const TradeList: React.FC = () => {
           <option value="pending">Pending</option>
           <option value="cancelled">Cancelled</option>
           <option value="all">All</option>
-        </select>
-
-        <label style={{ fontSize: 11, color: '#a0a0a0' }}>Playbook:</label>
-        <select style={selectStyle} value={filterPlaybook} onChange={(e) => setFilterPlaybook(e.target.value)}>
-          <option value="all">All</option>
-          <option value="none">Untagged</option>
-          {playbooks.map((pb) => (
-            <option key={pb.uid} value={pb.uid}>{pb.name}</option>
-          ))}
         </select>
 
         <label style={{ fontSize: 11, color: '#a0a0a0' }}>Direction:</label>

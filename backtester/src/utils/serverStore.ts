@@ -3,9 +3,9 @@
 // Every save and delete goes through here. One that fails is kept and tried again until it reaches the
 // server or the page is reloaded, and useServerStatus counts it so the user is told meanwhile.
 //
-// Versioned collections (playbooks) have their only saved copy on the server. Their saves carry the
-// revision they were made from, and the server refuses one made from an older copy. A refused change is
-// not sent again: the user has to reload to get the newer copy.
+// Versioned collections (playbooks, backtests) have their only saved copy on the server. Their saves
+// carry the revision they were made from, and the server refuses one made from an older copy. A refused
+// change is not sent again: the user has to reload to get the newer copy.
 
 import { checkServer, useServerStatus } from './serverStatus';
 
@@ -17,6 +17,10 @@ const idOf = (collection: string, key: string) => `${collection}/${key}`;
 const TIMEOUT_MS = 15_000;
 const RETRY_MS = 5_000;
 const CHECK_MS = 30_000;
+
+const PAGE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let lastSaveId = 0;
+const newSaveId = () => `${PAGE_ID}-${++lastSaveId}`;
 
 type Outcome = 'saved' | 'failed' | 'refused';
 type Doc = Record<string, unknown>;
@@ -35,15 +39,17 @@ interface Slot {
   change: Change;
   problem: 'failed' | 'refused' | null;
   running: Promise<boolean> | null;
-  /** Versions sent without getting an answer. The server may hold one of them. */
+  /** The `saveId` of each versioned save sent without getting an answer yet. The server may hold one. */
   unanswered: Set<string>;
 }
 
 const slots = new Map<string, Slot>();
 /** Revision of each versioned document as this page last saw it. */
 const revisions = new Map<string, number>();
-/** Counts versioned saves, so that a list requested before a save finished is not taken as current. */
-let saves = 0;
+/** Counts versioned saves per collection, so that a list requested before a save finished is not taken
+ *  as current. */
+const saves = new Map<string, number>();
+const countSave = (collection: string) => saves.set(collection, (saves.get(collection) ?? 0) + 1);
 
 function publish() {
   let unsaved = 0;
@@ -52,7 +58,8 @@ function publish() {
     if (slot.problem === 'failed') unsaved++;
     if (slot.problem === 'refused') refused++;
   }
-  useServerStatus.setState({ unsaved, refused });
+  const shown = useServerStatus.getState();
+  if (shown.unsaved !== unsaved || shown.refused !== refused) useServerStatus.setState({ unsaved, refused });
 }
 
 function withoutRevision(doc: unknown): Doc {
@@ -63,10 +70,14 @@ function withoutRevision(doc: unknown): Doc {
 
 type Reply = { outcome: 'saved'; revision?: number } | { outcome: 'refused'; current: Doc } | { outcome: 'failed' };
 
-async function send(collection: string, key: string, change: Change, revision?: number): Promise<Reply> {
-  const body = change.versioned && revision !== undefined
-    ? JSON.stringify({ ...(JSON.parse(change.body!) as Doc), revision })
-    : change.body;
+/** What only a versioned save carries. `saveId` names the save; `after` names earlier ones of this page
+ *  that it may follow, because their answers had not arrived. */
+interface SaveInfo { revision?: number; saveId?: string; after?: string[] }
+
+const versionedBody = (change: Change, info: SaveInfo) => JSON.stringify({ ...(JSON.parse(change.body!) as Doc), ...info });
+
+async function send(collection: string, key: string, change: Change, info: SaveInfo = {}): Promise<Reply> {
+  const body = change.versioned ? versionedBody(change, info) : change.body;
   try {
     const resp = await fetch(base(collection, key), {
       method: change.method,
@@ -89,14 +100,17 @@ async function attempt(slot: Slot, change: Change): Promise<Outcome> {
   // An older server would take a versioned save without checking its revision.
   if (change.versioned && useServerStatus.getState().connection !== 'ok' && await checkServer() !== 'ok') return 'failed';
 
-  let reply = await send(collection, key, change, revisions.get(id));
-  if (reply.outcome === 'refused' && slot.unanswered.has(JSON.stringify(withoutRevision(reply.current)))) {
+  if (!change.versioned) return (await send(collection, key, change)).outcome;
+  const saveId = newSaveId();
+  slot.unanswered.add(saveId);
+  let reply = await send(collection, key, change, { revision: revisions.get(id), saveId });
+  if (reply.outcome === 'refused' && slot.unanswered.has(String(reply.current.saveId))) {
     // The newer copy is our own: an earlier try was saved, but its answer never arrived.
     revisions.set(id, Number(reply.current.revision));
-    reply = await send(collection, key, change, revisions.get(id));
+    reply = await send(collection, key, change, { revision: revisions.get(id), saveId });
   }
+  if (reply.outcome !== 'failed') slot.unanswered.delete(saveId);
   if (reply.outcome === 'saved' && reply.revision !== undefined) revisions.set(id, reply.revision);
-  if (reply.outcome === 'failed' && change.body !== undefined) slot.unanswered.add(change.body);
   return reply.outcome;
 }
 
@@ -104,7 +118,7 @@ async function run(slot: Slot): Promise<boolean> {
   for (;;) {
     const change = slot.change;
     const outcome = await attempt(slot, change);
-    if (change.versioned) saves++;
+    if (change.versioned) countSave(slot.collection);
     if (outcome !== 'refused' && slot.change !== change) continue;   // changed again meanwhile
     slot.running = null;
     slot.problem = outcome === 'saved' ? null : outcome;
@@ -120,7 +134,7 @@ function submit(collection: string, key: string, change: Change): Promise<boolea
   const slot = slots.get(id) ?? { collection, key, change, problem: null, running: null, unanswered: new Set<string>() };
   slots.set(id, slot);
   slot.change = change;
-  if (change.versioned) saves++;
+  if (change.versioned) countSave(collection);
   if (slot.problem === 'refused') return Promise.resolve(false);
   slot.running ??= run(slot);
   return slot.running;
@@ -148,8 +162,8 @@ export function serverSaveVersioned(collection: string, key: string, data: objec
 export async function serverPutVersionedOnce(collection: string, key: string, data: object): Promise<Outcome> {
   const id = idOf(collection, key);
   if (slots.has(id) || await checkServer() !== 'ok') return 'failed';
-  const reply = await send(collection, key, { method: 'PUT', body: JSON.stringify(withoutRevision(data)), versioned: true }, revisions.get(id));
-  saves++;
+  const reply = await send(collection, key, { method: 'PUT', body: JSON.stringify(withoutRevision(data)), versioned: true }, { revision: revisions.get(id) });
+  countSave(collection);
   if (reply.outcome === 'saved' && reply.revision !== undefined) revisions.set(id, reply.revision);
   return reply.outcome;
 }
@@ -163,6 +177,50 @@ export async function retryUnsaved(): Promise<void> {
     slot.running = run(slot);
     if (!(await slot.running) && await checkServer() === 'down') return;
   }
+}
+
+/**
+ * Send every versioned change once more as the page closes, because a request under way may be cut off and
+ * a newer change may still be waiting for it. The browser finishes these after the page is gone.
+ */
+function sendLast(): void {
+  if (useServerStatus.getState().connection !== 'ok') return;   // an older server must not get these
+  for (const { collection, key, change, problem, unanswered } of slots.values()) {
+    if (!change.versioned || problem === 'refused') continue;
+    void fetch(base(collection, key), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: versionedBody(change, { revision: revisions.get(idOf(collection, key)), saveId: newSaveId(), after: [...unanswered] }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+}
+
+/** The Back button can show a closed page again as it was, without the answers to its last saves. */
+const reloadIfKept = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); };
+
+/** Wait until the server has a document's latest change. Tries a failed one again. False when it is not saved. */
+export async function whenSaved(collection: string, key: string): Promise<boolean> {
+  const slot = slots.get(idOf(collection, key));
+  if (!slot) return true;
+  if (slot.problem === 'refused') return false;
+  slot.running ??= run(slot);
+  return slot.running;
+}
+
+/** Whether the server refused a change to this document. Only a reload gets its newer copy. */
+export function wasRefused(collection: string, key: string): boolean {
+  return slots.get(idOf(collection, key))?.problem === 'refused';
+}
+
+/** The revision this page's copy of a document has. */
+export function revisionOf(collection: string, key: string): number | undefined {
+  return revisions.get(idOf(collection, key));
+}
+
+/** Base later saves of a document on a copy just loaded. It must have no unsaved change. */
+export function setRevision(collection: string, key: string, revision: number): void {
+  revisions.set(idOf(collection, key), revision);
 }
 
 /** Whether this page holds a change to a document that the server does not have. */
@@ -204,16 +262,17 @@ export interface VersionedList<T> {
 /** List a versioned collection and remember each revision for later saves. Null when the server cannot say. */
 export async function serverListVersioned<T extends { uid: string }>(collection: string): Promise<VersionedList<T> | null> {
   for (;;) {
-    const before = saves;
-    const docs = await serverList<T & { revision?: number }>(collection);
+    const before = saves.get(collection);
+    const docs = await serverList<T & { revision?: number; saveId?: string }>(collection);
     if (!docs) return null;
-    if (saves !== before) continue;   // a save finished meanwhile, so this list may predate it
+    if (saves.get(collection) !== before) continue;   // a save finished meanwhile, so this list may predate it
     const isUnsaved = (key: string) => hasUnsavedChange(collection, key);
     for (const doc of docs) {
       const id = idOf(collection, doc.uid);
       if (isUnsaved(doc.uid)) continue;   // a pending change must be judged by the copy it was made from
       if (doc.revision === undefined) revisions.delete(id);
       else revisions.set(id, doc.revision);
+      delete doc.saveId;   // only for this module and the server
     }
     return { docs, isUnsaved };
   }
@@ -256,10 +315,14 @@ export function watchServer(onBack: () => void): () => void {
     if (useServerStatus.getState().unsaved > 0) e.preventDefault();
   };
   window.addEventListener('beforeunload', askFirst);
+  window.addEventListener('pagehide', sendLast);
+  window.addEventListener('pageshow', reloadIfKept);
   void tick();
   return () => {
     stopped = true;
     window.removeEventListener('beforeunload', askFirst);
+    window.removeEventListener('pagehide', sendLast);
+    window.removeEventListener('pageshow', reloadIfKept);
     clearTimeout(timer);
     unsubscribe();
   };
@@ -269,5 +332,5 @@ export function watchServer(onBack: () => void): () => void {
 export function resetServerStore(): void {
   slots.clear();
   revisions.clear();
-  useServerStatus.setState({ connection: 'unknown', backupError: null, unsaved: 0, refused: 0 });
+  useServerStatus.setState({ connection: 'unknown', backupError: null, unsaved: 0, refused: 0, removalError: null });
 }

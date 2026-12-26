@@ -179,6 +179,7 @@ const PlaybookManager: React.FC = () => {
   const [editRules, setEditRules] = useState('');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [importDone, setImportDone] = useState<string | null>(null);
 
   // ---- Load on mount ----
   useEffect(() => {
@@ -226,7 +227,7 @@ const PlaybookManager: React.FC = () => {
   const cancelEdit = useCallback(() => setEditingId(null), []);
 
   const handleDelete = useCallback(async (uid: string) => {
-    await removePlaybook(uid);
+    setMessage(await removePlaybook(uid));
     setDeleteConfirmId(null);
     await refreshPlaybookStats();
   }, [removePlaybook, refreshPlaybookStats]);
@@ -252,6 +253,7 @@ const PlaybookManager: React.FC = () => {
 
   const handleImport = useCallback(() => {
     setMessage(null);
+    setImportDone(null);
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json';
@@ -261,12 +263,14 @@ const PlaybookManager: React.FC = () => {
       try {
         const text = await file.text();
         const data = JSON.parse(text);
-        if (!data.trades && !data.playbooks) {
-          setMessage('Invalid file: missing trades or playbooks data.');
+        if (!data.backtests && !data.trades && !data.playbooks) {
+          setMessage('Invalid file: it holds no backtests, trades or playbooks.');
           return;
         }
         setEditingId(null);
-        await importData(data);
+        const { backtests, tradesLeftOut } = await importData(data);
+        setImportDone(`Imported ${backtests} ${backtests === 1 ? 'backtest' : 'backtests'}.${
+          tradesLeftOut > 0 ? ` ${tradesLeftOut} ${tradesLeftOut === 1 ? 'trade was' : 'trades were'} left out, because they belong to no backtest.` : ''}`);
         await refreshPlaybookStats();
       } catch (err) {
         setMessage(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -297,6 +301,8 @@ const PlaybookManager: React.FC = () => {
               {message}
             </div>
           )}
+
+          {importDone && <div role="status" style={{ marginBottom: 12, color: '#4ade80', fontSize: 13 }}>{importDone}</div>}
 
           {/* ---- Add playbook form ---- */}
           <div style={sectionTitle}>Add Playbook</div>

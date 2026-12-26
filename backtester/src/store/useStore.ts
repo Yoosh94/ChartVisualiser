@@ -1,14 +1,13 @@
 import { create } from 'zustand';
 import type {
-  Candle, Trade, Playbook, TradeDirection,
+  Backtest, Candle, Trade, Playbook, TradeDirection,
   BacktestState, TradePlacement, PlaybookStats,
   TagCategory, TagDefinition, TagDefinitionType, TradeMetadata,
   SplitViewConfig, ChartBox, ChartLine, ChartRay, ChartFib, ChartTool, ChartDrawings, Timeframe,
   EMAConfig,
 } from '../types';
 import {
-  saveTrade, updateTrade, linkTrade, deleteTrade, getTradesOnDay,
-  getAllTrades,
+  saveTrade, updateTrade, deleteTrade, getAllTrades,
   saveTagCategory as dbSaveTagCategory,
   deleteTagCategory as dbDeleteTagCategory,
   updateTagCategory as dbUpdateTagCategory,
@@ -18,9 +17,8 @@ import {
   getOrSeedTagDefinitions,
   dbSaveDrawings, dbLoadDrawings,
   dbSaveSetting, dbLoadSetting,
-  saveTradeScreenshots, getTradeScreenshots, deleteTradeScreenshots, upsertTradeByUid,
+  saveTradeScreenshots, getTradeScreenshots, deleteTradeScreenshots,
   getAllTagDefinitions, getDeletedTagDefinitions, addDeletedTagDefinition, forgetDeletedTagDefinitions,
-  getDeletedTradeUids, addDeletedTradeUids,
 } from '../db/database';
 import { serverLoadScreenshots } from '../utils/tradeSync';
 import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
@@ -43,15 +41,16 @@ import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
 import { hasUnsavedChange, serverLoad, serverSave } from '../utils/serverStore';
 import { DEFAULT_CONTEXT_DAYS, clampContextDays, mergeContextDays, splitViewTimeframes } from '../utils/contextWindow';
 import { captureTradeScreenshots as renderTradeScreenshots } from '../utils/tradeScreenshot';
+import { newTradeUid, serverSaveScreenshots } from '../utils/tradeSync';
+import { createBacktest, loadBacktests, openBacktest, saveBacktest } from '../utils/backtestStore';
+import { formProblem, noPricesFrom, type BacktestForm } from '../utils/backtestForm';
+import { cacheBacktestTrades, refreshTradeCache } from '../utils/tradeCache';
+import { removeLooseTrades } from '../utils/looseTrades';
 import {
-  newTradeUid, serverSaveTrade, serverTombstoneTrade, serverListTrades,
-  serverSaveScreenshots, serverDeleteScreenshots, tradeStamp,
-} from '../utils/tradeSync';
-import {
-  deletePlaybook, editedPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookOf,
-  savePlaybook, tradesToLink,
+  deletePlaybook, editedPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookInUse, playbookOf,
+  savePlaybook,
 } from '../utils/playbookStore';
-import { exportAllData, importAllData, type ExportFile, type ImportFile } from '../utils/importExport';
+import { exportAllData, importAllData, type ExportFile, type ImportFile, type ImportResult } from '../utils/importExport';
 import { serverSaveTagDefinition, serverListTagDefinitions, tagSyncDirection } from '../utils/tagSync';
 
 /** In-flight playbook sync, so concurrent callers share one pass instead of racing inserts. */
@@ -79,21 +78,34 @@ interface AppStore {
   allTradingDates: string[];
   isLoadingData: boolean;
   loadManifest: () => Promise<void>;
-  selectTicker: (symbol: string) => Promise<void>;
+  /** Load an instrument's prices for one year (its latest if not given) and its trading dates. */
+  selectTicker: (symbol: string, year?: number) => Promise<void>;
   ensureYearLoaded: (year: number) => Promise<Candle[]>;
   loadAllYears: () => Promise<void>;
 
+  // ---- Saved backtests ----
+  /** Every saved backtest, newest first. Null until the server has listed them. */
+  backtests: Backtest[] | null;
+  /** The one being worked on. Its replay time is `replayTime` below, which is newer than the one in here. */
+  openBacktest: Backtest | null;
+  /** False when the server cannot be reached; the list then stays as it is. */
+  loadBacktests: () => Promise<boolean>;
+  /** Create a backtest and open it. Resolves to what the user should correct, or null. */
+  createBacktest: (form: BacktestForm) => Promise<string | null>;
+  /** Open a backtest where it was left, closing the open one. Resolves to why it could not, or null. */
+  openSavedBacktest: (uid: string) => Promise<string | null>;
+
   // ---- Backtest State ----
   backtest: BacktestState;
-  /** Where replay is: the UTC end of the last one-minute candle shown. Every chart shows exactly the
-   *  candles that have ended by it. Held in memory only. */
+  /** Where replay is: the UTC end of the last one-minute candle shown, or the start of a day none of whose
+   *  candles are shown yet. Every chart shows exactly the candles that have ended by it. */
   replayTime: number;
   /** Why replay did not move as asked. A new object each time, so the same text can show again. */
   replayNotice: { text: string } | null;
   dayCandles: Candle[];
   visibleCandles: Candle[];
   previousDaysCandles: Candle[];
-  startBacktest: () => Promise<void>;
+  /** Close the open backtest and go back to the list. Its replay time and trades are saved already. */
   stopBacktest: () => void;
   /** Go to the start of a day. Going forward checks an open trade against every minute passed, and
    *  stops where it closes. Going back is refused while a trade is open or an order is waiting. */
@@ -135,7 +147,8 @@ interface AppStore {
   setPlacementEntry: (price: number, time: number) => void;
   setPlacementStopLoss: (price: number) => void;
   setPlacementTakeProfit: (price: number) => void;
-  confirmPlacement: (comment: string, playbookUid?: string, size?: number, metadata?: TradeMetadata) => Promise<void>;
+  /** Place the trade in the open backtest, on its instrument and playbook. */
+  confirmPlacement: (comment: string, size?: number, metadata?: TradeMetadata) => Promise<void>;
   cancelPlacement: () => void;
   defaultRR: number;
   setDefaultRR: (rr: number) => void;
@@ -156,14 +169,15 @@ interface AppStore {
   setAutoScreenshotOnClose: (on: boolean) => void;
 
   // ---- Trades ----
+  /** Every trade of the open backtest. Empty while none is open. */
   trades: Trade[];
+  /** Those placed or held on the current day, in the chart's time zone. */
   currentDayTrades: Trade[];
-  loadTrades: () => Promise<void>;
-  /** Load the trades placed or held on a day, in the chart's time zone. */
-  loadTradesForDate: (date: string) => Promise<void>;
   removeTradeById: (id: number) => Promise<void>;
+  /** Edit a trade. Its backtest, instrument and playbook stay as they are. */
   editTradeById: (id: number, updates: Partial<Trade>) => Promise<void>;
-  /** Two-way reconcile of local trades with the server (newest-by-updatedAt). Fail-soft. */
+  /** Remove trades from before backtests, and take this browser's copies of the others from the server.
+   *  False when it cannot be reached. */
   syncTradesFromServer: () => Promise<boolean>;
   /** Load a trade's screenshots server-first (by uid), falling back to the local cache (by id). */
   loadTradeScreenshots: (trade: Trade) => Promise<{ chart1m?: string; chart3m?: string; chart15m?: string } | null>;
@@ -175,7 +189,8 @@ interface AppStore {
   loadPlaybooks: () => Promise<boolean>;
   addPlaybook: (name: string, description?: string, rules?: string) => Promise<void>;
   editPlaybook: (uid: string, updates: Partial<Playbook>) => Promise<void>;
-  removePlaybook: (uid: string) => Promise<void>;
+  /** Delete a playbook that no backtest uses. Resolves to why it was kept, or null. */
+  removePlaybook: (uid: string) => Promise<string | null>;
   refreshPlaybookStats: () => Promise<void>;
   /** Two-way reconcile of local playbooks with the server (newest-by-updatedAt). Fail-soft. */
   syncPlaybooksFromServer: () => Promise<void>;
@@ -183,8 +198,8 @@ interface AppStore {
   syncFromServer: () => Promise<boolean>;
   /** Everything an export file holds. Throws when the playbooks are not loaded. */
   exportData: () => Promise<ExportFile>;
-  /** Add an export file's contents, once each. Throws when the server cannot be reached. */
-  importData: (file: ImportFile) => Promise<void>;
+  /** Add an export file's contents, its backtests as new ones. Throws when the server cannot be reached. */
+  importData: (file: ImportFile) => Promise<ImportResult>;
 
   // ---- Tag Categories (legacy) ----
   tagCategories: TagCategory[];
@@ -420,25 +435,28 @@ export const useStore = create<AppStore>((set, get) => ({
       sessionSwitches: { ...ALL_SESSIONS_ON, ...savedSessions },
     });
     get().syncContextWindow();   // align previousDayCount with the hydrated per-timeframe config
-    const first = manifest.tickers[0];
-    if (first) await get().selectTicker(first.symbol);
-    // Pull anything saved from other browsers (and push local-only rows up). Fail-soft.
+    // Take over anything saved from other browsers. Fail-soft.
     get().syncFromServer().catch(() => {});
   },
 
-  selectTicker: async (symbol) => {
+  selectTicker: async (symbol, wantedYear) => {
     const { availableTickers } = get();
     const ticker = availableTickers.find(t => t.symbol === symbol);
     if (!ticker) return;
 
     set({ selectedTicker: ticker, loadedYears: {}, isLoadingData: true });
 
-    // Load the most recent year first so the chart paints quickly...
-    const latestYear = ticker.years[ticker.years.length - 1];
-    const candles = await loadYearData(ticker.dataPath, latestYear);
+    const year = wantedYear !== undefined && ticker.years.includes(wantedYear) ? wantedYear : ticker.years[ticker.years.length - 1];
+    let candles: Candle[];
+    try {
+      candles = await loadYearData(ticker.dataPath, year);
+    } catch (e) {
+      set({ selectedTicker: null, isLoadingData: false });
+      throw e;
+    }
 
-    set({ loadedYears: { [latestYear]: candles } });
-    get().loadData(candles, ticker.symbol);   // availableDates = latest year (fast first paint)
+    set({ loadedYears: { [year]: candles } });
+    get().loadData(candles, ticker.symbol);   // availableDates = that year only, until the index is read
 
     // Full trading-date index → the WHOLE calendar (2020+) is selectable immediately, while
     // candle data stays lazy (loaded per year on navigation). Falls back to candle-derived
@@ -539,20 +557,52 @@ export const useStore = create<AppStore>((set, get) => ({
     get().setPreviousDayCount(contextDaysNeeded(get()));
   },
 
-  startBacktest: () => takeTurn(async () => {
-    const latest = () => get().backtest.availableDates.at(-1);
-    let date = latest();
-    if (!date) return;
-    // Start on the most RECENT available date (the live edge), not the oldest — the latest
-    // year is already loaded, so this flips isActive immediately (no double-click).
-    await loadYear(get, Number(date.slice(0, 4)));
-    date = latest()!;   // loading can change the date list
-    await jumpToDay(get, set, date);
-  }),
+  backtests: null,
+  openBacktest: null,
+
+  loadBacktests: async () => {
+    const backtests = await loadBacktests();
+    if (!backtests) return false;
+    set({ backtests });
+    return true;
+  },
+
+  createBacktest: async (form) => {
+    const problem = formProblem(form);
+    if (problem) return problem;
+    if (get().openBacktest) get().stopBacktest();
+    return tryToOpen(async () => {
+      const zone = get().displayTimezoneZone;
+      const replayTime = await findFirstDay(get, form.symbol, zoneDayStart(form.startDate, zone));
+      if (replayTime === null) return noPricesFrom(form.startDate);
+      const created: Backtest = {
+        uid: crypto.randomUUID(), name: form.name.trim(), symbol: form.symbol, playbookUid: form.playbookUid,
+        startDate: form.startDate, commission: Number(form.commission), replayTime, createdAt: new Date(),
+      };
+      if (!(await createBacktest(created))) return 'The backtest was not created, because the server did not save it.';
+      set({ backtests: [created, ...(get().backtests ?? [])] });
+      await showBacktest(get, set, created, []);
+      return null;
+    });
+  },
+
+  openSavedBacktest: async (uid) => {
+    if (get().openBacktest) get().stopBacktest();
+    return tryToOpen(async () => {
+      const { backtest, trades } = await openBacktest(uid);
+      await showBacktest(get, set, backtest, await cacheBacktestTrades(uid, trades));
+      return null;
+    });
+  },
 
   stopBacktest: () => {
     stops++;
+    const { openBacktest: open, backtests, replayTime } = get();
     set({
+      openBacktest: null,
+      backtests: open && backtests ? backtests.map(b => b.uid === open.uid ? { ...open, replayTime } : b) : backtests,
+      trades: [],
+      currentDayTrades: [],
       backtest: { ...initialBacktest, availableDates: get().backtest.availableDates },
       dayCandles: [],
       visibleCandles: [],
@@ -613,7 +663,7 @@ export const useStore = create<AppStore>((set, get) => ({
       if (!get().backtest.isActive) return;
       const target = await findPreviousClose(get);
       if (target !== null) await loadDay(get, zoneDateOf(target - 1, get().displayTimezoneZone));
-      await placing?.catch(() => {});
+      await tradePlaced();
       if (refuseToGoBack(get, set)) return;
       if (target === null) {
         set({ replayNotice: { text: 'There are no earlier prices.' } });
@@ -626,7 +676,8 @@ export const useStore = create<AppStore>((set, get) => ({
       if (!newDay) delete view.previousDaysCandles;
       // A trade being placed can hold a price that is now in the future.
       set({ ...view, placement: { ...initialPlacement } });
-      if (newDay) await showDayTrades(get, set, null);
+      saveOpenBacktest(get);
+      if (newDay) showDayTrades(get, set);
     });
   },
 
@@ -683,6 +734,7 @@ export const useStore = create<AppStore>((set, get) => ({
   setDefaultRR: (rr) => set({ defaultRR: rr }),
 
   startPlacement: (direction) => {
+    if (!get().openBacktest) return;   // a trade must belong to one
     set({
       placement: { step: 'entry', direction },
       showTradePanel: true,
@@ -693,6 +745,7 @@ export const useStore = create<AppStore>((set, get) => ({
     // Enter at the current (last revealed) price immediately — skip the entry-click step and go
     // straight to the stop loss. Without any revealed price there's no market to trade at, so
     // fall back to the normal click-to-place flow.
+    if (!get().openBacktest) return;
     const { visibleCandles } = get();
     const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
     if (!lastCandle) {
@@ -741,11 +794,10 @@ export const useStore = create<AppStore>((set, get) => ({
     });
   },
 
-  confirmPlacement: async (comment, playbookUid?, size = 1.0, metadata?) => {
-    const { placement, symbol, backtest, playbooks, visibleCandles } = get();
-    if (!placement.entryPrice || !placement.stopLoss) return;
-
-    const playbook = playbookUid ? playbooks.find(p => p.uid === playbookUid) : undefined;
+  confirmPlacement: async (comment, size = 1.0, metadata?) => {
+    const { placement, openBacktest: open, backtest, playbooks, visibleCandles } = get();
+    if (!open || !placement.entryPrice || !placement.stopLoss) return;
+    const { symbol, playbookUid } = open;
 
     // Determine order type based on entry price vs current market price
     const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
@@ -784,6 +836,7 @@ export const useStore = create<AppStore>((set, get) => ({
 
     const trade: Trade = {
       uid: newTradeUid(),
+      backtestUid: open.uid,
       datasetName: symbol,
       symbol,
       entryTime: entryTs,
@@ -799,7 +852,7 @@ export const useStore = create<AppStore>((set, get) => ({
       status: isPending ? 'pending' : 'active',
       comment,
       playbookUid,
-      playbookName: playbook?.name,
+      playbookName: playbooks.find(p => p.uid === playbookUid)?.name,
       metadata: enrichedMetadata,
       backtestDate: backtest.currentDate,
       createdAt: new Date(),
@@ -826,11 +879,17 @@ export const useStore = create<AppStore>((set, get) => ({
       const id = await saveTrade(trade);
       trade.id = id;
       if (trade.legs.length > 0) trade.legs[0].tradeId = id;
+      if (get().openBacktest?.uid !== open.uid) {   // closed meanwhile, so it was never placed
+        await deleteTrade(id);
+        return;
+      }
       set({
         activeTrade: trade,
         placement: { ...initialPlacement },
+        trades: [...get().trades, trade],
         currentDayTrades: [...get().currentDayTrades, trade],
       });
+      saveOpenBacktest(get, trade);
     };
     placing = place();
     try {
@@ -838,8 +897,6 @@ export const useStore = create<AppStore>((set, get) => ({
     } finally {
       placing = null;
     }
-
-    serverSaveTrade(trade);   // mirror the new trade to the server (fire-and-forget)
   },
 
   cancelPlacement: () => {
@@ -849,8 +906,8 @@ export const useStore = create<AppStore>((set, get) => ({
   // ---- Active Trade ----
   activeTrade: null,
 
-  // Each action below changes the store before it waits for the database. A move that starts meanwhile
-  // then checks the changed trade, and its own write lands after this one.
+  // Each action below changes the store and sends the change to the server before it waits for the
+  // database. A move that starts meanwhile then checks the changed trade, and its own write lands after.
   adjustActiveTradeLevels: async (updates) => {
     const { activeTrade } = get();
     if (!activeTrade || activeTrade.id == null) return;
@@ -858,13 +915,9 @@ export const useStore = create<AppStore>((set, get) => ({
 
     const merged: Trade = { ...activeTrade, ...updates, updatedAt: new Date() };
 
-    set({
-      activeTrade: merged,
-      currentDayTrades: get().currentDayTrades.map(t => t.id === activeTrade.id ? merged : t),
-    });
-
+    set({ activeTrade: merged, ...withTrade(get(), merged) });
+    saveOpenBacktest(get, merged);
     await updateTrade(activeTrade.id, { ...updates, updatedAt: merged.updatedAt });
-    serverSaveTrade(merged);   // mirror the adjustment to the server (fire-and-forget)
   },
 
   manualCloseTrade: async (exitPrice, exitTime) => {
@@ -886,17 +939,11 @@ export const useStore = create<AppStore>((set, get) => ({
     };
     closeUpdates.potentialMaxRR = potentialMaxRR;
 
-    const finalTrade = { ...activeTrade, ...closeUpdates };
+    const finalTrade = { ...activeTrade, ...closeUpdates, updatedAt: new Date() };
 
-    set({
-      activeTrade: null,
-      currentDayTrades: get().currentDayTrades.map(t =>
-        t.id === activeTrade.id ? finalTrade : t
-      ),
-    });
-
+    set({ activeTrade: null, ...withTrade(get(), finalTrade) });
+    saveOpenBacktest(get, finalTrade);
     await updateTrade(activeTrade.id, closeUpdates);
-    serverSaveTrade(finalTrade);   // mirror the closed trade to the server (fire-and-forget)
     get().captureScreenshotsForTrade(finalTrade);   // fire-and-forget (off-screen render + save)
   },
 
@@ -910,6 +957,10 @@ export const useStore = create<AppStore>((set, get) => ({
       const shown = emas.filter(e => e.visible).map(e => ({ period: e.period, color: e.color }));
       const { chart1m, chart3m, chart15m } = await renderTradeScreenshots(candles, trade, displayTimezoneZone, { emas: shown });
       if (!chart1m && !chart3m && !chart15m) return;
+      // The trade can have been edited or deleted, or its backtest closed, while the charts were drawn.
+      const isOpen = () => get().openBacktest?.uid === trade.backtestUid;
+      const current = isOpen() ? get().trades.find(t => t.uid === trade.uid) : (await getAllTrades()).find(t => t.uid === trade.uid);
+      if (!current) return;
       await saveTradeScreenshots({
         tradeId: trade.id,
         chart1m: chart1m ?? undefined,
@@ -929,15 +980,14 @@ export const useStore = create<AppStore>((set, get) => ({
           exitTime: trade.exitTime,
         });
       }
-      await updateTrade(trade.id, { hasScreenshots: true });
-      // Persist the flag to the server too (so other browsers know to fetch the images).
-      const flagged = { ...trade, hasScreenshots: true };
-      serverSaveTrade(flagged);
-      // Reflect the flag in-memory so the trade list shows the indicator without a reload.
-      set({
-        currentDayTrades: get().currentDayTrades.map(t => t.id === trade.id ? { ...t, hasScreenshots: true } : t),
-        trades: get().trades.map(t => t.id === trade.id ? { ...t, hasScreenshots: true } : t),
-      });
+      // The flag makes the trade list show the images, here and in other browsers.
+      if (isOpen()) {
+        const shown = get().trades.find(t => t.uid === trade.uid);
+        if (shown) await get().editTradeById(trade.id, { hasScreenshots: true });
+      } else {
+        await updateTrade(trade.id, { hasScreenshots: true });
+        void saveBacktest(trade.backtestUid!, { trades: [{ ...current, hasScreenshots: true }] });
+      }
     } catch (e) {
       console.error('[screenshots] capture failed', e);
     }
@@ -950,26 +1000,11 @@ export const useStore = create<AppStore>((set, get) => ({
     const { tradeUpdates } = createPartialExit(activeTrade, exitPrice, exitTime, size, comment);
     const updatedTrade = { ...activeTrade, ...tradeUpdates, updatedAt: new Date() };
 
-    if (updatedTrade.status === 'closed') {
-      set({
-        activeTrade: null,
-        currentDayTrades: get().currentDayTrades.map(t =>
-          t.id === activeTrade.id ? updatedTrade : t
-        ),
-      });
-      await updateTrade(activeTrade.id, tradeUpdates);
-      serverSaveTrade(updatedTrade);   // mirror the closed trade to the server (fire-and-forget)
-      get().captureScreenshotsForTrade(updatedTrade);   // fire-and-forget (off-screen render + save)
-    } else {
-      set({
-        activeTrade: updatedTrade,
-        currentDayTrades: get().currentDayTrades.map(t =>
-          t.id === activeTrade.id ? updatedTrade : t
-        ),
-      });
-      await updateTrade(activeTrade.id, tradeUpdates);
-      serverSaveTrade(updatedTrade);   // mirror the partial close to the server (fire-and-forget)
-    }
+    const closed = updatedTrade.status === 'closed';
+    set({ activeTrade: closed ? null : updatedTrade, ...withTrade(get(), updatedTrade) });
+    saveOpenBacktest(get, updatedTrade);
+    await updateTrade(activeTrade.id, tradeUpdates);
+    if (closed) get().captureScreenshotsForTrade(updatedTrade);   // fire-and-forget (off-screen render + save)
   },
 
   reenterTrade: async (entryPrice, entryTime, size, comment?) => {
@@ -981,151 +1016,54 @@ export const useStore = create<AppStore>((set, get) => ({
     const { tradeUpdates } = createReentry(activeTrade, entryPrice, entryTime, size, comment);
     const updatedTrade = { ...activeTrade, ...tradeUpdates, updatedAt: new Date() };
 
-    set({
-      activeTrade: updatedTrade,
-      currentDayTrades: get().currentDayTrades.map(t =>
-        t.id === activeTrade.id ? updatedTrade : t
-      ),
-    });
+    set({ activeTrade: updatedTrade, ...withTrade(get(), updatedTrade) });
+    saveOpenBacktest(get, updatedTrade);
     await updateTrade(activeTrade.id, tradeUpdates);
-    serverSaveTrade(updatedTrade);   // mirror the re-entry to the server (fire-and-forget)
   },
 
   // ---- Trades ----
   trades: [],
   currentDayTrades: [],
 
-  loadTrades: async () => {
-    const trades = await getAllTrades();
-    set({ trades });
-  },
-
-  loadTradesForDate: async (date) => {
-    const { symbol, displayTimezoneZone: zone } = get();
-    if (!symbol) return;
-    const trades = await getTradesOnDay(symbol, date, zoneDayStart(date, zone), zoneDayStart(nextDate(date), zone));
-    set({ currentDayTrades: trades });
-  },
-
   removeTradeById: async (id) => {
-    const t = get().trades.find(x => x.id === id) || get().currentDayTrades.find(x => x.id === id);
-    await deleteTrade(id);
-    await deleteTradeScreenshots(id);
+    const trade = get().trades.find(t => t.id === id);
+    if (!trade) return;
     set({
+      ...(get().activeTrade?.id === id && { activeTrade: null }),
       trades: get().trades.filter(t => t.id !== id),
       currentDayTrades: get().currentDayTrades.filter(t => t.id !== id),
     });
-    if (t?.uid) {
-      // Remember it locally so this browser never pushes it back, and tombstone it on the server so
-      // other browsers drop their copy too — deleting the document outright would be undone by the
-      // next browser that still holds the trade.
-      await addDeletedTradeUids([t.uid]);
-      serverTombstoneTrade(t);          // fire-and-forget
-      serverDeleteScreenshots(t.uid);   // fire-and-forget
-    }
+    const now = new Date();
+    saveOpenBacktest(get, { ...trade, deletedAt: now, updatedAt: now });   // removes its screenshots there too
+    await deleteTrade(id);
+    await deleteTradeScreenshots(id);
   },
 
   editTradeById: async (id, updates) => {
-    updates.updatedAt = new Date();
-    await updateTrade(id, updates);
-    const applyUpdate = (t: Trade) => t.id === id ? { ...t, ...updates } : t;
-    set({
-      trades: get().trades.map(applyUpdate),
-      currentDayTrades: get().currentDayTrades.map(applyUpdate),
-    });
-    const full = get().trades.find(t => t.id === id) || get().currentDayTrades.find(t => t.id === id);
-    if (full) serverSaveTrade(full);   // mirror the edit to the server (fire-and-forget)
+    const { trades, activeTrade } = get();
+    const trade = trades.find(t => t.id === id);
+    if (!trade) return;
+    const { uid, backtestUid, datasetName, symbol, playbookUid, playbookName } = trade;
+    const edited: Trade = {
+      ...trade, ...updates, id, uid, backtestUid, datasetName, symbol, playbookUid, playbookName, updatedAt: new Date(),
+    };
+    set({ ...(activeTrade?.id === id && { activeTrade: edited }), ...withTrade(get(), edited) });
+    saveOpenBacktest(get, edited);
+    await updateTrade(id, edited);
   },
 
   syncTradesFromServer: async () => {
-    if (tradeSyncInFlight) return tradeSyncInFlight;
-    tradeSyncInFlight = (async () => {
-    // Backfill uids on any legacy local trades, then reconcile with the server newest-by-updatedAt.
-    const local = await getAllTrades();
-    for (const t of local) {
-      if (!t.uid && t.id != null) {
-        t.uid = newTradeUid();
-        await updateTrade(t.id, { uid: t.uid });
-      }
-    }
-    const server = await serverListTrades();
-    // Without the server's list there is no telling which copies are newer, so nothing may be sent.
-    if (!server) return false;
-    const serverByUid = new Map<string, Trade>();
-    for (const s of server) if (s.uid) serverByUid.set(s.uid, s);
-    const localByUid = new Map<string, Trade>();
-    for (const l of local) if (l.uid) localByUid.set(l.uid, l);
-
-    // Tombstones first: drop anything deleted elsewhere before the push step could resurrect it.
-    // Only a tombstone for that exact uid removes a local trade — a trade merely missing from the
-    // server (new here, or made while it was unreachable) is still pushed up below.
-    const tombstones = server.filter(s => s.uid && s.deletedAt);
-    await addDeletedTradeUids(tombstones.map(s => s.uid!));
-    const deletedUids = await getDeletedTradeUids();
-    for (const dead of tombstones) {
-      const mine = localByUid.get(dead.uid!);
-      // A delete wins outright rather than by timestamp, as with playbooks: a local edit made after
-      // the delete must not bring the trade back.
-      if (mine?.id != null) {
-        await deleteTrade(mine.id);
-        await deleteTradeScreenshots(mine.id);
-      }
-    }
-    // A position still open here must not re-push itself on its next candle.
-    const open = get().activeTrade;
-    if (open?.uid && deletedUids.has(open.uid)) set({ activeTrade: null });
-    // A delete made here while the server was unreachable never reached it: tombstone the server's
-    // still-live copy now, so other browsers drop theirs too.
-    await Promise.all(server
-      .filter(s => s.uid && !s.deletedAt && deletedUids.has(s.uid))
-      .map(s => serverTombstoneTrade(s)));
-
-    // Pull: server trades that are new or newer than the local copy → into IndexedDB. Tombstones
-    // and deleted uids never come in.
-    for (const s of server) {
-      if (!s.uid || s.deletedAt || deletedUids.has(s.uid)) continue;
-      const l = localByUid.get(s.uid);
-      if (!l || tradeStamp(s) > tradeStamp(l)) {
-        await upsertTradeByUid({
-          ...s,
-          createdAt: s.createdAt ? new Date(s.createdAt) : new Date(),
-          updatedAt: s.updatedAt ? new Date(s.updatedAt) : new Date(),
-        });
-      }
-    }
-    // Push: local trades that are new or newer than the server copy → up to the server.
-    // Deleted uids are excluded, or this browser would undo another browser's delete.
-    await Promise.all(local
-      .filter(l => l.uid && !deletedUids.has(l.uid))
-      .filter(l => !serverByUid.has(l.uid!) || tradeStamp(l) > tradeStamp(serverByUid.get(l.uid!)!))
-      .map(l => serverSaveTrade(l)));
-
-    // Link trades from before `playbookUid` to the playbook they name, and save the link, so that a
-    // rename does not lose it.
-    if (await get().loadPlaybooks()) {
-      const links = tradesToLink(await getAllTrades(), get().playbooks);
-      for (const { trade, playbookUid: found } of links) {
-        // Another browser may have linked it already.
-        const playbookUid = serverByUid.get(trade.uid!)?.playbookUid ?? found;
-        await linkTrade(trade.id!, playbookUid);
-        serverSaveTrade({ ...trade, playbookUid });   // fire-and-forget
-        const open = get().activeTrade;
-        if (open?.id === trade.id) set({ activeTrade: { ...open!, playbookUid } });
-      }
-    }
-
-    // Trades carry only tag ids; the names, types and colours live in the tag definitions. Tag sync
-    // otherwise runs once at page load, so trades that reached the server later (another profile,
-    // or a script writing to the store) would arrive with tags the pickers and filters can't show.
-    await get().syncTagDefinitionsFromServer().catch(() => {});
-
-    // Refresh in-memory lists so the UI reflects any pulled trades.
-    set({ trades: await getAllTrades() });
-    const cur = get().backtest.currentDate;
-    if (cur) await get().loadTradesForDate(cur);
-    return true;
-    })();
-    try { return await tradeSyncInFlight; } finally { tradeSyncInFlight = null; }
+    // One pass at a time: React StrictMode mounts the app twice in dev.
+    tradeSyncInFlight ??= (async () => {
+      await removeLooseTrades();
+      if (!(await refreshTradeCache(() => get().openBacktest?.uid))) return false;
+      // Trades carry only tag ids; the names, types and colours live in the tag definitions. Tag sync
+      // otherwise runs once at page load, so trades that reached the server later would arrive with tags
+      // the pickers and filters can't show.
+      await get().syncTagDefinitionsFromServer().catch(() => {});
+      return true;
+    })().finally(() => { tradeSyncInFlight = null; });
+    return tradeSyncInFlight;
   },
 
   loadTradeScreenshots: async (trade) => {
@@ -1169,9 +1107,12 @@ export const useStore = create<AppStore>((set, get) => ({
 
   removePlaybook: async (uid) => {
     const playbook = get().playbooks.find(p => p.uid === uid);
-    if (!playbook) return;
+    if (!playbook) return null;
+    const kept = playbookInUse(playbook, await loadBacktests());
+    if (kept) return kept;
     set({ playbooks: get().playbooks.filter(p => p.uid !== uid) });
     void deletePlaybook(playbook);
+    return null;
   },
 
   syncPlaybooksFromServer: async () => {
@@ -1184,8 +1125,7 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   syncFromServer: async () => {
-    // Playbooks first: trades are linked to them.
-    await get().syncPlaybooksFromServer().catch(() => {});
+    await Promise.all([get().syncPlaybooksFromServer(), get().loadBacktests()]).catch(() => {});
     return get().syncTradesFromServer();
   },
 
@@ -1196,8 +1136,11 @@ export const useStore = create<AppStore>((set, get) => ({
 
   importData: async (file) => {
     if (!(await get().syncFromServer())) throw new Error('the server is not running.');
-    await importAllData(file);
-    await get().syncFromServer();
+    try {
+      return await importAllData(file);
+    } finally {
+      await get().syncFromServer();   // also after a failure: part of it may have been added
+    }
   },
 
   refreshPlaybookStats: async () => {
@@ -1214,7 +1157,7 @@ export const useStore = create<AppStore>((set, get) => ({
 
     stats.unshift(calculatePlaybookStats('all', 'All Trades', allTrades));
 
-    set({ playbookStats: stats, trades: allTrades });
+    set({ playbookStats: stats });
   },
 
   // ---- Tag Categories (legacy) ----
@@ -1576,7 +1519,10 @@ export const useStore = create<AppStore>((set, get) => ({
         : extractTradingDates(candles, ianaZone);
       set({ backtest: { ...get().backtest, availableDates: dates } });
       // Days start at other times now. The replay time, the trades and the last candle shown stay.
-      if (get().backtest.isActive) set(viewAt(get(), get().replayTime));
+      if (get().backtest.isActive) {
+        set(viewAt(get(), get().replayTime));
+        showDayTrades(get, set);
+      }
     }
     // Persist preference — the zone id, not an hour offset, which would depend on the date.
     dbSaveSetting('displayTimezone', { name, ianaZone });
@@ -1659,6 +1605,73 @@ function timeOnDate(date: string, hours: number, minutes: number, ianaZone: stri
   return fromZoneTime(Date.parse(`${date}T00:00:00Z`) / 1000 + hours * 3600 + minutes * 60, ianaZone);
 }
 
+/** Save where replay is and the trades that changed with it, as one. Not awaited, so that replay does not
+ *  wait for the server; a save that fails is tried again and shown (see serverStore.ts). */
+function saveOpenBacktest(get: Get, ...trades: Trade[]): void {
+  const { openBacktest: open, replayTime } = get();
+  if (open) void saveBacktest(open.uid, { replayTime, trades });
+}
+
+/** The trade lists with a changed trade in place of its older version. */
+function withTrade(state: AppStore, trade: Trade): Pick<AppStore, 'trades' | 'currentDayTrades'> {
+  const swap = (t: Trade) => t.id === trade.id ? trade : t;
+  return { trades: state.trades.map(swap), currentDayTrades: state.currentDayTrades.map(swap) };
+}
+
+/** Run one attempt to open a backtest, in turn with moves. Resolves to what went wrong, or null. */
+async function tryToOpen(open: () => Promise<string | null>): Promise<string | null> {
+  let problem: string | null = null;
+  try {
+    await takeTurn(async () => { problem = await open(); });
+  } catch (e) {
+    problem = e instanceof Error ? e.message : String(e);
+  }
+  return problem;
+}
+
+/** Have an instrument's prices ready from this year on. Does nothing if it is the one in memory. */
+async function loadInstrument(get: Get, symbol: string, year: number): Promise<void> {
+  if (!get().availableTickers.some(t => t.symbol === symbol)) throw new Error(`There are no prices for ${symbol}.`);
+  if (get().symbol !== symbol || get().selectedTicker?.symbol !== symbol) await get().selectTicker(symbol, year);
+  if (stops !== stopsAtMove) throw STOPPED;
+}
+
+/** The start of the first day with prices from `start` on, in the chart's time zone. Null when there is none. */
+async function findFirstDay(get: Get, symbol: string, start: number): Promise<number | null> {
+  await loadInstrument(get, symbol, utcYear(start));
+  const zone = get().displayTimezoneZone;
+  for (const year of get().selectedTicker!.years.filter(y => y >= utcYear(start))) {
+    await loadYear(get, year);
+    const { candles } = get();
+    const first = candles[lowerBoundByTime(candles, start)];
+    if (first && utcYear(first.time) <= year) return zoneDayStart(zoneDateOf(first.time, zone), zone);
+  }
+  return null;
+}
+
+/** Show a backtest at its replay time, with its trades. */
+async function showBacktest(get: Get, set: Set, backtest: Backtest, trades: Trade[]): Promise<void> {
+  await loadInstrument(get, backtest.symbol, utcYear(backtest.replayTime));
+  await loadDay(get, zoneDateOf(backtest.replayTime, get().displayTimezoneZone));
+  const view = viewAt(get(), backtest.replayTime);
+  if (!view.backtest) throw new Error(`There are no prices for ${backtest.symbol}.`);
+  set({
+    ...view,
+    openBacktest: backtest,
+    trades,
+    activeTrade: trades.find(t => t.status === 'active' || t.status === 'pending') ?? null,
+    placement: { ...initialPlacement },
+    replayNotice: null,
+  });
+  showDayTrades(get, set);
+}
+
+/** Wait until a trade being placed is in the store. Ends the move if the user stopped meanwhile. */
+async function tradePlaced(): Promise<void> {
+  await placing?.catch(() => {});
+  if (stops !== stopsAtMove) throw STOPPED;
+}
+
 /** The trade or waiting order that passing minutes must be checked against. */
 function openTrade(state: AppStore): Trade | null {
   const { activeTrade } = state;
@@ -1694,7 +1707,10 @@ async function findPreviousClose(get: Get): Promise<number | null> {
   for (let year = utcYear(get().replayTime - 1); ; year--) {
     await loadYear(get, year);
     const state = get();
-    const found = previousClose(state.candles, state.replayTime, t => stepSpan(state, t), c => isOnChart(state, c));
+    // At the start of a day, replay is past the last candle shown. Step back from that candle.
+    const lastShown = state.candles[countEnded(state.candles, state.replayTime) - 1];
+    const from = lastShown ? candleEnd(lastShown) : state.replayTime;
+    const found = previousClose(state.candles, from, t => stepSpan(state, t), c => isOnChart(state, c));
     if (year <= firstYear || (found !== null && utcYear(found - 1) >= year)) return found;
   }
 }
@@ -1733,14 +1749,19 @@ async function findNextWeekday(get: Get): Promise<string | undefined> {
 }
 
 /**
- * What the charts and day controls show at a replay time. The day is the one the last shown candle
- * falls on, unless `date` names a day none of whose candles are shown yet.
+ * What the charts and day controls show at a replay time. `date` names a day to open that may have no
+ * candle shown yet; the replay time is then at least the start of it, so that a saved backtest opens on
+ * that day again. Otherwise the day is the one the last shown candle falls on.
  */
-function viewAt(state: AppStore, replayTime: number, date?: string): Partial<AppStore> {
+function viewAt(state: AppStore, time: number, date?: string): Partial<AppStore> {
   const { candles, backtest, previousDayCount, displayTimezoneZone: zone } = state;
   if (candles.length === 0) return {};
-  const lastShown = candles[countEnded(candles, replayTime) - 1] ?? candles[0];
-  const currentDate = date ?? zoneDateOf(lastShown.time, zone);
+  const replayTime = date ? Math.max(time, zoneDayStart(date, zone)) : time;
+  const lastShown: Candle | undefined = candles[countEnded(candles, replayTime) - 1];
+  const ownDate = zoneDateOf(replayTime, zone);
+  const isPastLastShown = !lastShown || replayTime > candleEnd(lastShown);
+  const currentDate = date
+    ?? (isPastLastShown && backtest.availableDates.includes(ownDate) ? ownDate : zoneDateOf((lastShown ?? candles[0]).time, zone));
   const currentDateIndex = backtest.availableDates.indexOf(currentDate);
   const dayCandles = getCandlesForDate(candles, currentDate, zone);
   const visibleCandles = dayCandles.slice(0, countEnded(dayCandles, replayTime));
@@ -1756,14 +1777,14 @@ function viewAt(state: AppStore, replayTime: number, date?: string): Partial<App
   };
 }
 
-/** Show the current day's trades, plus any in `keep` that began on another day. */
-async function showDayTrades(get: Get, set: Set, keep: Trade | null): Promise<void> {
-  await get().loadTradesForDate(get().backtest.currentDate);
-  // One may have been placed while the others loaded.
-  for (const trade of [keep, get().activeTrade]) {
-    const shown = get().currentDayTrades;
-    if (trade && !shown.some(t => t.id === trade.id)) set({ currentDayTrades: [...shown, trade] });
-  }
+/** Show the trades placed on the current day, the closed ones held during any of it, and the open one. */
+function showDayTrades(get: Get, set: Set): void {
+  const { trades, activeTrade, displayTimezoneZone: zone, backtest: { currentDate } } = get();
+  const [dayStart, dayEnd] = [zoneDayStart(currentDate, zone), zoneDayStart(nextDate(currentDate), zone)];
+  set({
+    currentDayTrades: trades.filter(t => t.backtestDate === currentDate || t.id === activeTrade?.id
+      || (t.status === 'closed' && t.exitTime !== undefined && t.exitTime >= dayStart && t.entryTime < dayEnd)),
+  });
 }
 
 /** Open a day at its start. No trade may be open. */
@@ -1774,9 +1795,10 @@ async function jumpToDay(get: Get, set: Set, date: string): Promise<void> {
   set({ backtest: { ...get().backtest, isAutoPlaying: false } });
   set({
     ...viewAt(get(), before ? candleEnd(before) : dayStart, date),
-    activeTrade: null, currentDayTrades: [], placement: { ...initialPlacement },
+    activeTrade: null, placement: { ...initialPlacement },
   });
-  await showDayTrades(get, set, null);
+  saveOpenBacktest(get);
+  showDayTrades(get, set);
 }
 
 async function goToDay(get: Get, set: Set, date: string): Promise<void> {
@@ -1787,7 +1809,7 @@ async function goToDay(get: Get, set: Set, date: string): Promise<void> {
   if (!wanted) return;
   await loadDay(get, wanted);
   const target = nearest(wanted)!;
-  await placing?.catch(() => {});
+  await tradePlaced();
   const dayStart = zoneDayStart(target, get().displayTimezoneZone);
 
   if (get().backtest.isActive && dayStart < get().replayTime && refuseToGoBack(get, set)) return;
@@ -1820,7 +1842,7 @@ async function skipTo(get: Get, set: Set, time: number, label: string, date?: st
  * replay gets all the way; see viewAt.
  */
 async function moveForward(get: Get, set: Set, until: number, date?: string): Promise<void> {
-  await placing?.catch(() => {});
+  await tradePlaced();
   // Nothing is awaited from here until the new state is set, so the trade cannot change under the check.
   const state = get();
   const { candles, displayTimezoneZone: zone } = state;
@@ -1844,19 +1866,22 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
     ...(newDay && { placement: { ...initialPlacement } }),
     ...(trade && {
       activeTrade: closed ? null : trade,
-      currentDayTrades: state.currentDayTrades.map(t => t.id === trade.id ? trade : t),
+      ...withTrade(state, trade),
     }),
   });
-
-  if (before && trade && trade !== before) {
-    const changes = Object.entries(trade).filter(([key, value]) => value !== before[key as keyof Trade]);
-    await updateTrade(trade.id!, Object.fromEntries(changes));
-    if (closed) {
-      serverSaveTrade(trade);   // mirror the closed trade to the server (fire-and-forget)
-      get().captureScreenshotsForTrade(trade);   // fire-and-forget (off-screen render + save)
-    }
+  const changed = before && trade && trade !== before ? trade : null;
+  saveOpenBacktest(get, ...(changed ? [changed] : []));
+  if (newDay) {
+    showDayTrades(get, set);
+    // One that began on another day and closed on the way still shows.
+    if (trade && !get().currentDayTrades.some(t => t.id === trade.id)) set({ currentDayTrades: [...get().currentDayTrades, trade] });
   }
-  if (newDay) await showDayTrades(get, set, trade);
+
+  if (before && changed) {
+    const changes = Object.entries(changed).filter(([key, value]) => value !== before[key as keyof Trade]);
+    await updateTrade(changed.id!, Object.fromEntries(changes));
+    if (closed) get().captureScreenshotsForTrade(changed);   // fire-and-forget (off-screen render + save)
+  }
 }
 
 /** The candles from a trade's entry to the end of the day it closes on. */

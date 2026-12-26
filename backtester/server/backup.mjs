@@ -1,11 +1,12 @@
-// A dated copy of all saved data, once per calendar day of this computer.
+// Dated copies of all saved data: one per calendar day of this computer, and one before anything is
+// removed in bulk.
 //
-// The copy is built as `server-data-<date>.partial` and renamed when it is complete, so a folder named
-// `server-data-<date>` is always a whole backup. Backups are never deleted.
+// A copy is built as `<name>.partial` and renamed when it is complete, so a folder without `.partial`
+// is always a whole backup. Backups are never deleted.
 
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { renameWithRetry } from './docStore.mjs';
+import { renameWithRetry, safeName } from './docStore.mjs';
 
 const CHECK_EVERY_MS = 60_000;
 
@@ -58,10 +59,53 @@ async function copyFolder(from, to) {
   await Promise.all(Array.from({ length: 16 }, worker));
 }
 
+/** Where a backup keeps a browser's copy of a record that the server also has. */
+const BROWSER_COPIES = 'browser-copies';
+
+/** A folder name made of plain words, so nothing can be written outside the backup. */
+function plainName(name) {
+  if (!/^[a-z][a-z-]*$/.test(name)) throw new Error(`not a valid name: ${name}`);
+  return name;
+}
+
 /**
- * @param {{ dataDir: string, backupDir: string, now?: () => Date, log?: Pick<Console, 'log' | 'error'> }} options
+ * Lets saves run together, but never during a backup: a backtest and its trades are separate files, and
+ * a copy made between them would not agree with itself.
  */
-export function createDailyBackup({ dataDir, backupDir, now = () => new Date(), log = console }) {
+export function createGate() {
+  const writing = new Set();
+  let quiet = null;
+  return {
+    async write(run) {
+      while (quiet) await quiet;
+      const result = run();
+      writing.add(result);
+      try {
+        return await result;
+      } finally {
+        writing.delete(result);
+      }
+    },
+    async quietly(run) {
+      while (quiet) await quiet;
+      let release;
+      quiet = new Promise((resolve) => { release = resolve; });
+      try {
+        await Promise.allSettled([...writing]);
+        return await run();
+      } finally {
+        quiet = null;
+        release();
+      }
+    },
+  };
+}
+
+/**
+ * @param {{ dataDir: string, backupDir: string, now?: () => Date, log?: Pick<Console, 'log' | 'error'>,
+ *   quietly?: <T>(run: () => Promise<T>) => Promise<T> }} options `quietly` runs a copy with no saves under way
+ */
+export function createBackups({ dataDir, backupDir, now = () => new Date(), log = console, quietly = (run) => run() }) {
   let error = null;
   let running = null;
   let doneDay = null;
@@ -76,7 +120,7 @@ export function createDailyBackup({ dataDir, backupDir, now = () => new Date(), 
         if (!(await exists(dataDir))) return;   // nothing saved yet
         const partial = `${target}.partial`;
         await fsp.rm(partial, { recursive: true, force: true });
-        await copyFolder(dataDir, partial);
+        await quietly(() => copyFolder(dataDir, partial));
         await renameWithRetry(partial, target);
         log.log(`Backed up saved data to ${target}`);
       }
@@ -88,7 +132,43 @@ export function createDailyBackup({ dataDir, backupDir, now = () => new Date(), 
     }
   }
 
+  /** A free folder name for a backup made at this moment. */
+  async function newFolder(reason) {
+    const at = now();
+    const clock = at.toTimeString().slice(0, 8).replaceAll(':', '');
+    const name = path.join(backupDir, `server-data-${localDay(at)}-${clock}-${plainName(reason)}`);
+    for (let n = 1; ; n++) {
+      const folder = n === 1 ? name : `${name}-${n}`;
+      if (!(await exists(folder)) && !(await exists(`${folder}.partial`))) return folder;
+    }
+  }
+
   return {
+    /**
+     * Make an extra backup now, before records are removed. `browserRecords` holds what the browser is
+     * about to remove, as { collection: { key: record } }. A record the server does not have goes in with
+     * the server's own, so a server started on the backup shows it. Resolves to the new folder, and
+     * throws when any of it could not be written.
+     */
+    beforeRemoval(reason, browserRecords = {}) {
+      return quietly(async () => {
+        const folder = await newFolder(reason);
+        const partial = `${folder}.partial`;
+        await fsp.mkdir(partial, { recursive: true });
+        if (await exists(dataDir)) await copyFolder(dataDir, partial);
+        for (const [collection, records] of Object.entries(browserRecords)) {
+          for (const [key, record] of Object.entries(records)) {
+            const file = path.join(plainName(collection), `${safeName(key)}.json`);
+            const place = await exists(path.join(partial, file)) ? path.join(BROWSER_COPIES, file) : file;
+            await fsp.mkdir(path.dirname(path.join(partial, place)), { recursive: true });
+            await fsp.writeFile(path.join(partial, place), JSON.stringify(record), { flag: 'wx' });
+          }
+        }
+        await renameWithRetry(partial, folder);
+        log.log(`Backed up saved data to ${folder}`);
+        return folder;
+      });
+    },
     /** Why today's backup is missing, or null. */
     get error() { return error; },
     /** Make today's backup if there is none yet. */

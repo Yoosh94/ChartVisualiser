@@ -7,6 +7,9 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
+/** A document's key or collection as a file name. */
+export const safeName = (s) => String(s).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 128) || '_';
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Rename, trying again while Windows reports the target as in use (a reader or a virus scan). */
@@ -71,19 +74,35 @@ export function createDocStore() {
      * With `versioned`, the save must carry the revision the document has on disk (none counts as 0),
      * and the document is written with the next one. Any other save changes nothing and resolves to
      * `{ refused: true, current }`.
+     *
+     * `before` runs ahead of the save, with the document on disk; if it throws, nothing is saved.
+     * `after` runs once the document is saved. No other save of the document runs in between.
      */
-    put(file, body, { versioned = false } = {}) {
+    put(file, body, { versioned = false, before, after } = {}) {
       return inTurn(file, async () => {
         let doc = body ?? null;
+        const current = versioned || before ? await readDoc(file) : null;
+        await before?.(current);
         if (versioned) {
-          const current = await readDoc(file);
-          if (current && revisionOf(current) !== revisionOf(doc)) return { refused: true, current };
-          doc = { ...doc, revision: revisionOf(current) + 1 };
+          // `after` names saves the page had sent without an answer. If the last save is one of them, this
+          // one follows it.
+          const { after: follows, ...rest } = doc;
+          const isNext = !current || revisionOf(current) === revisionOf(doc)
+            || (current.saveId !== undefined && Array.isArray(follows) && follows.includes(current.saveId));
+          if (!isNext) return { refused: true, current };
+          doc = { ...rest, revision: revisionOf(current) + 1 };
         }
         const text = JSON.stringify(doc);
         await writeAtomic(file, text);
-        return { doc: JSON.parse(text), text };
+        const saved = { doc: JSON.parse(text), text };
+        await after?.(saved.doc);
+        return saved;
       });
+    },
+
+    /** Use a document (null when there is none) while no save of it is under way. */
+    read(file, use) {
+      return inTurn(file, async () => use(await readDoc(file)));
     },
 
     /** Delete a document. One that is already gone is fine. */

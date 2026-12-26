@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeServer } from '../test/fakeServer';
 import { db, dbSaveSetting } from '../db/database';
 import type { Trade } from '../types';
-import { legacyPlaybookUid, playbookNameOf } from '../utils/playbookStore';
+import { legacyPlaybookUid, playbookNameOf, playbookOf } from '../utils/playbookStore';
 import { resetServerStore, retryUnsaved, serverSave } from '../utils/serverStore';
 import { useServerStatus } from '../utils/serverStatus';
 import { useStore } from './useStore';
@@ -51,10 +51,12 @@ describe('playbooks are saved on the server only', () => {
     await store().addPlaybook('One');
     await store().addPlaybook('Two');
     await settle();
-    server.down = true;
     const [one, two] = store().playbooks;
-    await store().editPlaybook(one.uid, { name: 'Edited' });
+    // A delete first asks which backtests use the playbook, so the server goes down after that.
+    server.delay = async (_url, init) => { if (init?.method === 'PUT') server.down = true; };
     await store().removePlaybook(two.uid);
+    server.delay = null;
+    await store().editPlaybook(one.uid, { name: 'Edited' });
     await store().addPlaybook('New');
     await settle();
     expect(await store().loadPlaybooks()).toBe(false);
@@ -129,7 +131,7 @@ describe('moving playbooks out of a browser', () => {
 describe('trades stay linked to their playbook', () => {
   it('after the move and a rename, in both profiles, without the old playbook coming back', async () => {
     await db.playbooks.add({ id: 3, uid: 'a', name: 'Sweep', createdAt: new Date() });
-    await db.trades.add(makeTrade('t1', { playbookId: 3, playbookName: 'sweep ' }));
+    server.put('trades/t1', makeTrade('t1', { backtestUid: 'bt1', playbookUid: 'a', playbookName: 'Sweep' }));
     await store().syncFromServer();
     await store().editPlaybook('a', { name: 'Sweep v2' });
     await settle();
@@ -139,98 +141,13 @@ describe('trades stay linked to their playbook', () => {
       await store().syncFromServer();
       await store().refreshPlaybookStats();
       expect(names()).toEqual(['Sweep v2']);
-      expect(playbookNameOf(store().trades[0], store().playbooks)).toBe('Sweep v2');
+      expect(playbookNameOf((await db.trades.toArray())[0], store().playbooks)).toBe('Sweep v2');
       expect(store().playbookStats.find(s => s.playbookUid === 'a')?.totalTrades).toBe(1);
     }
   });
-
-  it('links a trade that still carries the name from before a rename', async () => {
-    await store().addPlaybook('Old');
-    await store().editPlaybook(store().playbooks[0].uid, { name: 'New' });
-    await db.trades.add(makeTrade('late', { playbookName: 'old' }));
-    await store().syncFromServer();
-    expect(playbookNameOf(store().trades[0], store().playbooks)).toBe('New');
-  });
-
-  it('sends no trades while the server cannot say what it holds', async () => {
-    await db.trades.add(makeTrade('t1'));
-    server.down = true;
-    expect(await store().syncFromServer()).toBe(false);
-    expect(useServerStatus.getState().unsaved).toBe(0);
-  });
 });
 
-describe('export and import', () => {
-  async function exported() {
-    await store().addPlaybook('Sweep');
-    await store().addPlaybook('Other');
-    await db.trades.add(makeTrade('t1', { playbookName: 'Sweep' }));
-    await store().syncFromServer();
-    return JSON.parse(JSON.stringify(await store().exportData()));
-  }
-  async function expectOnceEach(tradeUid = 't1') {
-    expect(names().sort()).toEqual(['Other', 'Sweep']);
-    expect(store().trades.map(t => t.uid)).toEqual([tradeUid]);
-    expect(playbookNameOf(store().trades[0], store().playbooks)).toBe('Sweep');
-    expect(store().trades[0].playbookUid).toBe(store().playbooks.find(p => p.name === 'Sweep')!.uid);
-    expect(server.get(`trades/${tradeUid}`)).toBeDefined();
-  }
-
-  it('holds each playbook and trade once after importing into the same data, twice', async () => {
-    const file = await exported();
-    await store().importData(file);
-    await store().importData(file);
-    await expectOnceEach();
-  });
-
-  it('restores everything into an empty server and a fresh profile', async () => {
-    const file = await exported();
-    server.docs.clear();
-    await otherProfile();
-    await store().importData(file);
-    await expectOnceEach();
-  });
-
-  it('keeps the server\'s version of a playbook that is already there', async () => {
-    const file = await exported();
-    const uid = store().playbooks.find(p => p.name === 'Other')!.uid;
-    await store().editPlaybook(uid, { rules: 'newer' });
-    await settle();
-    await store().importData(file);
-    expect(server.get(`playbooks/${uid}`)?.rules).toBe('newer');
-  });
-
-  it('brings back what was deleted since the export, once', async () => {
-    const file = await exported();
-    await store().removeTradeById(store().trades[0].id!);
-    for (const p of store().playbooks) await store().removePlaybook(p.uid);
-    await settle();
-    await store().importData(file);
-    await store().importData(file);
-    await expectOnceEach('t1-restored');
-  });
-
-  it('reads an export from before uids, linking trades by its own numbering', async () => {
-    const file = {
-      playbooks: [{ id: 3, name: 'Sweep', createdAt: new Date('2026-01-01') }],
-      trades: [makeTrade(undefined, { playbookId: 3, playbookName: 'Sweep' })],
-    };
-    await store().importData(JSON.parse(JSON.stringify(file)));
-    await store().importData(JSON.parse(JSON.stringify(file)));
-    expect(store().trades).toHaveLength(1);
-    expect(store().trades[0].playbookUid).toBe(legacyPlaybookUid('Sweep'));
-  });
-
-  it('imports nothing while the server is down', async () => {
-    const file = await exported();
-    await otherProfile();
-    server.down = true;
-    await expect(store().importData(file)).rejects.toThrow('not running');
-    expect(await db.trades.count()).toBe(0);
-  });
-});
-
-describe('upgrading a browser with unsent or duplicated data', () => {
+describe('upgrading a browser with duplicated data', () => {
   const at = (day: number) => new Date(Date.UTC(2026, 10, day));
   // The old app rebuilt a renamed playbook from its trades' old name, under the same uid.
   const uid = legacyPlaybookUid('Sweep');
@@ -241,25 +158,10 @@ describe('upgrading a browser with unsent or duplicated data', () => {
     'keeps a past rename when the server holds %s', async (_, held, rows) => {
       if (held) server.put(`playbooks/${uid}`, held);
       await db.playbooks.bulkAdd(rows.map(r => ({ ...r })));
-      await db.trades.add(makeTrade('t1', { playbookName: 'Sweep' }));
       await store().syncFromServer();
       expect(store().playbooks).toMatchObject([{ uid, name: 'Sweep v2', description: 'mine', rules: 'wait' }]);
-      expect(store().trades[0].playbookUid).toBe(uid);
+      expect(playbookOf({ playbookName: 'Sweep' }, store().playbooks)?.uid).toBe(uid);
     });
-
-  it('linking trades in one profile does not overwrite edits the other has not sent yet', async () => {
-    server.put('playbooks/a', { uid: 'a', name: 'Sweep', createdAt: at(1) });
-    server.put('trades/t1', makeTrade('t1', { playbookName: 'Sweep' }));
-    await store().syncFromServer();
-    await settle();
-    expect(server.get('trades/t1')?.playbookUid).toBe('a');
-    await otherProfile();
-    await db.trades.add(makeTrade('t1', { playbookName: 'Sweep', comment: 'unsent', updatedAt: at(1) }));
-    await store().syncFromServer();
-    await settle();
-    expect(store().trades[0]).toMatchObject({ comment: 'unsent', playbookUid: 'a' });
-    expect(server.get('trades/t1')).toMatchObject({ comment: 'unsent', playbookUid: 'a' });
-  });
 
   it('shows drawings that are not saved yet instead of the server\'s older ones', async () => {
     const empty = { timeBase: 'utc', boxes: [], rays: [], fibs: [], emas: [] };

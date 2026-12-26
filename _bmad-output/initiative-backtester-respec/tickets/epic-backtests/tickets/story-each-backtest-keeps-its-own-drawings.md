@@ -74,3 +74,4 @@ Verify: Draw a box in one gold backtest and open another: the box is not there. 
 - Assumption: a drawing made entirely ahead of the replay time also hides until replay reaches it.
 - Drawings made after story 2 and before this story belong to no backtest, so they are removed too.
 - High-risk check: remove drawings from a scratch data folder, then start the server on the backup made just before. Every removed drawing is in it.
+- From 2.2: a backtest is saved on the server as backtests/<uid> through saveBacktest in src/utils/backtestStore.ts and read with GET /api/backtests/:uid; existing bug, not fixed: loadDrawings keeps the previous instrument's drawings on screen when the new one has none.

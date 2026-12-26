@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
+import { makeBacktest } from '../test/backtests';
 import { db } from '../db/database';
 import { aggregateCandles } from '../utils/aggregation';
 import type { Candle, Trade } from '../types';
@@ -33,6 +34,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 async function open(candles: Candle[], date: string, hours?: number) {
   s().loadData(candles, 'GOLD_DUKA');
+  useStore.setState({ openBacktest: makeBacktest() });
   await s().goToDate(date);
   if (hours !== undefined) await s().revealToTime(hours, 0);
 }

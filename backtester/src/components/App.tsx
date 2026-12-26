@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import ChartContainer from './Chart/ChartContainer';
 import TradePanel from './Trade/TradePanel';
 import TradeList from './Trade/TradeList';
+import BacktestList from './Backtest/BacktestList';
 import PlaybookManager from './Playbook/PlaybookManager';
 import StrategyBuilder from './Strategy/StrategyBuilder';
 import SettingsModal from './Settings/SettingsModal';
@@ -80,10 +81,7 @@ export default function App() {
   const prevActiveTradeRef = useRef<ReturnType<typeof useStore.getState>['activeTrade']>(undefined);
   const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const dataLoaded = useStore((s) => s.dataLoaded);
-  const symbol = useStore((s) => s.symbol);
   const backtest = useStore((s) => s.backtest);
-  const startBacktest = useStore((s) => s.startBacktest);
   const stopBacktest = useStore((s) => s.stopBacktest);
   const goToDate = useStore((s) => s.goToDate);
   const revealNext = useStore((s) => s.revealNext);
@@ -111,7 +109,6 @@ export default function App() {
   const nextDay = useStore((s) => s.nextDay);
   const cancelPlacement = useStore((s) => s.cancelPlacement);
   const startPlacement = useStore((s) => s.startPlacement);
-  const loadTrades = useStore((s) => s.loadTrades);
   const loadTagCategories = useStore((s) => s.loadTagCategories);
   const loadTagDefinitions = useStore((s) => s.loadTagDefinitions);
   const showPlaybook = useStore((s) => s.showPlaybook);
@@ -126,18 +123,14 @@ export default function App() {
   const currentDayTrades = useStore((s) => s.currentDayTrades);
   const splitView = useStore((s) => s.splitView);
   const mainTimeframe = useStore((s) => s.mainTimeframe);
-  const isLoadingData = useStore((s) => s.isLoadingData);
-  const availableTickers = useStore((s) => s.availableTickers);
-  const selectTicker = useStore((s) => s.selectTicker);
 
   // Stable ref for interval callback
   const revealNextRef = useRef(revealNext);
   revealNextRef.current = revealNext;
 
-  // Load playbooks + trades + manifest on mount
+  // Load playbooks + manifest on mount
   useEffect(() => {
     useStore.getState().syncPlaybooksFromServer().catch(() => {});
-    loadTrades();
     loadTagCategories();
     loadTagDefinitions();
     useStore.getState().loadTimePresets();
@@ -147,7 +140,7 @@ export default function App() {
     dbLoadSetting<{ name: string; ianaZone: string }>('displayTimezone').then(tz => {
       if (tz?.ianaZone) useStore.getState().setDisplayTimezone(tz.name, tz.ianaZone);
     });
-    useStore.getState().loadManifest(); // This auto-selects the first ticker
+    useStore.getState().loadManifest();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bring everything in step when the server comes back after being away.
@@ -370,11 +363,6 @@ export default function App() {
   };
 
   // ---- Handlers ----
-  const handleToggleBacktest = useCallback(() => {
-    if (isActive) stopBacktest();
-    else startBacktest();
-  }, [isActive, startBacktest, stopBacktest]);
-
   const handleDateChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const date = e.target.value;
@@ -418,18 +406,13 @@ export default function App() {
       <div style={styles.toolbar}>
         {/* -- Left section: start/stop, day nav -- */}
         <div style={styles.tbSection}>
-          {dataLoaded && (
+          {isActive && (
             <button
-              onClick={handleToggleBacktest}
-              style={{
-                ...styles.tbBtn,
-                background: isActive ? C.red : C.green,
-                color: isActive ? '#fff' : '#000',
-                fontWeight: 700,
-                padding: '2px 8px',
-              }}
+              onClick={stopBacktest}
+              style={{ ...styles.tbBtn, background: C.border, fontWeight: 700, padding: '2px 8px' }}
+              title="Close this backtest and go back to the list. Your place is saved"
             >
-              {isActive ? 'Stop' : 'Start'}
+              Close
             </button>
           )}
 
@@ -471,26 +454,6 @@ export default function App() {
               <span style={styles.tbMuted}>
                 Day {currentDateIndex + 1}/{availableDates.length}
               </span>
-            </>
-          )}
-
-          {!dataLoaded && (
-            <span style={{ ...styles.tbMuted, fontSize: 12 }}>
-              {isLoadingData ? 'Loading data...' : 'Loading manifest...'}
-            </span>
-          )}
-
-          {dataLoaded && !isActive && (
-            <>
-              <select
-                value={symbol}
-                onChange={(e) => selectTicker(e.target.value)}
-                style={styles.dateInput}
-              >
-                {availableTickers.map(t => (
-                  <option key={t.symbol} value={t.symbol}>{t.symbol} - {t.name}</option>
-                ))}
-              </select>
             </>
           )}
         </div>
@@ -824,28 +787,9 @@ export default function App() {
       )}
 
       {/* ===== MAIN CONTENT ===== */}
-      {dataLoaded && !isActive && (
-        <div style={styles.centerWrap}>
-          <div style={{ textAlign: 'center', color: C.muted }}>
-            <div style={{ fontSize: 16, fontWeight: 600, color: C.text, marginBottom: 8 }}>
-              {symbol}
-            </div>
-            <div style={{ fontSize: 13, marginBottom: 16 }}>
-              Data loaded. Click Start to begin backtesting.
-            </div>
-          </div>
-        </div>
-      )}
+      {!isActive && <BacktestList />}
 
-      {!dataLoaded && (
-        <div style={styles.centerWrap}>
-          <div style={{ textAlign: 'center', color: C.muted }}>
-            {isLoadingData ? 'Loading data...' : 'Loading manifest...'}
-          </div>
-        </div>
-      )}
-
-      {dataLoaded && isActive && (
+      {isActive && (
         <div style={styles.mainRow}>
           {/* Charts area */}
           <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
@@ -929,7 +873,7 @@ export default function App() {
       )}
 
       {/* ===== TRADE LIST (collapsible) ===== */}
-      {showTradeList && dataLoaded && (
+      {showTradeList && (
         <div style={styles.tradeListArea}>
           <TradeList />
         </div>
@@ -1121,13 +1065,6 @@ const styles: Record<string, CSSProperties> = {
   },
 
   // ---- Main content ----
-  centerWrap: {
-    flex: 1,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
   mainRow: {
     display: 'flex',
     flex: 1,

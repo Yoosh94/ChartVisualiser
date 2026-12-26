@@ -1,5 +1,6 @@
 import { useStore } from './useStore';
 import { db } from '../db/database';
+import { makeBacktest } from '../test/backtests';
 import type { Candle, BacktestState, TradePlacement } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -64,6 +65,7 @@ function resetStore() {
     visibleCandles: [],
     previousDaysCandles: [],
     previousDayCount: 1,
+    openBacktest: makeBacktest({ symbol: 'TEST' }),
     activeTrade: null,
     placement: { ...initialPlacement },
     trades: [],
@@ -80,10 +82,9 @@ function resetStore() {
   });
 }
 
-/** Load both test days and replay from DAY1 (startBacktest itself opens on the latest day). */
+/** Load both test days and replay from DAY1. */
 async function startOnDay1() {
   useStore.getState().loadData(allCandles, 'TEST');
-  await useStore.getState().startBacktest();
   await useStore.getState().goToDate(DAY1);
 }
 
@@ -128,36 +129,16 @@ describe('loadData', () => {
 });
 
 // ===========================================================================
-// 2. startBacktest / stopBacktest
+// 2. stopBacktest
 // ===========================================================================
 
-describe('startBacktest / stopBacktest', () => {
+describe('stopBacktest', () => {
   beforeEach(() => {
     useStore.getState().loadData(allCandles, 'TEST');
   });
 
-  it('starts backtest on the most recent available date', async () => {
-    await useStore.getState().startBacktest();
-    const state = useStore.getState();
-
-    expect(state.backtest.isActive).toBe(true);
-    expect(state.backtest.currentDate).toBe(DAY2);
-    expect(state.backtest.currentDateIndex).toBe(1);
-    expect(state.backtest.revealedCount).toBe(0);
-    expect(state.backtest.totalCandlesForDay).toBe(day2Candles.length);
-    expect(state.dayCandles).toEqual(day2Candles);
-    expect(state.visibleCandles).toEqual([]);
-  });
-
-  it('does nothing when no dates available', async () => {
-    useStore.getState().loadData([], 'EMPTY');
-    await useStore.getState().startBacktest();
-
-    expect(useStore.getState().backtest.isActive).toBe(false);
-  });
-
   it('stopBacktest resets state but keeps available dates', async () => {
-    await useStore.getState().startBacktest();
+    await useStore.getState().goToDate(DAY2);
     useStore.getState().stopBacktest();
 
     const state = useStore.getState();
@@ -441,17 +422,18 @@ describe('Trade placement flow', () => {
     expect(useStore.getState().activeTrade).toBeNull();
   });
 
-  it('confirmPlacement associates playbook when provided', async () => {
+  it("confirmPlacement uses the backtest's playbook", async () => {
     // Add a playbook first
     await useStore.getState().addPlaybook('Breakout', 'Breakout strategy');
     const playbooks = useStore.getState().playbooks;
     const pbId = playbooks[0].uid;
+    useStore.setState({ openBacktest: makeBacktest({ symbol: 'TEST', playbookUid: pbId }) });
 
     useStore.getState().startPlacement('long');
     useStore.getState().setPlacementEntry(100, day1Start);
     useStore.getState().setPlacementStopLoss(95);
     useStore.getState().setPlacementTakeProfit(110);
-    await useStore.getState().confirmPlacement('With playbook', pbId);
+    await useStore.getState().confirmPlacement('With playbook');
 
     const trade = useStore.getState().activeTrade!;
     expect(trade.playbookUid).toBe(pbId);
@@ -502,7 +484,7 @@ async function placeTestTrade(opts?: {
   useStore.getState().setPlacementEntry(entry, day1Start);
   useStore.getState().setPlacementStopLoss(sl);
   useStore.getState().setPlacementTakeProfit(tp);
-  await useStore.getState().confirmPlacement('test', undefined, size);
+  await useStore.getState().confirmPlacement('test', size);
 
   return useStore.getState().activeTrade!.id!;
 }
@@ -697,7 +679,7 @@ describe('UI state toggles', () => {
 describe('previousDayCount', () => {
   it('sets previousDayCount and loads previous day candles when active', async () => {
     useStore.getState().loadData(allCandles, 'TEST');
-    await useStore.getState().startBacktest();
+    await useStore.getState().goToDate(DAY2);
     await useStore.getState().goToDate(DAY2);
 
     await useStore.getState().setPreviousDayCount(1);

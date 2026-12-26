@@ -1,9 +1,9 @@
 // Playbooks. Their only saved copy is on the server; the app keeps the loaded list in memory.
 //
 // A trade is linked to its playbook by `playbookUid`, so a rename does not break the link. Trades from
-// before that carry only the playbook's name and are linked by it once (see tradesToLink).
+// before that carry only the playbook's name.
 
-import type { Playbook, Trade } from '../types';
+import type { Backtest, Playbook, Trade } from '../types';
 import { db, clearDeletedPlaybookUids, getDeletedPlaybookUids, type BrowserPlaybook } from '../db/database';
 import { hasRevision, serverListVersioned, serverPutVersionedOnce, serverSaveVersioned } from './serverStore';
 
@@ -69,6 +69,15 @@ export function deletePlaybook(playbook: Playbook): Promise<boolean> {
   return serverSaveVersioned(PLAYBOOKS, playbook.uid, { ...playbook, deletedAt: new Date() });
 }
 
+/** Why a playbook cannot be deleted, or null. `backtests` is null when the server could not list them. */
+export function playbookInUse(playbook: Playbook, backtests: Backtest[] | null): string | null {
+  if (!backtests) return `"${playbook.name}" was not deleted, because the server could not say whether a backtest uses it.`;
+  const users = backtests.filter(b => b.playbookUid === playbook.uid).map(b => `"${b.name}"`);
+  if (users.length === 0) return null;
+  const names = users.length === 1 ? `the backtest ${users[0]}` : `the backtests ${users.slice(0, -1).join(', ')} and ${users.at(-1)}`;
+  return `"${playbook.name}" was not deleted, because ${names} ${users.length === 1 ? 'uses' : 'use'} it.`;
+}
+
 /** Apply an edit. A rename keeps the old name, for trades not yet linked by uid. */
 export function editedPlaybook(playbook: Playbook, updates: Partial<Playbook>): Playbook {
   const next: Playbook = { ...playbook, ...updates, uid: playbook.uid, updatedAt: updates.updatedAt ?? new Date() };
@@ -94,14 +103,6 @@ export function playbookOf(trade: Pick<Trade, 'playbookUid' | 'playbookName'>, p
 /** The playbook name to show for a trade. One whose playbook was deleted keeps the name it had. */
 export function playbookNameOf(trade: Pick<Trade, 'playbookUid' | 'playbookName'>, playbooks: Playbook[]): string | undefined {
   return playbookOf(trade, playbooks)?.name ?? trade.playbookName;
-}
-
-/** Trades that name a playbook but are not linked to it yet, each with the uid to link it to. */
-export function tradesToLink(trades: Trade[], playbooks: Playbook[]): { trade: Trade; playbookUid: string }[] {
-  return trades.flatMap(trade => {
-    const playbook = trade.playbookUid ? undefined : playbookOf(trade, playbooks);
-    return playbook ? [{ trade, playbookUid: playbook.uid }] : [];
-  });
 }
 
 // ============================================================

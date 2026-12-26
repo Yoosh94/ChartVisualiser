@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
+import { makeBacktest } from '../test/backtests';
 import { db, dbLoadDrawings, dbSaveDrawings } from '../db/database';
 import type { Candle, ChartBox } from '../types';
 import { convertSpan, formatInZone } from '../utils/timezone';
@@ -25,7 +26,7 @@ const initial = useStore.getState();
 
 beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('no server in tests')));
-  useStore.setState({ ...initial, autoScreenshotOnClose: false }, true);
+  useStore.setState({ ...initial, autoScreenshotOnClose: false, openBacktest: makeBacktest({ symbol: 'TEST' }) }, true);
   await Promise.all([db.trades.clear(), db.drawings.clear(), db.settings.clear()]);
   useStore.getState().loadData(candles, 'TEST');
 });

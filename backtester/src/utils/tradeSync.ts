@@ -1,6 +1,5 @@
-// Server-side mirror of trades + their screenshots, so history is durable and available on any
-// browser that can reach the Node server (not only the browser's IndexedDB). While the server is down
-// the app keeps working off the local cache, and serverStore keeps trying the saves that failed.
+// Trades and their screenshots on the server. A trade in a backtest is saved with that backtest (see
+// backtestStore.ts), not from here.
 
 import type { Trade } from '../types';
 import { serverSave, serverLoad, serverList, serverDelete } from './serverStore';
@@ -25,13 +24,8 @@ export function newTradeUid(): string {
   }
 }
 
-export function serverSaveTrade(trade: Trade): Promise<boolean> {
-  if (!trade.uid) return Promise.resolve(false);
-  return serverSave(TRADES, trade.uid, trade);
-}
-
 /**
- * Mark a trade deleted for every browser.
+ * Mark a trade that has no backtest as deleted, for every browser.
  *
  * Deleting the server document is not enough: any other browser still holding the trade locally
  * would push it straight back up on its next sync. The tombstone carries the whole last document,
@@ -45,13 +39,11 @@ export function serverTombstoneTrade(trade: Trade): Promise<boolean> {
   return serverSave(TRADES, trade.uid, { ...trade, deletedAt: now, updatedAt: now });
 }
 
-/** Remove the server record outright. Only for a tombstone being purged, never a live trade. */
-export function serverDeleteTrade(uid: string): Promise<boolean> {
-  return serverDelete(TRADES, uid);
+/** A trade as read from JSON, with its dates as dates again. */
+export function tradeFromJson(trade: Trade): Trade {
+  const createdAt = new Date(trade.createdAt);
+  return { ...trade, createdAt, updatedAt: trade.updatedAt ? new Date(trade.updatedAt) : createdAt };
 }
-
-/** Local record of trades deleted in this or another browser, so they are never pushed back up. */
-export const DELETED_TRADES_SETTING = 'deletedTradeUids';
 
 /** Every trade on the server, or null when it cannot be reached. */
 export function serverListTrades(): Promise<Trade[] | null> {

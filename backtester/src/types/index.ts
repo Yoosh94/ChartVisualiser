@@ -99,6 +99,8 @@ export interface Trade {
   /** Stable, browser-independent id used to sync this trade (and its screenshots) across browsers
    *  via the server. The IndexedDB `id` is auto-increment and differs per browser; `uid` does not. */
   uid?: string;
+  /** The backtest the trade belongs to. Only trades from before backtests have none. */
+  backtestUid?: string;
   datasetName: string;
   symbol: string;
 
@@ -167,6 +169,24 @@ export interface Trade {
    * holds the trade locally simply pushes it back up on its next sync. See utils/tradeSync.ts.
    */
   deletedAt?: Date;
+}
+
+/** A saved backtest. Its trades are saved with it (utils/backtestStore.ts) and carry its uid. */
+export interface Backtest {
+  /** Stable id, the same in every browser. */
+  uid: string;
+  name: string;
+  /** Instrument, e.g. GOLD_DUKA. Fixed once created, as are the playbook, start date and commission. */
+  symbol: string;
+  playbookUid: string;
+  /** The date the user asked to start on, YYYY-MM-DD in the time zone chosen then. */
+  startDate: string;
+  /** US dollars per lot, round trip. */
+  commission: number;
+  /** Where replay is, in UTC seconds: the end of the last one-minute candle shown, or the start of a day
+   *  none of whose candles are shown yet. */
+  replayTime: number;
+  createdAt: Date;
 }
 
 /** Playbook entry (a trading setup/strategy) */

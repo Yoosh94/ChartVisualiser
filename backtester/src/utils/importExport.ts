@@ -1,70 +1,81 @@
-// Export of all trades, playbooks and tags to one file, and the import of such a file. Importing never
-// makes a second copy of something the app already holds.
+// Export of all backtests, playbooks and tags to one file, and the import of such a file. Importing always
+// adds its backtests as new ones, and never changes one that is there.
 
-import type { Playbook, TagCategory, TagDefinition, Trade } from '../types';
-import {
-  db, forgetDeletedTagDefinitions, getAllTrades, getDeletedTradeUids, upsertTradeByUid, type BrowserPlaybook,
-} from '../db/database';
+import type { Backtest, Playbook, TagCategory, TagDefinition, Trade } from '../types';
+import { db, forgetDeletedTagDefinitions, type BrowserPlaybook } from '../db/database';
+import { createBacktest, loadBacktests, readBacktest, whenBacktestSaved } from './backtestStore';
 import { importPlaybooks } from './playbookStore';
 import { serverSaveTagDefinition } from './tagSync';
-import { newTradeUid, serverSaveTrade } from './tradeSync';
+import { newTradeUid, tradeFromJson } from './tradeSync';
 
 export interface ExportFile {
+  backtests: Backtest[];
+  /** The trades of those backtests. */
   trades: Trade[];
   playbooks: Playbook[];
   tagCategories: TagCategory[];
   tagDefinitions: TagDefinition[];
 }
 
-/** An export as read from disk. One made by an older version has per-browser ids and may lack uids. */
+/** An export as read from disk. One made by an older version has no backtests, and per-browser ids. */
 export interface ImportFile {
-  trades?: (Trade & { playbookId?: number })[];
+  backtests?: Backtest[];
+  trades?: Trade[];
   playbooks?: BrowserPlaybook[];
   tagCategories?: TagCategory[];
   tagDefinitions?: TagDefinition[];
 }
 
-export async function exportAllData(playbooks: Playbook[]): Promise<ExportFile> {
-  const [trades, tagCategories, tagDefinitions] = await Promise.all([
-    getAllTrades(), db.tagCategories.toArray(), db.tagDefinitions.toArray(),
-  ]);
-  return { trades, playbooks, tagCategories, tagDefinitions };
+export interface ImportResult {
+  backtests: number;
+  /** Trades that belong to none of the file's backtests, which were not added. */
+  tradesLeftOut: number;
 }
 
-/** Recognises the same trade in a file from before trades had uids. */
-const signature = (t: Trade) =>
-  [t.symbol, t.direction, t.entryTime, t.entryPrice, new Date(t.createdAt).getTime()].join('|');
+/** Throws when something could not be read, rather than leave it out of the file. */
+export async function exportAllData(playbooks: Playbook[]): Promise<ExportFile> {
+  const listed = await loadBacktests();
+  if (!listed) throw new Error('the server is not running.');
+  const backtests: Backtest[] = [];
+  const trades: Trade[] = [];
+  for (const { uid, name } of listed) {
+    if (!(await whenBacktestSaved(uid))) throw new Error(`the last changes to "${name}" are not saved.`);
+    // One at a time from the server, so that each has its trades as of the same minute.
+    const saved = await readBacktest(uid);
+    backtests.push(saved.backtest);
+    trades.push(...saved.trades);
+  }
+  const [tagCategories, tagDefinitions] = await Promise.all([db.tagCategories.toArray(), db.tagDefinitions.toArray()]);
+  return { backtests, trades, playbooks, tagCategories, tagDefinitions };
+}
 
-/** Add a file's contents. Trades and tags must be in step with the server first. */
-export async function importAllData(file: ImportFile): Promise<void> {
+/** Add a file's contents. Tags must be in step with the server first. */
+export async function importAllData(file: ImportFile): Promise<ImportResult> {
   const playbookUids = await importPlaybooks(file.playbooks ?? []);
 
-  const here = await getAllTrades();
-  const uidsHere = new Set(here.map(t => t.uid));
-  const signaturesHere = new Set(here.map(signature));
-  const deleted = await getDeletedTradeUids();
-  const added: Trade[] = [];
-  for (const { playbookId, ...trade } of file.trades ?? []) {
-    if (!trade.uid && signaturesHere.has(signature(trade))) continue;
-    let uid = trade.uid ?? newTradeUid();
-    // A deleted uid stays deleted in every browser, so a trade that comes back needs a new one. It is
-    // derived from the old one, so importing the file twice still gives one trade.
-    while (deleted.has(uid)) uid = `${uid}-restored`;
-    if (uidsHere.has(uid)) continue;
-    uidsHere.add(uid);
-    signaturesHere.add(signature(trade));
-    const link = trade.playbookUid ?? playbookId;
-    const playbookUid = link === undefined ? undefined : playbookUids.get(link) ?? trade.playbookUid;
-    added.push({
-      ...trade,
-      uid,
-      ...(playbookUid && { playbookUid }),
-      createdAt: new Date(trade.createdAt),
-      updatedAt: new Date(trade.updatedAt ?? trade.createdAt),
-    });
+  const backtests = file.backtests ?? [];
+  const tradesOf = new Map<string | undefined, Trade[]>(backtests.map(b => [b.uid, []]));
+  let tradesLeftOut = 0;
+  for (const trade of file.trades ?? []) {
+    const trades = trade.backtestUid ? tradesOf.get(trade.backtestUid) : undefined;
+    if (trades) trades.push(trade);
+    else tradesLeftOut++;
   }
-  for (const trade of added) await upsertTradeByUid(trade);
-  await Promise.all(added.map(serverSaveTrade));
+  let added = 0;
+  for (const original of backtests) {
+    const uid = newTradeUid();
+    const playbookUid = playbookUids.get(original.playbookUid) ?? original.playbookUid;
+    const trades = tradesOf.get(original.uid)!.map(trade => {
+      // The file holds no screenshots.
+      const copy = { ...tradeFromJson(trade), uid: newTradeUid(), backtestUid: uid, playbookUid, hasScreenshots: false };
+      delete copy.id;
+      return copy;
+    });
+    if (!(await createBacktest({ ...original, uid, playbookUid, createdAt: new Date(original.createdAt) }, trades))) {
+      throw new Error(`the server did not save "${original.name}". ${added} of ${backtests.length} backtests were added.`);
+    }
+    added++;
+  }
 
   const tagsHere = new Set(await db.tagDefinitions.toCollection().primaryKeys());
   const newTags = (file.tagDefinitions ?? []).filter(t => !tagsHere.has(t.id)).map(t => ({ ...t, updatedAt: new Date() }));
@@ -74,4 +85,5 @@ export async function importAllData(file: ImportFile): Promise<void> {
 
   const categoriesHere = new Set(await db.tagCategories.toCollection().primaryKeys());
   await db.tagCategories.bulkPut((file.tagCategories ?? []).filter(c => !categoriesHere.has(c.id)));
+  return { backtests: added, tradesLeftOut };
 }

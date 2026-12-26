@@ -51,8 +51,9 @@ Supported date formats:
 
 ### 2. Start Backtesting
 
-- Click **Start** in the toolbar
-- The app loads the first trading day with all candles hidden
+- The app opens on the list of backtests. Click **New backtest** and give a name, instrument, playbook, start date and commission (US dollars per lot, round trip)
+- Click **Start**. Replay opens at the start of the first day with prices on or after the start date
+- Your place and trades are saved as you go. Click **Close** to go back to the list, and **Open** to carry on from the same minute
 
 ### 3. Reveal Candles
 
@@ -86,7 +87,7 @@ You are now on the **Confirm** step:
 
 - **Click the chart again** to adjust your take profit freely (it is not locked)
 - Or type values directly in the Entry/SL/TP input fields
-- Select a **Playbook** from the dropdown
+- The **Playbook** is the one the backtest was started with
 - Set **metadata tags** (Daily Trend, Gap Type, Market Context, Zone)
 - Add **custom tags** (type and press Enter)
 - Add a **comment**
@@ -113,10 +114,11 @@ You can also:
 
 Click **Trades** in the toolbar to see all trades in a sortable, filterable table:
 
-- Filter by playbook, direction, win/loss, date range
+- The list holds the open backtest's trades, and is empty while none is open
+- Filter by direction, win/loss, date range
 - Sort by any column (click the header)
 - Click a row to expand and see full details
-- Click **Edit Trade** to change the playbook, metadata tags, custom tags, or comment on any existing trade
+- Click **Edit Trade** to change the metadata tags, custom tags, or comment on any existing trade
 
 ### 8. Playbook and Statistics
 
@@ -125,8 +127,9 @@ Click **Playbook** in the toolbar to open the playbook manager:
 - Create playbook entries (e.g., "5min ORB", "VWAP Bounce")
 - View statistics per playbook: win rate, avg R:R, max R:R, profit factor, expectancy, consecutive wins/losses, avg duration, total P&L
 - Tag breakdown shows performance by metadata category (e.g., win rate on "Gap Up" days vs "Gap Down" days)
-- **Export** all data as JSON for backup
-- **Import** previously exported data
+- A playbook that a backtest uses cannot be deleted
+- **Export** playbooks and backtests, with their trades, as JSON. Screenshots are not in the file
+- **Import** an exported file. Each backtest in it is added as a new copy; trades without a backtest are left out
 
 ## Keyboard Shortcuts
 
@@ -145,7 +148,7 @@ Shortcuts are disabled when typing in input fields.
 
 ## Data Storage
 
-Playbooks are stored by the local server only, in `server/data/`. Trades, tags and drawings are stored there too, with a copy in the browser's **IndexedDB**. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
+Playbooks and backtests are stored by the local server only, in `server/data/`. Trades, tags and drawings are stored there too, with a copy in the browser's **IndexedDB**. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
 
 To clear the browser's copy, open the browser console (F12) and run:
 
