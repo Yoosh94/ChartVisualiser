@@ -251,17 +251,6 @@ export function hasUnsavedChange(collection: string, key: string): boolean {
   return slots.has(idOf(collection, key));
 }
 
-/** Read a document from the server. Returns null if absent or the server is unreachable. */
-export async function serverLoad<T>(collection: string, key: string): Promise<T | null> {
-  try {
-    const resp = await fetch(base(collection, key));
-    if (!resp.ok) return null;
-    return (await resp.json()) as T | null;
-  } catch {
-    return null;
-  }
-}
-
 /** Read a document from the server. Null when there is none; throws when the server cannot say. */
 export async function serverRead<T>(collection: string, key: string): Promise<T | null> {
   const resp = await fetch(base(collection, key));

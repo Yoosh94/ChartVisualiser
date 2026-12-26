@@ -64,7 +64,10 @@ export async function readBacktest(uid: string): Promise<LoadedBacktest & { revi
     void checkServer();
     throw new Error('The server is not running.');
   }
-  if (resp.status === 404) throw new Error('This backtest was deleted.');
+  if (resp.status === 404) {
+    deleted.add(uid);
+    throw new Error('This backtest was deleted.');
+  }
   if (!resp.ok) throw new Error('The server could not read this backtest.');
   const { backtest, trades, drawings } = (await resp.json()) as
     { backtest: SavedBacktest; trades: Trade[]; drawings: (BacktestDrawings & { revision?: number }) | null };

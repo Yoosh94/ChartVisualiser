@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlaybookManager from '../components/Playbook/PlaybookManager';
 import ServerNotice from '../components/ServerNotice';
 import StrategyBuilder from '../components/Strategy/StrategyBuilder';
+import TradeList from '../components/Trade/TradeList';
 import { db } from '../db/database';
 import { makeBacktest } from '../test/backtests';
 import { FakeServer } from '../test/fakeServer';
 import type { Trade } from '../types';
 import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
-import { useServerStatus } from '../utils/serverStatus';
+import { checkServer, useServerStatus } from '../utils/serverStatus';
 import { resetServerStore, retryUnsaved } from '../utils/serverStore';
 import { captureTradeScreenshots } from '../utils/tradeScreenshot';
 import { useStore } from './useStore';
@@ -269,6 +270,49 @@ describe('a screenshot that the server cannot take', () => {
     expect(shotsOf(uid)).toMatchObject({ chart1m: 'data:1' });
     expect(trades()[0]).toMatchObject({ hasScreenshots: true, status: 'closed' });
     expect(useServerStatus.getState()).toMatchObject({ unsaved: 0, refused: 0 });
+  });
+
+  it('is still marked after the backtest could not be read once, with the server answering', { timeout: 15_000 }, async () => {
+    await open();
+    await buy();
+    failScreenshots();
+    await close();
+    s().stopBacktest();
+    let failures = 1;
+    server.delay = async (url) => { if (url === '/api/backtests/one' && failures-- > 0) throw new TypeError('fetch failed'); };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await retryUnsaved();
+    await vi.waitFor(() => expect(trades()[0]).toMatchObject({ hasScreenshots: true }), { timeout: 8000 });
+  });
+
+  it('is marked when the backtest is opened, if the page went before it could be', async () => {
+    server.put('trades/unmarked', saved('unmarked'));
+    server.put('trades/without', saved('without'));
+    server.put('trade-screenshots/unmarked', { chart1m: 'data:1', backtestUid: 'one' });
+    await open();
+    await settle();
+    expect(server.get('trades/unmarked')).toMatchObject({ hasScreenshots: true });
+    expect(server.get('trades/without')).not.toHaveProperty('hasScreenshots');
+    expect(s().trades.map(t => !!t.hasScreenshots).sort()).toEqual([false, true]);
+  });
+
+  it('is said to be unloadable while the server cannot be reached, and shown once it can', async () => {
+    server.put('trades/held', saved('held', { hasScreenshots: true }));
+    server.put('trade-screenshots/held', { chart1m: 'data:server', endTime: at('11:05') });
+    await open();
+    act(() => useStore.setState({ showTradeList: true }));
+    const list = await shown(<TradeList />);
+    server.down = true;
+    await act(async () => {
+      list.page.querySelector<HTMLElement>('tbody tr')!.click();
+      await settle();
+    });
+    expect(list.page.textContent).toContain('cannot be loaded because the server cannot be reached');
+    expect(list.page.textContent).not.toContain('No screenshots stored.');
+    server.down = false;
+    await act(async () => { await checkServer(); await settle(); });
+    expect(list.page.querySelector('img[alt="1m chart"]')).not.toBeNull();
+    await list.close();
   });
 
   it('is dropped quietly when its trade was deleted meanwhile', async () => {

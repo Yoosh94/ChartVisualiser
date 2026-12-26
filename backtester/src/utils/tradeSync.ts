@@ -2,7 +2,7 @@
 // backtestStore.ts), not from here.
 
 import type { Trade } from '../types';
-import { serverSave, serverLoad, serverList, serverDelete, serverRead } from './serverStore';
+import { serverSave, serverList, serverDelete, serverRead } from './serverStore';
 
 const TRADES = 'trades';
 export const SHOTS = 'trade-screenshots';
@@ -64,8 +64,19 @@ export function serverReadScreenshots(uid: string): Promise<ServerScreenshots | 
   return serverRead<ServerScreenshots>(SHOTS, uid);
 }
 
-export function serverLoadScreenshots(uid: string): Promise<ServerScreenshots | null> {
-  return serverLoad<ServerScreenshots>(SHOTS, uid);
+/** Whether the server has any chart for a trade, without loading the charts. False when it cannot say. */
+export async function serverHasScreenshots(uid: string): Promise<boolean> {
+  try {
+    const resp = await fetch(`/api/screenshots/${encodeURIComponent(uid)}`);
+    return resp.ok && ((await resp.json()) as { charts: string[] }).charts.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** A trade as saved, deleted or not, or null when the server has none. Throws when it cannot say. */
+export function serverReadTrade(uid: string): Promise<Trade | null> {
+  return serverRead<Trade>(TRADES, uid);
 }
 
 export function serverDeleteScreenshots(uid: string): Promise<boolean> {

@@ -180,10 +180,14 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
     /** Save a trade's screenshots. They are drawn after the trade closes, so they can come after a delete. */
     async saveScreenshots(tradeUid, body) {
       await loadTrades();
-      const trade = trades.list().find((t) => t.uid === tradeUid);
+      const find = () => trades.list().find((t) => t.uid === tradeUid);
       // A save still being tried can arrive after its trade was deleted.
-      if (trade?.deletedAt) throw new BacktestDeleted(trade);
-      const save = () => store.put(fileOf('trade-screenshots', tradeUid), body);
+      const save = () => {
+        const now = find();   // again here, because the delete can have had its turn first
+        if (now?.deletedAt) throw new BacktestDeleted(now);
+        return store.put(fileOf('trade-screenshots', tradeUid), body);
+      };
+      const trade = find();
       const backtestUid = trade ? trade.backtestUid : body?.backtestUid;
       if (!backtestUid) return save();
       return store.read(fileOfBacktest(backtestUid), (backtest) => {

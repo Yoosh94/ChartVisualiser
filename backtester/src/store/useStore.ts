@@ -17,7 +17,7 @@ import {
   dbSaveSetting, dbLoadSetting,
   getAllTagDefinitions, getDeletedTagDefinitions, addDeletedTagDefinition, forgetDeletedTagDefinitions,
 } from '../db/database';
-import { serverLoadScreenshots } from '../utils/tradeSync';
+import { serverHasScreenshots, serverReadScreenshots, serverReadTrade } from '../utils/tradeSync';
 import { potentialMaxRRAt, raisedPotentialMaxRR } from '../utils/tradeAsOf';
 import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
 import { DEFAULT_TIMEZONE, isNyseRegularHours, fromZoneTime, nextDate, zoneDayStart } from '../utils/timezone';
@@ -596,6 +596,7 @@ export const useStore = create<AppStore>((set, get) => ({
     return tryToOpen(async () => {
       const saved = await openBacktest(uid);
       await showBacktest(get, set, saved);
+      void markMissedScreenshots(get, uid, saved.trades);
       return null;
     });
   },
@@ -1062,7 +1063,7 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   loadTradeScreenshots: async (trade) => {
-    const s = await serverLoadScreenshots(trade.uid);
+    const s = await serverReadScreenshots(trade.uid);
     return s && (s.chart1m || s.chart3m || s.chart15m)
       ? { chart1m: s.chart1m, chart3m: s.chart3m, chart15m: s.chart15m, exitTime: s.exitTime, endTime: s.endTime }
       : null;
@@ -1612,26 +1613,50 @@ async function markScreenshotted(get: Get, backtestUid: string, tradeUids: strin
       return;
     }
     for (const uid of tradeUids) {
-      // The other browser can have added it since this page read the backtest.
-      if (!get().trades.some(t => t.uid === uid)) throw new Error('the open backtest does not have the trade');
+      if (!get().trades.some(t => t.uid === uid)) {
+        const saved = await serverReadTrade(uid);
+        if (!saved || saved.deletedAt) continue;   // it is gone
+        // The other browser can have added it since this page read the backtest.
+        throw new Error('the open backtest does not have the trade');
+      }
       await get().editTrade(uid, { hasScreenshots: true });
     }
   });
 }
 
-/** The same, trying again while the server cannot be reached. */
-async function markWhenPossible(get: Get, backtestUid: string, tradeUids: string[]): Promise<void> {
-  for (;;) {
-    try {
-      return await markScreenshotted(get, backtestUid, tradeUids);
-    } catch (e) {
-      if (isDeletedBacktest(backtestUid) || await checkServer() === 'ok') {
-        console.error('[screenshots] not marked on the trade', e);
-        return;
+/**
+ * The same, trying again until it is done or the backtest is gone. Resolves then, or after a first failure
+ * that the server's being away does not explain, so that an import does not wait on it; the tries go on.
+ */
+function markWhenPossible(get: Get, backtestUid: string, tradeUids: string[]): Promise<void> {
+  return new Promise(resolve => {
+    void (async () => {
+      let logged = false;
+      for (;;) {
+        try {
+          await markScreenshotted(get, backtestUid, tradeUids);
+          break;
+        } catch (e) {
+          if (isDeletedBacktest(backtestUid)) break;
+          if (await checkServer() === 'ok') {
+            if (!logged) console.error('[screenshots] not marked on the trade yet', e);
+            logged = true;
+            resolve();
+          }
+          await new Promise(next => setTimeout(next, MARK_RETRY_MS));
+        }
       }
-      await new Promise(resolve => setTimeout(resolve, MARK_RETRY_MS));
-    }
-  }
+      resolve();
+    })();
+  });
+}
+
+/** Mark closed trades whose screenshots reached the server, when the page went before it could. */
+async function markMissedScreenshots(get: Get, backtestUid: string, trades: Trade[]): Promise<void> {
+  const unmarked = trades.filter(t => t.status === 'closed' && !t.hasScreenshots).map(t => t.uid);
+  const has = await Promise.all(unmarked.map(serverHasScreenshots));
+  const missed = unmarked.filter((_, i) => has[i]);
+  if (missed.length > 0) await markWhenPossible(get, backtestUid, missed);
 }
 
 /** The trade or waiting order that passing minutes must be checked against. */

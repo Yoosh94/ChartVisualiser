@@ -5,6 +5,7 @@ import { useStore, type TradeShots } from '../../store/useStore';
 import { screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
 import type { Trade, TradeMetadata } from '../../types';
 import { formatInZone } from '../../utils/timezone';
+import { checkServer, useServerStatus } from '../../utils/serverStatus';
 
 // ============================================================
 // Helpers
@@ -194,10 +195,11 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
   const [editComment, setEditComment] = useState(trade.comment || '');
   /** The playbook chosen since the edit began, or undefined to leave it as it is. */
   const [editPlaybookUid, setEditPlaybookUid] = useState<string>();
-  // Lazy-load the (potentially large) screenshots only when this row is expanded. Server-first
-  // (by uid) so they show even on a browser that didn't capture them, then the local cache.
+  // Lazy-load the (potentially large) screenshots from the server only when this row is expanded.
   const [shots, setShots] = useState<TradeShots | null>(null);
   const [loadingShots, setLoadingShots] = useState(false);
+  const [shotsFailed, setShotsFailed] = useState(false);
+  const connection = useServerStatus(s => s.connection);   // to try again once the server is back
   const [enlarged, setEnlarged] = useState<{ url: string; label: string } | null>(null);
 
   useEffect(() => {
@@ -205,11 +207,14 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     if (trade.hasScreenshots) {
       setLoadingShots(true);
       loadTradeScreenshots(trade)
-        .then((rec) => { if (!cancelled) { setShots(rec); setLoadingShots(false); } })
-        .catch(() => { if (!cancelled) setLoadingShots(false); });
+        .then((rec) => { if (!cancelled) { setShots(rec); setShotsFailed(false); setLoadingShots(false); } })
+        .catch(() => {
+          void checkServer();
+          if (!cancelled) { setShotsFailed(true); setLoadingShots(false); }
+        });
     }
     return () => { cancelled = true; };
-  }, [trade.uid, trade.hasScreenshots, loadTradeScreenshots]);
+  }, [trade.uid, trade.hasScreenshots, loadTradeScreenshots, connection]);
   const [editPatternTags, setEditPatternTags] = useState<string[]>(
     trade.metadata?.patternTags || []
   );
@@ -289,7 +294,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
       {trade.hasScreenshots && (
         <div style={{ borderTop: '1px solid #333', marginTop: 8, paddingTop: 8 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: '#a0a0a0', marginBottom: 6 }}>📷 Charts</div>
-          {loadingShots ? (
+          {loadingShots && !shots ? (
             <div style={{ fontSize: 12, color: '#888' }}>Loading…</div>
           ) : shotsHidden ? (
             <div style={{ fontSize: 12, color: '#888' }}>Hidden, because they show prices after the replay time. Move replay on to see them.</div>
@@ -317,6 +322,8 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
                 </div>
               )}
             </div>
+          ) : shotsFailed ? (
+            <div style={{ fontSize: 12, color: '#888' }}>Screenshots cannot be loaded because the server cannot be reached.</div>
           ) : (
             <div style={{ fontSize: 12, color: '#888' }}>No screenshots stored.</div>
           )}

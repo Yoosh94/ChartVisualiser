@@ -45,5 +45,13 @@ High-risk check: live, every server trade and screenshot was compared before and
 
 - For later stories: trades have no browser id, so match on `uid` (`removeTrade`, `editTrade`; `TradeLeg` has no `tradeId`). Results read `loadSavedTrades` in `utils/backtestStore.ts`. A new screenshot goes through `serverSaveScreenshots(uid, shots, onSaved)`, and the trade is marked in `onSaved`.
 - The export file is built as one string. Around 2,500 trades with screenshots, export fails with a message, and import would hit the same limit.
-- `AGENTS.md` still says that IndexedDB holds a copy of trades for statistics and the Strategy Builder. That line is now wrong. Not edited here.
 - Removed unused `utils/tradeQuery.ts` and `utils/tradeCache.ts`.
+
+## Review fixes
+
+Four low-severity findings, each code fix with a test that failed first.
+
+- `AGENTS.md`, `backtester/README.md` and stale comments no longer describe a browser copy. The README says not to clear the browser database while an old-copies notice shows.
+- Marking a trade as having screenshots is retried until it works or the trade or backtest is gone. Opening a backtest also marks closed trades whose screenshots are already on the server.
+- An expanded trade says that its screenshots cannot be loaded while the server cannot be reached, and loads them when it is back.
+- The server checks again, in the backtest's turn, that a trade is not deleted before it writes its screenshots.

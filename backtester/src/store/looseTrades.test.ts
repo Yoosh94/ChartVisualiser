@@ -27,7 +27,7 @@ async function openApp() {
 const localUids = async () => (await db.trades.toArray()).filter(t => !t.backtestUid).map(t => t.uid).sort();
 const liveUids = () => server.all('trades').filter(t => !t.deletedAt).map(t => t.uid).sort();
 const error = () => useServerStatus.getState().removalError;
-/** The backups made before loose trades were removed; see browserCopies.test.ts for the others. */
+/** The backups made before loose trades were removed; see oneCopy.test.tsx for the others. */
 const looseBackups = () => server.backups.filter(b => b.reason === 'before-removing-loose-trades');
 
 beforeEach(async () => {
