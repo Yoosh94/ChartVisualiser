@@ -19,6 +19,7 @@ Baseline checks: 553 tests pass, `npx tsc -b` clean, lint has 13 known problems.
 - 3.4 built: 139ad12, review fixes a3a4b2d. [result](tickets/story-draw-a-trade-on-any-chart-result.md). Opus 5.6 review: one medium (stale dollar rate after New Year) and three low, all fixed; 665 tests pass, lint down to 12.
 - 3.7 built: 5cf3274, review fixes b447616. [result](tickets/story-manage-a-trade-from-any-chart-result.md). Opus 5.6 review: one medium (levels off screen) and three smaller, all fixed; 683 tests pass, lint down to 11.
 - 3.5 built: 70460f2, review fixes 67de2be. [result](tickets/story-hold-several-trades-at-once-result.md). Opus 5.6 review: one medium (a typed level lost) and three low, all fixed; 703 tests pass.
+- 3.8 built: eb0c478, review fixes 577ffc5. [result](tickets/story-add-to-a-trade-and-take-partials-result.md). Opus 5.6 review: one medium (Potential Max RR too low for an added entry) and three low, all fixed; 728 tests pass.
 
 ## Rulings
 - Ruling (3.2): a trade only one browser holds, which the server never got, is removed from the browser and kept in the backup.
