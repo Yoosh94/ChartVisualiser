@@ -1,7 +1,7 @@
 ---
 title: "Closed trades keep later prices hidden"
 ticket: 1
-status: built
+status: done
 interactive: false
 review: "none"
 baseline_revision: "3c912f79163d415806ff5395b67252e1d6d377e6"

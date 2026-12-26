@@ -12,6 +12,7 @@ companions:
   - _bmad-output/initiative-backtester-respec/arch-spine-backtester-respec/arch-spine-backtester-respec.md
 refined: true
 risk: high
+status: done
 ---
 
 # Backtests

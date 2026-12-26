@@ -1,7 +1,7 @@
 ---
 title: "Write notes at entry and exit"
 ticket: 6
-status: built
+status: done
 interactive: false
 review: "none"
 baseline_revision: "b951b24"
