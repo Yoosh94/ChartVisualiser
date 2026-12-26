@@ -15,5 +15,5 @@ baseline_revision: "7228a1ad38625350d1134d31663f428d76604c39"
 | --- | --- | --- |
 | 2.1 Saves you can trust | built | e375830 |
 | 2.2 Start a backtest and pick it up later | built | ec77436 |
-| 2.3 Each backtest keeps its own drawings | in progress | |
-| 2.4 Keep the list tidy | waiting | |
+| 2.3 Each backtest keeps its own drawings | built | e910d91 |
+| 2.4 Keep the list tidy | in progress | |
