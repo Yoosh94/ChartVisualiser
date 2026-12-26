@@ -15,12 +15,14 @@ Baseline checks: 553 tests pass, `npx tsc -b` clean, lint has 13 known problems.
 
 - 3.1 built: 2a6de5a, review fixes d66e5f3. [result](tickets/story-closed-trades-keep-later-prices-hidden-result.md). Opus 5.6 review: one medium and one low fixed; 570 tests pass.
 - 3.2 built: 8981520, review fixes 5224399. [result](tickets/story-one-copy-of-every-trade-result.md). Opus 5.6 review: no data-loss path found, four low findings fixed; 588 tests pass.
+- 3.3 built: 6416ad1, review fixes 629b905. [result](tickets/story-results-count-every-action-result.md). Opus 5.6 review: two high (conversion could reopen a closed trade; a drag during replay could lose a level), one medium, one low, all fixed; 613 tests pass.
 
 ## Rulings
 - Ruling (3.2): a trade only one browser holds, which the server never got, is removed from the browser and kept in the backup.
 - Known limit (3.2): export is one string, so about 2,500 or more trades with screenshots fails with a message.
 
 - Ruling: work goes on the thread's branch and reaches `main` through a pull request.
+- Ruling (3.4): lot sizes use common CFD contract sizes while the user has not answered; one table, easy to change.
 
 ## Review
 
