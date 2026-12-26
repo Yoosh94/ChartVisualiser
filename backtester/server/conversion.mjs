@@ -23,6 +23,9 @@ const isOld = (trade) => Boolean(trade?.uid) && !trade.deletedAt && !trade.actio
 export function createConversion({ fileOf, store, trades, backtests, backup, write, log = console }) {
   let running = null;
   let error = null;
+  // One backup serves every attempt: no trade can be saved until one of them succeeds (index.mjs).
+  let backedUp = null;
+  let backupFailed = false;
 
   /** The backtests whose last save still holds trades to convert. A restart would copy those over. */
   async function oldBacktests() {
@@ -42,6 +45,7 @@ export function createConversion({ fileOf, store, trades, backtests, backup, wri
   }
 
   async function convert() {
+    backupFailed = false;
     await write(() => backtests.recover());
     await trades.ensureLoaded();
     if (!trades.ok) throw new Error('the trades could not be read');
@@ -49,7 +53,10 @@ export function createConversion({ fileOf, store, trades, backtests, backup, wri
     const saves = await oldBacktests();
     if (old.length === 0 && saves.length === 0) return;
 
-    await backup.beforeRemoval('before-converting-trades');
+    backedUp ??= await backup.beforeRemoval('before-converting-trades').catch((e) => {
+      backupFailed = true;
+      throw e;
+    });
     await write(async () => {
       for (const { file, backtest } of saves) {
         await store.put(file, { ...backtest, tradeChanges: backtest.tradeChanges.map((t) => (isOld(t) ? convertTrade(t) : t)) });
@@ -77,6 +84,8 @@ export function createConversion({ fileOf, store, trades, backtests, backup, wri
       );
       return running;
     },
+    /** Whether the last attempt stopped before anything could be changed: its backup failed. */
+    get changedNothing() { return backupFailed; },
     /** Why the trades are not converted, or null. Waits a moment for an attempt under way, but not so long
      *  that the server seems to be down. */
     async error(waitMs = 3000) {

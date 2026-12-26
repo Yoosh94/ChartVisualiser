@@ -183,6 +183,7 @@ app.use(async (req, res, next) => {
 app.get('/api/health', async (_req, res) => {
   res.json({
     ok: true, storeVersion: STORE_VERSION, backupError: backup.error, conversionError: await conversion.error(),
+    conversionChangedNothing: conversion.changedNothing,
     provider: PROVIDER, model: PROVIDER ? MODEL : null, hasKey,
   });
 });

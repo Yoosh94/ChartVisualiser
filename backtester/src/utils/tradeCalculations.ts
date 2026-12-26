@@ -107,10 +107,16 @@ export function placeTrade(trade: Trade, placedAt: number, filled: boolean): Tra
   return filled ? fillOrder(placed, trade.entryTime) : placed;
 }
 
-/** The order fills at its price, with the stop it has now. */
+/** The stop an entry at this price is measured by: the trade's, or its first one where that one is no
+ *  longer on the losing side of the price. */
+function entryStop(trade: Trade, price: number): number {
+  return calculateRisk(price, trade.stopLoss, trade.direction) > 0 ? trade.stopLoss : effectiveRiskStop(trade);
+}
+
+/** The order fills at its price. */
 export function fillOrder(trade: Trade, time: number): Trade {
   return withAction(trade, {
-    type: 'filled', time, price: trade.entryPrice, size: trade.initialSize, stop: trade.stopLoss, risk: 1,
+    type: 'filled', time, price: trade.entryPrice, size: trade.initialSize, stop: entryStop(trade, trade.entryPrice), risk: 1,
   });
 }
 
@@ -148,10 +154,7 @@ export function createPartialExit(
   return { leg: updated.legs[updated.legs.length - 1], tradeUpdates };
 }
 
-/**
- * Add to an open trade. The new entry's stop is the trade's, or its first one where that one is no longer
- * on the losing side of the price.
- */
+/** Add to an open trade. */
 export function createReentry(
   trade: Trade,
   entryPrice: number,
@@ -160,7 +163,7 @@ export function createReentry(
   comment?: string
 ): { leg: TradeLeg; tradeUpdates: Partial<Trade> } {
   const base = convertTrade(trade);
-  const stop = calculateRisk(entryPrice, base.stopLoss, base.direction) > 0 ? base.stopLoss : effectiveRiskStop(base);
+  const stop = entryStop(base, entryPrice);
   const updated = withAction(base, {
     type: 'added', time: entryTime, price: entryPrice, size, stop,
     risk: riskOfEntry(base, entryPrice, stop, size), ...note(comment),

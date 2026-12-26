@@ -97,12 +97,21 @@ it('converts nothing when the backup folder cannot be written, says why, and tri
   const { conversion } = start();
   await expect(conversion.ensure()).rejects.toThrow();
   expect(await conversion.error()).toBeTruthy();
+  expect(conversion.changedNothing).toBe(true);
   for (const trade of before) expect(await read(fileOf('trades', trade.uid))).toEqual(JSON.parse(JSON.stringify(trade)));
 
   await fs.rm(backupDir);
   await conversion.ensure();
   await expectConverted();
   expect(await conversion.error()).toBeNull();
+});
+
+it('makes one backup however often a failed conversion is tried again, and says trades may have changed', async () => {
+  const { conversion } = start(3);
+  await expect(conversion.ensure()).rejects.toThrow('stopped');
+  await expect(conversion.ensure()).rejects.toThrow('stopped');
+  expect(await backups()).toHaveLength(1);
+  expect(conversion.changedNothing).toBe(false);
 });
 
 describe('a server stopped part way through converting', () => {

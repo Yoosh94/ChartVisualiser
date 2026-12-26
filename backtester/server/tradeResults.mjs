@@ -183,6 +183,15 @@ export function convertTrade(trade) {
     }
   }
 
+  // A last exit that left no more than 0.001 open closed the trade and was saved with the size typed, so
+  // the last exit of a closed trade takes everything still open.
+  const lastExit = trade.status === 'closed' ? legs.findLastIndex((l) => l.type !== 'entry' && l.type !== 'reentry') : -1;
+  if (lastExit >= 0) {
+    const open = round(legs.reduce((sum, l, i) => (i === lastExit ? sum
+      : sum + (l.type === 'entry' || l.type === 'reentry' ? l.size : -l.size)), 0));
+    if (open > 0) legs = legs.with(lastExit, { ...legs[lastExit], size: open });
+  }
+
   const actions = [{
     type: 'placed', time: trade.entryTime, price: trade.entryPrice, size, stop,
     ...(trade.takeProfit !== undefined && { target: trade.takeProfit }),

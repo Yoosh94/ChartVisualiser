@@ -173,6 +173,10 @@ interface AppStore {
    *  trail a stop, move to breakeven). `initialStopLoss` is left untouched, so R-multiple/MFE-MAE
    *  math keeps using the risk actually taken at entry, not the adjusted stop. */
   adjustActiveTradeLevels: (updates: { stopLoss?: number; takeProfit?: number }) => Promise<void>;
+  /** Where the open trade's stop or target is being dragged to. Only shown: replay checks and saves the
+   *  level the trade has until the drag is released. */
+  levelPreview: { stopLoss?: number; takeProfit?: number } | null;
+  previewTradeLevels: (levels: { stopLoss?: number; takeProfit?: number }) => void;
   cancelOrder: (uid: string) => Promise<void>;
   manualCloseTrade: (exitPrice: number, exitTime: number) => Promise<void>;
   partialExitTrade: (exitPrice: number, exitTime: number, size: number, comment?: string) => Promise<void>;
@@ -910,18 +914,17 @@ export const useStore = create<AppStore>((set, get) => ({
   activeTrade: null,
 
   // Each action below changes the store and sends the change to the server at once.
+  levelPreview: null,
+  previewTradeLevels: (levels) => set({ levelPreview: levels }),
+
   adjustActiveTradeLevels: async (updates) => {
+    set({ levelPreview: null });
     const { activeTrade } = get();
     if (!activeTrade) return;
     if (activeTrade.status !== 'active' && activeTrade.status !== 'pending') return;
 
-    // From the saved trade: a level being dragged is already on the one shown.
-    const stored = get().trades.find(t => t.uid === activeTrade.uid) ?? activeTrade;
-    const moved = moveLevels(stored, updates, marketTime(get()));
-    if (moved === stored) {
-      set({ activeTrade: stored });
-      return;
-    }
+    const moved = moveLevels(activeTrade, updates, marketTime(get()));
+    if (moved === activeTrade) return;
     const merged: Trade = { ...moved, updatedAt: new Date() };
 
     set({ activeTrade: merged, ...withTrade(get(), merged) });

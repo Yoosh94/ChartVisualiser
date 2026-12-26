@@ -700,7 +700,11 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   // How many trading days THIS pane should show (its own timeframe's configured span).
   const contextDays = useStore((s) => s.contextDaysByTimeframe[timeframe] ?? DEFAULT_CONTEXT_DAYS[timeframe]);
   const placement = useStore((s) => s.placement);
-  const activeTrade = useStore((s) => s.activeTrade);
+  const openTrade = useStore((s) => s.activeTrade);
+  const levelPreview = useStore((s) => s.levelPreview);
+  const previewTradeLevels = useStore((s) => s.previewTradeLevels);
+  // As drawn: with the level being dragged where it is now.
+  const activeTrade = useMemo(() => openTrade && { ...openTrade, ...levelPreview }, [openTrade, levelPreview]);
   const adjustActiveTradeLevels = useStore((s) => s.adjustActiveTradeLevels);
   const currentDayTrades = useStore((s) => s.currentDayTrades);
   const isActive = useStore((s) => s.backtest.isActive);
@@ -1844,7 +1848,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
               <TradeLevelHandle
                 y={slY} color={COLORS.stopLoss} label="stop-loss"
                 chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}
-                onPreview={(price) => useStore.setState((s) => s.activeTrade ? { activeTrade: { ...s.activeTrade, stopLoss: price } } : {})}
+                onPreview={(price) => previewTradeLevels({ stopLoss: price })}
                 onCommit={(price) => { void adjustActiveTradeLevels({ stopLoss: price }); }}
               />
             )}
@@ -1852,7 +1856,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
               <TradeLevelHandle
                 y={tpY} color={COLORS.takeProfit} label="take-profit"
                 chartRef={chartRef} seriesRef={seriesRef} containerRef={containerRef}
-                onPreview={(price) => useStore.setState((s) => s.activeTrade ? { activeTrade: { ...s.activeTrade, takeProfit: price } } : {})}
+                onPreview={(price) => previewTradeLevels({ takeProfit: price })}
                 onCommit={(price) => { void adjustActiveTradeLevels({ takeProfit: price }); }}
               />
             )}

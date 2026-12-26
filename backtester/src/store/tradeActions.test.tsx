@@ -14,6 +14,7 @@ import type { Trade } from '../types';
 import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
+import { useServerStatus } from '../utils/serverStatus';
 import { useStore } from './useStore';
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
@@ -151,11 +152,47 @@ it('adds each thing done to the trade, with its market time, and the other profi
   expect(s().trades[0].actions).toEqual(actions);
 });
 
+/** A level being dragged: shown, not yet released. */
+const drag = (stopLoss: number) => s().previewTradeLevels({ stopLoss });
+
+it('checks and stores the old stop while a new one is dragged, and saves it on release', async () => {
+  await open();
+  await to('10:00');
+  await place('market');
+  drag(99.8);   // past the 99.5 that every minute reaches
+  await to('10:05');
+  await settle();
+  expect(saved()[0]).toMatchObject({ status: 'active', stopLoss: 95 });
+  await s().adjustActiveTradeLevels({ stopLoss: 99.8 });
+  await settle();
+  expect(saved()[0].actions!.map(a => [a.type, a.price])).toEqual([['placed', 100], ['filled', 100], ['stopMoved', 99.8]]);
+});
+
+it('fills an order with the old stop while a new one is dragged', async () => {
+  await open();
+  await to('10:00');
+  await place(99);
+  drag(97);
+  await to('10:15');
+  await settle();
+  expect(saved()[0].actions!.find(a => a.type === 'filled')).toMatchObject({ stop: 95 });
+  expect(saved()[0].stopLoss).toBe(95);
+});
+
+it('says no trade was changed only when the server says so', async () => {
+  await show(<ServerNotice />);
+  await act(async () => { useServerStatus.setState({ conversionError: 'stopped', conversionChangedNothing: false }); });
+  expect(page.textContent).not.toContain('No trade was changed');
+  await act(async () => { useServerStatus.setState({ conversionChangedNothing: true }); });
+  expect(page.textContent).toContain('No trade was changed');
+  useServerStatus.setState({ conversionError: null, conversionChangedNothing: false });
+});
+
 it('adds nothing for a level dropped where it was, and reads a dragged level from the saved trade', async () => {
   await open();
   await to('10:00');
   await place('market');
-  useStore.setState({ activeTrade: { ...s().activeTrade!, stopLoss: 97 } });   // being dragged
+  drag(97);
   await s().adjustActiveTradeLevels({ stopLoss: 97 });
   await s().adjustActiveTradeLevels({ stopLoss: 97 });
   await settle();

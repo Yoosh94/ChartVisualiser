@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { convertTrade, openR, partsOf, withResults } from '../../server/tradeResults.mjs';
 import type { Trade, TradeAction, TradeDirection } from '../types';
-import { calculatePotentialMaxRR, createPartialExit, createReentry, moveLevels, placeTrade, updateTradeExcursions } from './tradeCalculations';
+import { calculatePotentialMaxRR, createPartialExit, createReentry, moveLevels, fillOrder, placeTrade, updateTradeExcursions } from './tradeCalculations';
 
 const trade = (actions: TradeAction[], direction: TradeDirection = 'long') =>
   withResults({ direction, actions } as unknown as Trade);
@@ -138,5 +138,30 @@ describe('a trade saved before', () => {
   it('keeps the results it had when its exit was not recorded', () => {
     const after = convertTrade(old({ legs: [], pnl: 7 }));
     expect([after.status, after.pnl]).toEqual(['closed', 7]);
+  });
+});
+
+describe('closed trades saved with the typed size of their last exit', () => {
+  const leg = (type: string, price: number, size: number) => ({ type, time: 60, price, size });
+  const legs = [leg('entry', 100, 1), leg('partial_exit', 110, 0.3333), leg('partial_exit', 110, 0.3333), leg('final_exit', 130, 0.3333)];
+
+  it('stays closed, the last exit taking everything still open', () => {
+    const t = convertTrade({
+      direction: 'long', entryTime: 60, entryPrice: 100, stopLoss: 90, initialSize: 1, status: 'closed', legs, exitTime: 60, exitPrice: 130,
+    } as unknown as Trade);
+    expect([t.status, t.currentSize, t.exitPrice, t.exitTime]).toEqual(['closed', 0, 130, 60]);
+    expect(t.actions!.at(-1)).toMatchObject({ type: 'closed', size: 0.3334 });
+  });
+});
+
+describe('an order whose stop was moved past its entry', () => {
+  it.each([['long', 90, 105, 105], ['short', 110, 95, 95]] as const)('measures R from the first stop (%s)', (direction, stop, moved, out) => {
+    const order = placeTrade({
+      uid: 't', entryTime: 60, entryPrice: 100, stopLoss: stop, initialStopLoss: stop, initialSize: 1, currentSize: 1, direction,
+      weightedEntryPrice: 100, legs: [], status: 'pending',
+    } as unknown as Trade, 60, false);
+    const closed = sell(fillOrder(moveLevels(order, { stopLoss: moved }, 90), 120), out, 1);
+    expect([closed.pnl, closed.rMultiple]).toEqual([5, 0.5]);
+    expect(closed.stopLoss).toBe(moved);
   });
 });

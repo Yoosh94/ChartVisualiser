@@ -13,7 +13,7 @@ A trade is now its list of actions. `backtester/server/tradeResults.mjs` works o
 
 ## Verification & AC Proof
 
-Commands, from `backtester/`: `npm test` (606 passed), `npx tsc -b` (clean), `npm run lint` (13 known problems, none new).
+Commands, from `backtester/`: `npm test` (613 passed), `npx tsc -b` (clean), `npm run lint` (13 known problems, none new).
 
 The live check used synthetic gold served by Playwright, a scratch `DATA_DIR`, ports 5191, 5192, 8891 and 8892. It first made trades with the app and server from before this change, then replaced the server while that page stayed open.
 
@@ -52,6 +52,15 @@ High-risk check on real trades: NOT VERIFIED (no real data here). On synthetic d
 - Ruling: Weighted Entry of an open trade counts only what is still open.
 - Ruling: the closed-trade card does not count down while its entries and exits are shown.
 - Ruling: an order that has not filled can only be cancelled, not closed.
+
+## Review fixes
+
+Each was reproduced by a failing test first.
+
+- A closed trade saved with the typed size of its last exit (at most 0.001 short) stays closed when converted or imported: that exit takes everything still open (M "closed trades saved with the typed size").
+- A stop or target being dragged is held apart from the trade (`levelPreview`), so replay checks, fills and saves with the old level until release (A "checks and stores the old stop", "fills an order with the old stop"). The side panel now shows the new level on release, not during the drag.
+- Retries of a failed conversion reuse the first backup, and the notice says no trade was changed only when the backup failed (C "makes one backup", A "says no trade was changed").
+- An order whose stop was moved past its entry fills measuring R from its first stop (M "moved past its entry").
 
 ## Known limits
 
