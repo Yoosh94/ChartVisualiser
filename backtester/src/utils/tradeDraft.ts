@@ -12,6 +12,11 @@ export function roundPrice(price: number, symbol: string): number {
   return Number(price.toFixed(pricePrecision(symbol)));
 }
 
+/** Whether a price is the last one shown. Price files can have more decimals than the instrument quotes. */
+export function atLastPrice(price: number, lastClose: number, symbol: string): boolean {
+  return roundPrice(price, symbol) === roundPrice(lastClose, symbol);
+}
+
 /** The levels of a new draft: the stop `distance` away on the losing side, the target at the default R:R. */
 export function newLevels(
   entry: number, distance: number, direction: TradeDirection, rr: number, symbol: string,

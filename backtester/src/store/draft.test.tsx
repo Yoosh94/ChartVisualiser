@@ -12,7 +12,7 @@ import type { Backtest, Trade } from '../types';
 import { resetBacktestStore } from '../utils/backtestStore';
 import { resetEmaStore } from '../utils/emaStore';
 import { resetServerStore } from '../utils/serverStore';
-import { useStore } from './useStore';
+import { moneyOf, useStore } from './useStore';
 
 const at = (clock: string) => Date.parse(`2024-11-04T${clock}:00Z`) / 1000;
 /** Monday 4 November 2024 at one price, except for the minutes given. */
@@ -256,6 +256,31 @@ describe('size and R', () => {
   });
 });
 
+describe('the yen rate file', () => {
+  const rateNow = () => moneyOf(s()).usdPerQuote;
+
+  it('is loaded for the replay year, though last year\'s close is still fresh', async () => {
+    const newYear = (price: number) => `Date,Open,High,Low,Close\n2025-01-02 09:00:00+00:00,${price},${price},${price},${price}`;
+    server.files.set('/data/JP225_DUKA/2025.csv', newYear(38000));
+    server.files.set('/data/USDJPY_DUKA/2025.csv', newYear(200));
+    useStore.setState({ availableTickers: ['JP225_DUKA', 'USDJPY_DUKA'].map(t => ({ ...ticker(t), years: [2024, 2025] })) });
+    await open('JP225_DUKA', { replayTime: Date.parse('2025-01-02T10:00:00Z') / 1000 });
+    const close = Date.parse('2024-12-31T20:00:00Z') / 1000;
+    useStore.setState({ rateCandles: { USDJPY_DUKA: [{ time: close, open: 150, high: 150, low: 150, close: 150 }] } });
+    await step(() => s().ensureRate());
+    expect(rateNow()).toBe(1 / 200);
+  });
+
+  it('is loaded once when several drafts ask together', async () => {
+    await open('JP225_DUKA');
+    const fetched = vi.fn(fetch);
+    vi.stubGlobal('fetch', fetched);
+    await step(() => Promise.all([s().ensureRate(), s().ensureRate(), s().ensureRate()]));
+    expect(fetched.mock.calls.filter(([url]) => url === '/data/USDJPY_DUKA/2024.csv')).toHaveLength(1);
+    expect(rateNow()).toBe(1 / 150);
+  });
+});
+
 describe('what 1R is worth', () => {
   it('is asked when a backtest is started, and is there in the other profile', async () => {
     const form = { name: 'New', symbol: 'GOLD_DUKA', startDate: '2024-11-04', commission: '0', riskAmount: '' };
@@ -304,6 +329,41 @@ describe('confirming', () => {
     await click(cardButton('Buy now'));
     expect(saved()).toMatchObject([{ status: 'active', comment: 'my note', metadata: { patternTags: ['bos'] } }]);
     expect(page.querySelector('[data-draft]')).toBeNull();
+  });
+
+  it('buys now even if a minute passes while the order is being placed', async () => {
+    server.files.set('/data/GOLD_DUKA/2024.csv', prices(100).replace(/(10:00:00\+00:00,100,100,100,)100/, '$1101'));
+    await open();
+    await showCharts();
+    await draw();
+    await choose();
+    useStore.setState({ ensureRate: async () => { await s().revealToTime(10, 1); } });
+    await click(cardButton('Buy now'));
+    expect(saved()).toMatchObject([{ status: 'active', entryPrice: 101 }]);
+  });
+
+  it('keeps Buy now in its place, apart from Place order', async () => {
+    await open();
+    await showCharts();
+    await draw();
+    const shown = () => [...card().querySelectorAll('button')]
+      .filter(b => b.style.visibility !== 'hidden').map(b => b.textContent);
+    const buyNow = cardButton('Buy now');
+    expect(shown()).toEqual(['Buy now', 'Cancel']);
+    await type(field('Entry'), '99');
+    expect(shown()).toEqual(['Buy now', 'Place order', 'Cancel']);
+    expect(cardButton('Buy now')).toBe(buyNow);
+  });
+
+  it('fills a market draft at once when the price file has a third decimal', async () => {
+    server.files.set('/data/GOLD_DUKA/2024.csv', prices(2000.375));
+    await open();
+    await showCharts();
+    await step(() => s().startMarketPlacement('long'));
+    await choose();
+    expect(cardButton('Place order').style.visibility).toBe('hidden');
+    await confirm();
+    expect(saved()).toMatchObject([{ status: 'active' }]);
   });
 
   it('refuses a stop or target on the wrong side and keeps the draft', async () => {

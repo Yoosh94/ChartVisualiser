@@ -6,9 +6,9 @@ import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseE
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 import { moneyOf, useStore } from '../../store/useStore';
 import type { TradePlacement } from '../../types';
-import { priceFormatFor, pricePrecision } from '../../utils/pips';
+import { pricePrecision } from '../../utils/pips';
 import { lastEnded } from '../../utils/replay';
-import { draftFigures, roundPrice, shiftLevels } from '../../utils/tradeDraft';
+import { atLastPrice, draftFigures, roundPrice, shiftLevels } from '../../utils/tradeDraft';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
 
 const GREEN = '#4ade80';
@@ -167,7 +167,7 @@ export default function DraftBox(props: Props) {
 
   const hasControls = placement.chartId === chartId || (placement.chartId === undefined && isPrimary);
   const cardLeft = Math.max(4, left - CARD_WIDTH - 8);
-  const atLast = lastPrice !== undefined && Math.abs(entryPrice - lastPrice) < priceFormatFor(symbol).minMove / 2;
+  const atLast = lastPrice !== undefined && atLastPrice(entryPrice, lastPrice, symbol);
   const verb = direction === 'long' ? 'Buy' : 'Sell';
   const color = direction === 'long' ? GREEN : RED;
 
@@ -220,15 +220,16 @@ export default function DraftBox(props: Props) {
             style={{ ...field, marginBottom: 6, ...(placement.problem && { border: `1px solid ${RED}` }) }} />
           {placement.problem && <div role="alert" style={{ color: RED, marginBottom: 6 }}>{placement.problem}</div>}
           <div style={{ display: 'flex', gap: 4 }}>
-            <button onClick={() => void confirmPlacement()} style={{ ...button, background: color, color: '#000' }}>
-              {atLast ? `${verb} now` : 'Place order'}
+            {/* Each keeps its place, so that neither moves under the pointer as the price changes. */}
+            <button onClick={() => void confirmPlacement({ atMarket: true })}
+              title={lastPrice === undefined ? undefined : `Fill at ${lastPrice}`}
+              style={{ ...button, background: color, color: '#000' }}>
+              {verb} now
             </button>
-            {!atLast && lastPrice !== undefined && (
-              <button onClick={() => void confirmPlacement({ atMarket: true })} title={`Fill at ${lastPrice}`}
-                style={{ ...button, background: 'transparent', color, border: `1px solid ${color}` }}>
-                {verb} now
-              </button>
-            )}
+            <button onClick={() => void confirmPlacement()}
+              style={{ ...button, background: 'transparent', color, border: `1px solid ${color}`, ...(atLast && { visibility: 'hidden' }) }}>
+              Place order
+            </button>
             <button onClick={cancelPlacement} style={{ ...button, background: '#222', color: '#ddd' }}>Cancel</button>
           </div>
         </div>

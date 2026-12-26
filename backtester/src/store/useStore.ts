@@ -50,8 +50,7 @@ import { loadEmas, saveEmas } from '../utils/emaStore';
 import { removeLooseDrawings } from '../utils/looseDrawings';
 import { formProblem, noPricesFrom, riskAmountProblem, type BacktestForm } from '../utils/backtestForm';
 import { contractOf, ratePairFor, sizeEntry, sizeProblem, usdPerQuoteAt } from '../utils/lots';
-import { priceFormatFor } from '../utils/pips';
-import { checkDraft, newLevels, noRate, type Money } from '../utils/tradeDraft';
+import { atLastPrice, checkDraft, newLevels, noRate, type Money } from '../utils/tradeDraft';
 import { removeLooseTrades } from '../utils/looseTrades';
 import {
   deletePlaybook, editedPlaybook, inPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookInUse, playbookOf, playbookProblem,
@@ -843,29 +842,18 @@ export const useStore = create<AppStore>((set, get) => ({
 
   ensureRate: async () => {
     const { openBacktest: open, availableTickers, replayTime, candles } = get();
-    if (!open || usdPerQuoteAt(open.symbol, replayTime, candles, ratePairOf(get())) !== null) return;
+    if (!open) return;
     const pair = ratePairFor(contractOf(open.symbol).quote, open.symbol, availableTickers.map(t => t.symbol));
-    const ticker = pair && availableTickers.find(t => t.symbol === pair.symbol);
+    // A pair that is the instrument itself is priced by its own candles.
+    const ticker = pair && pair.symbol !== open.symbol && availableTickers.find(t => t.symbol === pair.symbol);
     if (!ticker) return;
+    const known = () => usdPerQuoteAt(open.symbol, replayTime, candles, ratePairOf(get())) !== null;
     const year = new Date(replayTime * 1000).getUTCFullYear();
-    // The year before holds the price until the new year's first one.
+    // The replay year first: last year's close still looks fresh for a week. It holds the price until the
+    // new year's first one.
     for (const y of [year, year - 1]) {
-      if (!ticker.years.includes(y)) continue;
-      const loaded = get().rateCandles[ticker.symbol] ?? [];
-      if (!loaded.some(c => new Date(c.time * 1000).getUTCFullYear() === y)) {
-        let more: Candle[];
-        try {
-          more = await loadYearData(ticker.dataPath, y);
-        } catch (e) {
-          console.error('[rates] could not load prices', e);
-          return;
-        }
-        const now = get().rateCandles[ticker.symbol] ?? [];
-        if (!now.some(c => new Date(c.time * 1000).getUTCFullYear() === y)) {
-          set({ rateCandles: { ...get().rateCandles, [ticker.symbol]: [...now, ...more].sort((a, b) => a.time - b.time) } });
-        }
-      }
-      if (usdPerQuoteAt(open.symbol, replayTime, candles, ratePairOf(get())) !== null) return;
+      if (y !== year && known()) return;
+      if (ticker.years.includes(y) && !await loadRateYear(ticker, y)) return;
     }
   },
 
@@ -888,8 +876,7 @@ export const useStore = create<AppStore>((set, get) => ({
     if (atMarket && !lastCandle) return refuse('No price is shown yet to trade at.');
     const price = atMarket ? lastCandle!.close : entryPrice;
     // An order at the last price shown fills at once. Any other waits until a later minute reaches it.
-    const filled = lastCandle !== undefined
-      && Math.abs(price - lastCandle.close) < priceFormatFor(symbol).minMove / 2;
+    const filled = lastCandle !== undefined && atLastPrice(price, lastCandle.close, symbol);
     const checked = checkDraft(placement, { entryPrice: price, stopLoss, takeProfit }, moneyOf(state));
     if ('problem' in checked) return refuse(checked.problem);
     const { size } = checked;
@@ -1743,6 +1730,32 @@ async function markMissedScreenshots(get: Get, backtestUid: string, trades: Trad
 /** When something the user does happens, in market time: the start of the last minute shown. */
 function marketTime({ candles, replayTime }: AppStore): number {
   return lastEnded(candles, replayTime)?.time ?? replayTime - 60;
+}
+
+/** Rate files being loaded, so that the drafts asking at once share one load. */
+const rateLoads = new Map<string, Promise<boolean>>();
+
+/** Add one year of a pair's prices to `rateCandles`, unless it is there. False if it could not be loaded. */
+function loadRateYear({ symbol, dataPath }: { symbol: string; dataPath: string }, year: number): Promise<boolean> {
+  const loaded = () => useStore.getState().rateCandles[symbol] ?? [];
+  const has = () => loaded().some(c => new Date(c.time * 1000).getUTCFullYear() === year);
+  if (has()) return Promise.resolve(true);
+  const key = `${symbol}/${year}`;
+  let load = rateLoads.get(key);
+  if (!load) {
+    load = loadYearData(dataPath, year).then(more => {
+      if (!has()) {
+        const { rateCandles } = useStore.getState();
+        useStore.setState({ rateCandles: { ...rateCandles, [symbol]: [...loaded(), ...more].sort((a, b) => a.time - b.time) } });
+      }
+      return true;
+    }, e => {
+      console.error('[rates] could not load prices', e);
+      return false;
+    }).finally(() => rateLoads.delete(key));
+    rateLoads.set(key, load);
+  }
+  return load;
 }
 
 /** The pair that prices the open backtest's currency in US dollars, with what is loaded of its prices. */

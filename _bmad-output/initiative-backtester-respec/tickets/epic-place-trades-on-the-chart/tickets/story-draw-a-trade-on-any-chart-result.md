@@ -29,7 +29,7 @@ Other currencies are converted with the last one-minute close of USD/XXX or XXX/
 
 ## Verification & AC Proof
 
-Commands, from `backtester/`: `npm test` (659 passed), `npx tsc -b` (clean), `npm run lint` (12 problems, all from before; one fewer than the baseline).
+Commands, from `backtester/`: `npm test` (665 passed, after the review fixes), `npx tsc -b` (clean), `npm run lint` (12 problems, all from before; one fewer than the baseline).
 
 Live: synthetic gold served by Playwright, a scratch `DATA_DIR`, ports 5193 and 8893. Three panes (15m, 1h, 1m) and two panes (daily, 1m).
 
@@ -57,7 +57,7 @@ The L, S and Esc keys, default R:R, drawing tools, order of checks and one-open-
 ## Rulings
 
 - Ruling: the controls show on one chart (the one last clicked or dragged on); the others show the figures, and clicking them moves the controls there - a card on every pane covers the small ones.
-- Ruling: a draft has "Place order" and "Buy now"/"Sell now" when its entry is not the last price shown, and only the latter when it is. "At the last price" means within half the smallest price step.
+- Ruling: "Buy now"/"Sell now" is always the first button and fills at the last price shown; "Place order" has its own place beside it, hidden when the entry is that price. "At the last price" means equal to the last close once both are rounded as the instrument quotes them.
 - Ruling: the side panel keeps "Market Long/Short" (a draft at the last price, stop 0.1% away) and "Long"/"Short" (then click).
 - Ruling: a waiting order keeps the R chosen and the 1R amount it was placed with; moving its stop resizes it from those. A move that would take it under 0.01 lots, or has no rate, is refused.
 - Ruling: a typed size sets the R that later stop moves keep to.
@@ -72,6 +72,13 @@ The L, S and Esc keys, default R:R, drawing tools, order of checks and one-open-
 - Profit in points now counts lots (0.14 lots over 10 points is 1.4 pts), as E03-REQ-15 says. Earlier trades have size 1, so point totals across old and new trades do not compare. R is not affected.
 - A level outside a chart's visible prices cannot be dragged on that chart.
 - The box sits at the right edge of the pane and can cover the newest candles (see-through).
+
+## Review fixes (after 139ad12)
+
+- The rate pair's file for the replay year is loaded even while last year's close is still fresh, so a size early in January uses the new year's rate. Last year's file is loaded only if there is still no rate.
+- "Buy now"/"Sell now" places at market, so a minute passing while the rate loads no longer leaves a pending order. It no longer changes place with "Place order".
+- A market draft fills at once when the price file has more decimals than the instrument quotes (`atLastPrice`, `src/utils/tradeDraft.ts`).
+- Drafts asking for the same rate file at once share one load.
 
 ## Interfaces for later stories
 

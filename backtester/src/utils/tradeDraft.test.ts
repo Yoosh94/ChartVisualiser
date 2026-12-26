@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contractOf } from './lots';
-import { checkDraft, draftFigures, levelProblem, newLevels, shiftLevels } from './tradeDraft';
+import { atLastPrice, checkDraft, draftFigures, levelProblem, newLevels, shiftLevels } from './tradeDraft';
 
 const levels = { entryPrice: 100, stopLoss: 90, takeProfit: 120 };
 const money = { contract: contractOf('GOLD_DUKA'), usdPerQuote: 1, riskAmount: 100 };
@@ -15,6 +15,13 @@ describe('a new draft', () => {
   it('is in prices as the instrument quotes them', () => {
     expect(newLevels(1.0834512, 0.0012345, 'long', 2, 'EURUSD_DUKA')).toEqual({ entryPrice: 1.08345, stopLoss: 1.08222, takeProfit: 1.08591 });
   });
+});
+
+it('takes the last close as the instrument quotes it, whatever decimals the price file has', () => {
+  expect(atLastPrice(2000.38, 2000.375, 'GOLD_DUKA')).toBe(true);
+  expect(atLastPrice(2000.37, 2000.375, 'GOLD_DUKA')).toBe(false);
+  expect(atLastPrice(1.085, 1.085, 'EURUSD_DUKA')).toBe(true);
+  expect(atLastPrice(1.08501, 1.085, 'EURUSD_DUKA')).toBe(false);
 });
 
 it('moves all three levels together', () => {
