@@ -67,5 +67,5 @@ Verify: Open three charts, drag both lines until one is a small daily chart, the
 
 ## Notes
 
-- Assumption: charts are sized by dragging the lines between them, so they never overlap.
+- Decision: 2026-12-26, charts are sized by dragging the lines between them, so they never overlap (user).
 - Assumption: the smallest chart is about 270 by 180 pixels, to be confirmed in the running app. The draft controls may need to fold away or move there.

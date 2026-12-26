@@ -77,6 +77,6 @@ Charts open as they were left (story 2):
 ## Notes
 
 - Decision: 2026-12-26, no screen design work for this epic (hobby stakes).
-- Assumption: charts are sized by dragging the lines between them, so they never overlap. asked of the user 2026-12-26.
+- Decision: 2026-12-26, charts are sized by dragging the lines between them, so they never overlap (user).
 - Assumption: the smallest chart is about 270 by 180 pixels, to be confirmed in the running app.
 - Open question: should the app reopen with the charts as they were left (E04-REQ-08, E04-REQ-09, story 2), and if so is one layout per Chrome profile right?

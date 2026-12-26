@@ -15,7 +15,6 @@ after = ["epic-trustworthy-times", "epic-place-trades-on-the-chart"]
 hitl = false
 risk = "medium"
 refine = true
-unknown = "Are charts sized by dragging the lines between them?"
 
 [[entry]]
 id = 2
