@@ -54,6 +54,8 @@ Supported date formats:
 - The app opens on the list of backtests. Click **New backtest** and give a name, instrument, playbook, start date and commission (US dollars per lot, round trip)
 - Click **Start**. Replay opens at the start of the first day with prices on or after the start date
 - Your place and trades are saved as you go. Click **Close** to go back to the list, and **Open** to carry on from the same minute
+- **Rename** changes a backtest's name. Its instrument, playbook, start date and commission stay as they were
+- **Delete** removes a backtest with its trades, their screenshots and its drawings, in every browser. It asks first, and makes a backup of all saved data before it deletes
 
 ### 3. Reveal Candles
 

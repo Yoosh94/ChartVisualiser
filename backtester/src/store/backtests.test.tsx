@@ -137,7 +137,7 @@ describe('starting a backtest', () => {
     const page = document.createElement('div');
     const root = createRoot(page);
     await act(async () => { root.render(<BacktestList />); await settle(); });
-    expect([...page.querySelectorAll('td')].map(td => td.textContent)).toEqual(['First', 'GOLD_DUKA', 'raja banks', '2024-11-04 14:37 (Mon)', 'Open']);
+    expect([...page.querySelectorAll('td')].map(td => td.textContent)).toEqual(['First', 'GOLD_DUKA', 'raja banks', '2024-11-04 14:37 (Mon)', 'RenameDeleteOpen']);
     await act(async () => root.unmount());
   });
 });
@@ -510,12 +510,14 @@ describe('export and import', () => {
 
   it('adds a copy when the backtest was deleted, and creates a deleted playbook again', async () => {
     const { uid, file } = await exported();
-    server.docs.delete(`backtests/${uid}`);
+    expect(await s().deleteBacktest(uid, () => true)).toBeNull();
     server.put('playbooks/pb1', { ...server.get('playbooks/pb1'), deletedAt: new Date() });
     await reload();
     await s().importData(file);
     const copy = s().backtests!.find(b => b.name === 'First')!;
     expect(copy.uid).not.toBe(uid);
+    expect(liveTrades().filter(t => t.backtestUid === copy.uid)).toHaveLength(1);
+    expect(savedBacktest(uid)).toHaveProperty('deletedAt');
     expect(s().playbooks.find(p => p.uid === copy.playbookUid)?.name).toBe('raja banks');
   });
 

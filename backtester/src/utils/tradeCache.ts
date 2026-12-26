@@ -4,7 +4,7 @@
 
 import type { Trade } from '../types';
 import { db } from '../db/database';
-import { unsavedBacktests } from './backtestStore';
+import { isDeletedBacktest, unsavedBacktests } from './backtestStore';
 import { serverListTrades, tradeFromJson } from './tradeSync';
 
 /** Make the copies that `isCovered` picks match `trades`. Returns `trades` with this browser's ids. */
@@ -41,7 +41,13 @@ export async function refreshTradeCache(openUid: () => string | undefined): Prom
   const listed = await serverListTrades();
   if (!listed) return false;
   const leaveOut = new Set([openBefore, openUid(), ...unsavedBacktests()]);
-  const inBacktests = listed.filter(t => t.backtestUid && !t.deletedAt && !leaveOut.has(t.backtestUid));
+  // The list may be from just before a backtest was deleted.
+  const inBacktests = listed.filter(t => t.backtestUid && !t.deletedAt && !leaveOut.has(t.backtestUid) && !isDeletedBacktest(t.backtestUid));
   await replaceCopies(inBacktests.map(tradeFromJson), copy => !leaveOut.has(copy.backtestUid));
   return true;
+}
+
+/** Remove the copies of trades whose backtest was deleted, so that they no longer count anywhere. */
+export async function forgetDeletedBacktests(): Promise<void> {
+  await replaceCopies([], copy => isDeletedBacktest(copy.backtestUid));
 }

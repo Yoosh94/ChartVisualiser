@@ -11,7 +11,7 @@ import type { Backtest, BacktestDrawings, Trade } from '../types';
 import { drawingsIn } from './drawings';
 import { checkServer } from './serverStatus';
 import {
-  hasUnsavedChange, revisionOf, serverList, serverPutVersionedOnce, serverSaveVersioned, setRevision, wasRefused, whenSaved,
+  hasUnsavedChange, revisionOf, serverList, serverPutVersionedOnce, serverSaveVersioned, setRevision, wasDeleted, wasRefused, whenSaved,
 } from './serverStore';
 import { tradeFromJson } from './tradeSync';
 
@@ -19,12 +19,14 @@ const BACKTESTS = 'backtests';
 const DRAWINGS = 'backtest-drawings';
 
 /** A backtest as the server stores it. */
-type SavedBacktest = Backtest & { revision?: number; saveId?: string; tradeChanges?: Trade[] };
+type SavedBacktest = Backtest & { revision?: number; saveId?: string; tradeChanges?: Trade[]; deletedAt?: string };
 
 /** Each backtest this page has opened or created, as last loaded or changed here. */
 const latest = new Map<string, Backtest>();
 /** The trades of each backtest that changed since its last finished save, by uid. */
 const unsavedTrades = new Map<string, Map<string, Trade>>();
+/** The backtests this page knows were deleted, here or in another window. */
+const deleted = new Set<string>();
 
 function fromServer(saved: SavedBacktest): Backtest {
   const backtest = { ...saved, createdAt: new Date(saved.createdAt) };
@@ -34,12 +36,14 @@ function fromServer(saved: SavedBacktest): Backtest {
   return backtest;
 }
 
-/** Every saved backtest, newest first. Null when the server cannot say. */
+/** Every saved backtest, newest first, without the deleted ones. Null when the server cannot say. */
 export async function loadBacktests(): Promise<Backtest[] | null> {
   const listed = await serverList<SavedBacktest>(BACKTESTS);
   if (!listed) return null;
+  for (const { uid, deletedAt } of listed) if (deletedAt) deleted.add(uid);
   // The list is only for showing, so it must not count as the copy that later saves are based on.
   return listed
+    .filter(saved => !saved.deletedAt)
     .map(saved => {
       const mine = latest.get(saved.uid);
       const isNewerHere = hasUnsavedChange(BACKTESTS, saved.uid)
@@ -60,7 +64,7 @@ export async function readBacktest(uid: string): Promise<LoadedBacktest & { revi
     void checkServer();
     throw new Error('The server is not running.');
   }
-  if (resp.status === 404) throw new Error('This backtest is no longer on the server.');
+  if (resp.status === 404) throw new Error('This backtest was deleted.');
   if (!resp.ok) throw new Error('The server could not read this backtest.');
   const { backtest, trades, drawings } = (await resp.json()) as
     { backtest: SavedBacktest; trades: Trade[]; drawings: (BacktestDrawings & { revision?: number }) | null };
@@ -93,14 +97,14 @@ export async function createBacktest(backtest: Backtest, trades: Trade[] = []): 
 }
 
 /**
- * Save changes to a backtest that this page opened: its replay time, trades, or both. Resolves to whether
+ * Save changes to a backtest that this page opened: its name, replay time, trades. Resolves to whether
  * they reached the server; if not, they are tried again later, together with any change made since. Give
  * trades whole, and a deleted one with `deletedAt`.
  */
-export async function saveBacktest(uid: string, changes: { replayTime?: number; trades?: Trade[] }): Promise<boolean> {
+export async function saveBacktest(uid: string, changes: { name?: string; replayTime?: number; trades?: Trade[] }): Promise<boolean> {
   const known = latest.get(uid);
   if (!known) return false;
-  const backtest = { ...known, replayTime: changes.replayTime ?? known.replayTime };
+  const backtest = { ...known, name: changes.name ?? known.name, replayTime: changes.replayTime ?? known.replayTime };
   latest.set(uid, backtest);
   // Only one request runs at a time and a newer one replaces one that waits, so each must hold every trade
   // the server may not have.
@@ -109,13 +113,43 @@ export async function saveBacktest(uid: string, changes: { replayTime?: number; 
   for (const trade of changes.trades ?? []) trades.set(trade.uid!, trade);
   const saved = await serverSaveVersioned(BACKTESTS, uid, { ...backtest, tradeChanges: [...trades.values()] });
   if (saved && !hasUnsavedChange(BACKTESTS, uid)) unsavedTrades.delete(uid);
+  if (wasDeleted(BACKTESTS, uid)) deleted.add(uid);
   return saved;
 }
 
 /** Save all drawings of a backtest that this page opened or created, the hidden ones too. Resolves like
  *  saveBacktest. */
-export function saveDrawings(uid: string, drawings: BacktestDrawings): Promise<boolean> {
-  return serverSaveVersioned(DRAWINGS, uid, drawings);
+export async function saveDrawings(uid: string, drawings: BacktestDrawings): Promise<boolean> {
+  const saved = await serverSaveVersioned(DRAWINGS, uid, drawings);
+  if (wasDeleted(DRAWINGS, uid)) deleted.add(uid);
+  return saved;
+}
+
+/**
+ * Delete a backtest that this page has just opened, as it was then. The server removes its trades,
+ * screenshots and drawings with it. Throws when it was not deleted.
+ */
+export async function deleteBacktest(uid: string): Promise<void> {
+  if (!(await whenBacktestSaved(uid))) throw new Error('Your last changes to this backtest are not saved yet, so it was not deleted.');
+  const backtest = latest.get(uid);
+  latest.delete(uid);   // whatever this page still has under way for it is not to be saved any more
+  const outcome = await serverPutVersionedOnce(BACKTESTS, uid, { ...backtest, deletedAt: new Date() });
+  // Without an answer it may be deleted all the same. The list tells.
+  if (outcome === 'failed') await loadBacktests();
+  if (outcome === 'saved' || outcome === 'deleted') deleted.add(uid);
+  if (deleted.has(uid)) {
+    unsavedTrades.delete(uid);
+    return;
+  }
+  if (backtest) latest.set(uid, backtest);
+  throw new Error(outcome === 'refused'
+    ? 'This backtest was changed in another window just now, so it was not deleted. Try again.'
+    : 'The backtest was not deleted, because the server did not save the change.');
+}
+
+/** Whether this page knows that a backtest was deleted. */
+export function isDeletedBacktest(uid: string | undefined): boolean {
+  return uid !== undefined && deleted.has(uid);
 }
 
 /** Wait for a backtest's changes, its drawings included, to be saved. False when they are not. */
@@ -133,4 +167,5 @@ export function unsavedBacktests(): string[] {
 export function resetBacktestStore(): void {
   latest.clear();
   unsavedTrades.clear();
+  deleted.clear();
 }

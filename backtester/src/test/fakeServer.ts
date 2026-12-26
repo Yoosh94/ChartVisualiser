@@ -37,23 +37,41 @@ export class FakeServer {
     return [...this.docs].filter(([id]) => id.startsWith(`${collection}/`)).map(([, doc]) => doc);
   }
 
+  /** Delete a backtest as another window would. */
+  deleteBacktest(uid: string) {
+    const backtest = this.docs.get(`backtests/${uid}`)!;
+    const deletedAt = new Date().toISOString();
+    this.put(`backtests/${uid}`, { ...backtest, revision: Number(backtest.revision) + 1, saveId: undefined, deletedAt });
+    this.removeContents(uid, deletedAt);
+  }
+
+  private removeContents(backtestUid: string, deletedAt: unknown) {
+    for (const trade of this.all('trades').filter(t => t.backtestUid === backtestUid)) {
+      if (!trade.deletedAt) this.docs.set(`trades/${trade.uid}`, { ...trade, deletedAt, updatedAt: deletedAt });
+      this.docs.delete(`trade-screenshots/${trade.uid}`);
+    }
+    this.docs.delete(`backtest-drawings/${backtestUid}`);
+  }
+
   private async handle(url: string, init?: RequestInit) {
     const file = this.files.get(url);
     if (file !== undefined) return new Response(file);
     await this.delay?.(url, init);
     if (this.down) throw new TypeError('fetch failed');
     const reply = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => JSON.parse(JSON.stringify(body)) });
-    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 3 } : { ok: true, storeVersion: 4, backupError: null });
+    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 4 } : { ok: true, storeVersion: 5, backupError: null });
     if (url === '/api/backups') {
       if (this.outdated) return reply({}, 404);
       if (this.backupFails) return reply({ error: 'no space' }, 500);
       this.backups.push({ ...JSON.parse(String(init!.body)) as Backup, docs: new Map(this.docs) });
       return reply({ folder: 'backup' });
     }
+    const shots = url.match(/^\/api\/screenshots\/([^/]+)$/)?.[1];
+    if (shots) return reply({ charts: Object.keys(this.docs.get(`trade-screenshots/${decodeURIComponent(shots)}`) ?? {}).filter(k => k.startsWith('chart')) });
     const opened = url.match(/^\/api\/backtests\/([^/]+)$/)?.[1];
     if (opened) {
       const backtest = this.docs.get(`backtests/${decodeURIComponent(opened)}`);
-      if (!backtest) return reply({}, 404);
+      if (!backtest || backtest.deletedAt) return reply({}, 404);
       return reply({ backtest, trades: this.all('trades').filter(t => t.backtestUid === backtest.uid && !t.deletedAt),
         drawings: this.docs.get(`backtest-drawings/${backtest.uid}`) ?? null });
     }
@@ -69,6 +87,13 @@ export class FakeServer {
     const doc = init.method === 'PUT' ? JSON.parse(String(init.body)) as Doc : null;
     const current = this.docs.get(id);
     if (collection === 'trades' && (current?.backtestUid || doc?.backtestUid)) return reply({ error: 'belongs to a backtest' }, 409);
+    if (!doc && collection === 'backtests') return reply({}, 409);
+    if (doc && !this.outdated) {
+      const name = decodeURIComponent(key);
+      const owner = collection === 'trade-screenshots' ? this.docs.get(`trades/${name}`)?.backtestUid ?? doc.backtestUid : name;
+      const backtest = ['backtests', 'backtest-drawings', 'trade-screenshots'].includes(collection) && this.docs.get(`backtests/${owner}`);
+      if (backtest && backtest.deletedAt) return reply({ error: 'deleted', current: backtest }, 409);
+    }
     if (!doc) {
       this.docs.delete(id);
       return reply({ ok: true });
@@ -86,6 +111,7 @@ export class FakeServer {
       this.docs.set(`trades/${trade.uid}`, trade);
       if (trade.deletedAt) this.docs.delete(`trade-screenshots/${trade.uid}`);
     }
+    if (collection === 'backtests' && doc.deletedAt) this.removeContents(decodeURIComponent(key), doc.deletedAt);
     if (!init.keepalive) await this.holdAnswers;
     if (this.loseNextAnswer) {
       this.loseNextAnswer = false;

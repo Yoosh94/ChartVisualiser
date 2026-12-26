@@ -5,7 +5,8 @@
 //
 // Versioned collections (playbooks, backtests, backtest-drawings, emas) have their only saved copy on the server. Their saves
 // carry the revision they were made from, and the server refuses one made from an older copy. A refused
-// change is not sent again: the user has to reload to get the newer copy.
+// change is not sent again: the user has to reload to get the newer copy. Nor is a change to a backtest
+// that was deleted, or to anything in it.
 
 import { checkServer, useServerStatus } from './serverStatus';
 
@@ -22,7 +23,7 @@ const PAGE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2
 let lastSaveId = 0;
 const newSaveId = () => `${PAGE_ID}-${++lastSaveId}`;
 
-type Outcome = 'saved' | 'failed' | 'refused';
+type Outcome = 'saved' | 'failed' | 'refused' | 'deleted';
 type Doc = Record<string, unknown>;
 
 interface Change {
@@ -37,7 +38,7 @@ interface Slot {
   collection: string;
   key: string;
   change: Change;
-  problem: 'failed' | 'refused' | null;
+  problem: 'failed' | 'refused' | 'deleted' | null;
   running: Promise<boolean> | null;
   /** The `saveId` of each versioned save sent without getting an answer yet. The server may hold one. */
   unanswered: Set<string>;
@@ -54,12 +55,16 @@ const countSave = (collection: string) => saves.set(collection, (saves.get(colle
 function publish() {
   let unsaved = 0;
   let refused = 0;
+  let deleted = 0;
   for (const slot of slots.values()) {
     if (slot.problem === 'failed') unsaved++;
     if (slot.problem === 'refused') refused++;
+    if (slot.problem === 'deleted') deleted++;
   }
   const shown = useServerStatus.getState();
-  if (shown.unsaved !== unsaved || shown.refused !== refused) useServerStatus.setState({ unsaved, refused });
+  if (shown.unsaved !== unsaved || shown.refused !== refused || shown.deleted !== deleted) {
+    useServerStatus.setState({ unsaved, refused, deleted });
+  }
 }
 
 function withoutRevision(doc: unknown): Doc {
@@ -68,7 +73,7 @@ function withoutRevision(doc: unknown): Doc {
   return rest;
 }
 
-type Reply = { outcome: 'saved'; revision?: number } | { outcome: 'refused'; current: Doc } | { outcome: 'failed' };
+type Reply = { outcome: 'saved'; revision?: number } | { outcome: 'refused'; current: Doc } | { outcome: 'deleted' | 'failed' };
 
 /** What only a versioned save carries. `saveId` names the save; `after` names earlier ones of this page
  *  that it may follow, because their answers had not arrived. */
@@ -84,8 +89,10 @@ async function send(collection: string, key: string, change: Change, info: SaveI
       ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (change.versioned && resp.status === 409) {
-      return { outcome: 'refused', current: ((await resp.json()) as { current: Doc }).current };
+    if (resp.status === 409) {
+      const { error, current } = (await resp.json()) as { error: string; current: Doc };
+      if (error === 'deleted') return { outcome: 'deleted' };
+      if (change.versioned) return { outcome: 'refused', current };
     }
     if (!resp.ok) return { outcome: 'failed' };
     return { outcome: 'saved', revision: change.versioned ? ((await resp.json()) as { revision: number }).revision : undefined };
@@ -119,10 +126,11 @@ async function run(slot: Slot): Promise<boolean> {
     const change = slot.change;
     const outcome = await attempt(slot, change);
     if (change.versioned) countSave(slot.collection);
-    if (outcome !== 'refused' && slot.change !== change) continue;   // changed again meanwhile
+    if (outcome !== 'refused' && outcome !== 'deleted' && slot.change !== change) continue;   // changed again meanwhile
     slot.running = null;
     slot.problem = outcome === 'saved' ? null : outcome;
-    if (outcome === 'saved') slots.delete(idOf(slot.collection, slot.key));
+    // Late screenshots of a deleted backtest are just dropped: the save of the trade itself tells the user.
+    if (outcome === 'saved' || (outcome === 'deleted' && !change.versioned)) slots.delete(idOf(slot.collection, slot.key));
     publish();
     if (outcome === 'failed') void checkServer();
     return outcome === 'saved';
@@ -135,7 +143,7 @@ function submit(collection: string, key: string, change: Change): Promise<boolea
   slots.set(id, slot);
   slot.change = change;
   if (change.versioned) countSave(collection);
-  if (slot.problem === 'refused') return Promise.resolve(false);
+  if (slot.problem === 'refused' || slot.problem === 'deleted') return Promise.resolve(false);
   slot.running ??= run(slot);
   return slot.running;
 }
@@ -186,7 +194,7 @@ export async function retryUnsaved(): Promise<void> {
 function sendLast(): void {
   if (useServerStatus.getState().connection !== 'ok') return;   // an older server must not get these
   for (const { collection, key, change, problem, unanswered } of slots.values()) {
-    if (!change.versioned || problem === 'refused') continue;
+    if (!change.versioned || problem === 'refused' || problem === 'deleted') continue;
     void fetch(base(collection, key), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -199,10 +207,11 @@ function sendLast(): void {
 /** The Back button can show a closed page again as it was, without the answers to its last saves. */
 const reloadIfKept = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); };
 
-/** Wait until the server has a document's latest change. Tries a failed one again. False when it is not saved. */
+/** Wait until the server has a document's latest change. Tries a failed one again. False when it is not
+ *  saved. A deleted document has nothing left to save. */
 export async function whenSaved(collection: string, key: string): Promise<boolean> {
   const slot = slots.get(idOf(collection, key));
-  if (!slot) return true;
+  if (!slot || slot.problem === 'deleted') return true;
   if (slot.problem === 'refused') return false;
   slot.running ??= run(slot);
   return slot.running;
@@ -211,6 +220,11 @@ export async function whenSaved(collection: string, key: string): Promise<boolea
 /** Whether the server refused a change to this document. Only a reload gets its newer copy. */
 export function wasRefused(collection: string, key: string): boolean {
   return slots.get(idOf(collection, key))?.problem === 'refused';
+}
+
+/** Whether the server refused a change to this document because what it belongs to was deleted. */
+export function wasDeleted(collection: string, key: string): boolean {
+  return slots.get(idOf(collection, key))?.problem === 'deleted';
 }
 
 /** The revision this page's copy of a document has. */
@@ -358,5 +372,5 @@ export function watchServer(onBack: () => void): () => void {
 export function resetServerStore(): void {
   slots.clear();
   revisions.clear();
-  useServerStatus.setState({ connection: 'unknown', backupError: null, unsaved: 0, refused: 0, removalError: null, drawingRemovalError: null });
+  useServerStatus.setState({ connection: 'unknown', backupError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null });
 }

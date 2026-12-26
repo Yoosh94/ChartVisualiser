@@ -48,5 +48,6 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 - `serverList` returns null when the server cannot be reached. Never treat that as an empty list, or stale copies get pushed over newer ones.
 - Every trade belongs to a backtest. Save the replay time and the trades that changed with it in one `saveBacktest` call, so they always match; the server refuses to change such a trade any other way. The trades in IndexedDB are a copy for statistics and the Strategy Builder, never sent back.
 - Delete a trade by saving it through `saveBacktest` with `deletedAt` set, never by removing its file. Re-created trades need a new `uid`.
+- A deleted backtest keeps its file, marked with `deletedAt`, so that the server can refuse late saves to it. Never remove that file. A new kind of record inside a backtest must be removed and refused in `server/backtests.mjs` too.
 - Before removing user data, call `backUpBeforeRemoval` (`src/utils/backups.ts`) with the browser's own records too. If it fails, remove nothing.
 - When new client code needs a newer server, raise `STORE_VERSION` in `server/index.mjs` and `src/utils/serverStatus.ts` together: the user can reload the page while the old server still runs.

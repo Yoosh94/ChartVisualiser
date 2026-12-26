@@ -11,7 +11,7 @@ import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { InvalidSave, createBacktests } from './backtests.mjs';
+import { BacktestDeleted, InvalidSave, createBacktests } from './backtests.mjs';
 import { backupFolderFor, createBackups, createGate } from './backup.mjs';
 import { createDocIndex } from './docIndex.mjs';
 import { createDocStore, safeName } from './docStore.mjs';
@@ -44,7 +44,7 @@ const backup = createBackups({
 });
 
 /** Raised when the app depends on something new here, so it can say that an older server is running. */
-const STORE_VERSION = 4;   // keep in step with src/utils/serverStatus.ts
+const STORE_VERSION = 5;   // keep in step with src/utils/serverStatus.ts
 
 // Trades are listed on every page load and paged through by the trade list, so that collection is
 // held in memory (docIndex.mjs). Every other collection is still read from disk per request.
@@ -205,6 +205,8 @@ app.post('/api/analyze', async (req, res) => {
 //                                      body's revision is not the stored one
 //      A trade that belongs to a backtest is only changed by saving that backtest (`tradeChanges`, see
 //      backtests.mjs); changing it here answers 409
+//      Anything saved to a deleted backtest answers 409 { error: 'deleted' }. A backtest is deleted by
+//      saving it with `deletedAt`; DELETE answers 409, because the marked file must stay
 // GET  /api/store/:collection            -> array of every document in the collection
 // GET  /api/store/:collection?by=key     -> the same as { key: document }
 class InBacktest extends Error {}
@@ -264,6 +266,7 @@ app.get('/api/store/:collection/:key', async (req, res) => {
 
 app.delete('/api/store/:collection/:key', async (req, res) => {
   const { collection, key } = req.params;
+  if (safeName(collection) === 'backtests') return res.status(409).json({ error: 'save it with deletedAt instead' });
   try {
     await gate.write(async () => {
       if (isTrades(collection)) await store.read(docPath(collection, key), looseTradeOnly(req));
@@ -284,6 +287,8 @@ app.put('/api/store/:collection/:key', async (req, res) => {
     const versioned = VERSIONED.has(safeName(collection));
     const saved = await gate.write(async () => {
       if (safeName(collection) === 'backtests') return backtests.save(key, req.body);
+      if (safeName(collection) === 'backtest-drawings') return backtests.saveDrawings(key, req.body);
+      if (safeName(collection) === 'trade-screenshots') return backtests.saveScreenshots(key, req.body);
       const before = isTrades(collection) ? looseTradeOnly(req) : undefined;
       const result = await store.put(docPath(collection, key), req.body, { versioned, before });
       // Only once it is on disk, so the in-memory copy never holds a write that failed.
@@ -294,6 +299,7 @@ app.put('/api/store/:collection/:key', async (req, res) => {
     res.json(versioned ? { ok: true, revision: saved.doc.revision } : { ok: true });
   } catch (e) {
     if (e instanceof InBacktest) return res.status(409).json({ error: 'belongs to a backtest' });
+    if (e instanceof BacktestDeleted) return res.status(409).json({ error: 'deleted', current: e.current });
     if (e instanceof InvalidSave) return res.status(400).json({ error: e.message });
     console.error('store write error:', e?.message || e);
     res.status(500).json({ error: String(e?.message || e) });

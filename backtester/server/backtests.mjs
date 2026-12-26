@@ -5,15 +5,49 @@
 // is the save. The trades are then copied to their own files, where everything else reads them. If the
 // server stops in between, the copying is finished when it starts again.
 //
-// Its drawings are a document of their own, backtest-drawings/<uid>, saved with a plain versioned save.
+// Its drawings are a document of their own, backtest-drawings/<uid>.
+//
+// Deleting works the same way. Saving the backtest with `deletedAt` is the delete; its trades,
+// screenshots and drawings go after that, or when the server starts again. The marked file stays, so that
+// a page which still has the backtest open cannot save it, or anything in it, back.
 
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { safeName } from './docStore.mjs';
 
-const COPY_AT_ONCE = 16;
+const AT_ONCE = 16;
 
 /** The save holds something it may not. */
 export class InvalidSave extends Error {}
+
+/** The backtest that the save belongs to was deleted. `current` is what is left of it. */
+export class BacktestDeleted extends Error {
+  constructor(current) {
+    super('the backtest was deleted');
+    this.current = current;
+  }
+}
+
+const refuseDeleted = (backtest) => { if (backtest?.deletedAt) throw new BacktestDeleted(backtest); };
+
+/** The names of the documents in a folder, without `.json`. */
+async function keysIn(dir) {
+  try {
+    return (await fsp.readdir(dir)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length));
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];   // nothing saved there yet
+    throw e;
+  }
+}
+
+/** Do something for each item, a few at a time. */
+async function forEach(items, run) {
+  const waiting = [...items];
+  const worker = async () => {
+    while (waiting.length > 0) await run(waiting.shift());
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, worker));
+}
 
 /**
  * @param {{
@@ -25,44 +59,65 @@ export class InvalidSave extends Error {}
  * }} options `dir` is the folder the backtests are in; `trades` is the in-memory copy of all trades
  */
 export function createBacktests({ dir, fileOf, store, trades, log = console }) {
-  const uncopied = new Map();   // uid -> the saved backtest whose trades may not be in their own files yet
+  const unfinished = new Map();   // uid -> the saved backtest, while its trades or its delete may need finishing
   let recovered = null;
 
   const fileOfBacktest = (uid) => fileOf('backtests', uid);
 
-  /** Finish copying a backtest's changed trades. Only inside that backtest's turn, so that an older
-   *  change never lands after a newer one. */
-  async function copyTrades(uid) {
-    const backtest = uncopied.get(uid);
-    if (!backtest) return;
-    const waiting = [...backtest.tradeChanges ?? []];
-    const worker = async () => {
-      for (let trade = waiting.shift(); trade; trade = waiting.shift()) {
-        const saved = await store.put(fileOf('trades', trade.uid), trade);
-        trades.set(safeName(trade.uid), saved.doc, saved.text);
-        if (trade.deletedAt) await store.remove(fileOf('trade-screenshots', trade.uid));
-      }
-    };
-    await Promise.all(Array.from({ length: COPY_AT_ONCE }, worker));
-    uncopied.delete(uid);
+  async function loadTrades() {
+    await trades.ensureLoaded();
+    if (!trades.ok) throw new Error('trades could not be read');
   }
 
-  /** Find the saves a stopped server may have left half copied. */
+  async function putTrade(trade) {
+    const saved = await store.put(fileOf('trades', trade.uid), trade);
+    trades.set(safeName(trade.uid), saved.doc, saved.text);
+  }
+
+  /** Remove what belonged to a deleted backtest. Can be repeated from any point. */
+  async function removeContents(uid, deletedAt) {
+    await loadTrades();
+    const backtestOf = new Map(trades.list().map((t) => [safeName(t.uid), t.backtestUid]));
+    // Trades keep a marker too, like one deleted by itself.
+    await forEach(trades.list().filter((t) => t.backtestUid === uid && !t.deletedAt),
+      (trade) => putTrade({ ...trade, deletedAt, updatedAt: deletedAt }));
+    await forEach(await keysIn(path.dirname(fileOf('trade-screenshots', '_'))), async (key) => {
+      const file = fileOf('trade-screenshots', key);
+      // Screenshots can arrive although their trade never did. Those name the backtest themselves.
+      const owner = backtestOf.has(key) ? backtestOf.get(key) : await store.read(file, (doc) => doc?.backtestUid);
+      if (owner === uid) await store.remove(file);
+    });
+    await store.remove(fileOf('backtest-drawings', uid));
+  }
+
+  /** Finish copying a backtest's changed trades, or its delete. Only inside that backtest's turn, so that
+   *  an older change never lands after a newer one. */
+  async function finish(uid) {
+    const backtest = unfinished.get(uid);
+    if (!backtest) return;
+    if (backtest.deletedAt) {
+      await removeContents(uid, backtest.deletedAt);
+    } else {
+      await forEach(backtest.tradeChanges ?? [], async (trade) => {
+        await putTrade(trade);
+        if (trade.deletedAt) await store.remove(fileOf('trade-screenshots', trade.uid));
+      });
+    }
+    unfinished.delete(uid);
+  }
+
+  /** Find the saves and deletes a stopped server may have left half done. */
   function recover() {
     recovered ??= (async () => {
-      let names;
-      try {
-        names = await fsp.readdir(dir);
-      } catch (e) {
-        if (e.code === 'ENOENT') return;   // no backtest saved yet
-        throw e;
-      }
-      for (const name of names.filter((n) => n.endsWith('.json'))) {
-        const uid = name.slice(0, -'.json'.length);
+      for (const uid of await keysIn(dir)) {
         await store.read(fileOfBacktest(uid), async (backtest) => {
-          if (!backtest?.tradeChanges?.length) return;
-          uncopied.set(uid, backtest);
-          await copyTrades(uid);
+          if (!backtest?.deletedAt && !backtest?.tradeChanges?.length) return;
+          unfinished.set(uid, backtest);
+          // A file of a deleted backtest that cannot be removed now must not hold the others up.
+          await finish(uid).catch((e) => {
+            if (!backtest.deletedAt) throw e;
+            log.error(`[backtests] finishing a delete failed: ${e?.message || e}`);
+          });
         });
       }
     })().catch((e) => {
@@ -75,13 +130,14 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
   return {
     recover,
 
-    /** Finish any copying left over, so that the trades agree with the backtests. */
+    /** Finish anything left over, so that the trades agree with the backtests. */
     async settle() {
       await recover();
-      for (const uid of [...uncopied.keys()]) await store.read(fileOfBacktest(uid), () => copyTrades(uid));
+      for (const uid of [...unfinished.keys()]) await store.read(fileOfBacktest(uid), () => finish(uid));
     },
 
-    /** Save a backtest with the trades in its `tradeChanges`. Resolves as a versioned `store.put`. */
+    /** Save a backtest with the trades in its `tradeChanges`, or delete it with `deletedAt`. Resolves as a
+     *  versioned `store.put`. Throws BacktestDeleted when it was deleted before. */
     async save(uid, body) {
       for (const trade of body?.tradeChanges ?? []) {
         if (!trade?.uid || trade.backtestUid !== uid) throw new InvalidSave('a trade does not belong to this backtest');
@@ -89,25 +145,47 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
       await recover();
       return store.put(fileOfBacktest(uid), body, {
         versioned: true,
-        // This save replaces the last one's `tradeChanges`, so those must have been copied.
-        before: () => copyTrades(uid),
+        before: (current) => {
+          refuseDeleted(current);
+          return finish(uid);   // this save replaces the last one's `tradeChanges`, so those must have been copied
+        },
         after: (backtest) => {
-          uncopied.set(uid, backtest);
+          unfinished.set(uid, backtest);
           // It is saved already, so a failure here is not a failed save. It is tried again on next use.
-          return copyTrades(uid).catch((e) => log.error(`[backtests] copying trades failed: ${e?.message || e}`));
+          return finish(uid).catch((e) => log.error(`[backtests] finishing a save failed: ${e?.message || e}`));
         },
       });
     },
 
+    /** Save a backtest's drawings. In the backtest's turn, so that none can land after a delete. */
+    saveDrawings(uid, body) {
+      return store.read(fileOfBacktest(uid), (backtest) => {
+        refuseDeleted(backtest);
+        return store.put(fileOf('backtest-drawings', uid), body, { versioned: true });
+      });
+    },
+
+    /** Save a trade's screenshots. They are drawn after the trade closes, so they can come after a delete. */
+    async saveScreenshots(tradeUid, body) {
+      await loadTrades();
+      const trade = trades.list().find((t) => t.uid === tradeUid);
+      const save = () => store.put(fileOf('trade-screenshots', tradeUid), body);
+      const backtestUid = trade ? trade.backtestUid : body?.backtestUid;
+      if (!backtestUid) return save();
+      return store.read(fileOfBacktest(backtestUid), (backtest) => {
+        refuseDeleted(backtest);
+        return save();
+      });
+    },
+
     /** A backtest and its trades, as of the same save, and its drawings (null when it never had any). Null
-     *  when there is no such backtest. */
+     *  when there is no such backtest, or it was deleted. */
     async load(uid) {
       await recover();
-      await trades.ensureLoaded();
-      if (!trades.ok) throw new Error('trades could not be read');
+      await loadTrades();
       return store.read(fileOfBacktest(uid), async (backtest) => {
-        if (!backtest) return null;
-        await copyTrades(uid);
+        if (!backtest || backtest.deletedAt) return null;
+        await finish(uid);
         const drawings = await store.read(fileOf('backtest-drawings', uid), (doc) => doc);
         return { backtest, trades: trades.list().filter((t) => t.backtestUid === uid && !t.deletedAt), drawings };
       });

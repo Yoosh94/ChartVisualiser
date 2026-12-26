@@ -39,12 +39,15 @@ import { TIMEFRAME_SECONDS, candleSpan } from '../utils/aggregation';
 import { DEFAULT_CONTEXT_DAYS, clampContextDays, mergeContextDays, splitViewTimeframes } from '../utils/contextWindow';
 import { captureTradeScreenshots as renderTradeScreenshots } from '../utils/tradeScreenshot';
 import { newTradeUid, serverSaveScreenshots } from '../utils/tradeSync';
-import { createBacktest, loadBacktests, openBacktest, saveBacktest, saveDrawings, type LoadedBacktest } from '../utils/backtestStore';
+import {
+  createBacktest, isDeletedBacktest, loadBacktests, openBacktest, saveBacktest, saveDrawings, type LoadedBacktest,
+} from '../utils/backtestStore';
+import { deleteWithContents } from '../utils/deleteBacktest';
 import { NO_DRAWINGS, boxLabel, drawingsIn, newBox } from '../utils/drawings';
 import { loadEmas, saveEmas } from '../utils/emaStore';
 import { removeLooseDrawings } from '../utils/looseDrawings';
 import { formProblem, noPricesFrom, type BacktestForm } from '../utils/backtestForm';
-import { cacheBacktestTrades, refreshTradeCache } from '../utils/tradeCache';
+import { cacheBacktestTrades, forgetDeletedBacktests, refreshTradeCache } from '../utils/tradeCache';
 import { removeLooseTrades } from '../utils/looseTrades';
 import {
   deletePlaybook, editedPlaybook, loadPlaybooks, movePlaybooksToServer, newPlaybookUid, playbookInUse, playbookOf,
@@ -94,6 +97,12 @@ interface AppStore {
   createBacktest: (form: BacktestForm) => Promise<string | null>;
   /** Open a backtest where it was left, closing the open one. Resolves to why it could not, or null. */
   openSavedBacktest: (uid: string) => Promise<string | null>;
+  /** Give a backtest another name. Nothing else about it can change once it is started. Resolves to why it
+   *  could not, or null. */
+  renameBacktest: (uid: string, name: string) => Promise<string | null>;
+  /** Delete a backtest with its trades, their screenshots and its drawings, if `ask` answers yes to the
+   *  question. Closes it if it is open. Resolves to why it could not, or null. */
+  deleteBacktest: (uid: string, ask: (question: string) => boolean) => Promise<string | null>;
 
   // ---- Backtest State ----
   backtest: BacktestState;
@@ -554,6 +563,7 @@ export const useStore = create<AppStore>((set, get) => ({
     const backtests = await loadBacktests();
     if (!backtests) return false;
     set({ backtests });
+    void forgetDeletedBacktests();   // one deleted in the other profile must not count here any more
     return true;
   },
 
@@ -583,6 +593,27 @@ export const useStore = create<AppStore>((set, get) => ({
       await showBacktest(get, set, { ...saved, trades: await cacheBacktestTrades(uid, saved.trades) });
       return null;
     });
+  },
+
+  renameBacktest: async (uid, name) => {
+    if (!name.trim()) return 'Enter a name.';
+    if (get().openBacktest?.uid === uid) get().stopBacktest();
+    return tryToOpen(async () => {
+      await openBacktest(uid);
+      await saveBacktest(uid, { name: name.trim() });   // one that fails shows an error, as any other save
+      await get().loadBacktests();
+      return null;
+    });
+  },
+
+  deleteBacktest: async (uid, ask) => {
+    if (get().openBacktest?.uid === uid) get().stopBacktest();
+    const problem = await tryToOpen(async () => {
+      await deleteWithContents(uid, ask);
+      return null;
+    });
+    await get().loadBacktests();
+    return problem;
   },
 
   stopBacktest: () => {
@@ -949,7 +980,8 @@ export const useStore = create<AppStore>((set, get) => ({
       const shown = emas.filter(e => e.visible).map(e => ({ period: e.period, color: e.color }));
       const { chart1m, chart3m, chart15m } = await renderTradeScreenshots(candles, trade, displayTimezoneZone, { emas: shown });
       if (!chart1m && !chart3m && !chart15m) return;
-      // The trade can have been edited or deleted, or its backtest closed, while the charts were drawn.
+      // The trade can have been edited or deleted, or its backtest closed or deleted, while the charts were drawn.
+      if (isDeletedBacktest(trade.backtestUid)) return;
       const isOpen = () => get().openBacktest?.uid === trade.backtestUid;
       const current = isOpen() ? get().trades.find(t => t.uid === trade.uid) : (await getAllTrades()).find(t => t.uid === trade.uid);
       if (!current) return;
@@ -970,6 +1002,7 @@ export const useStore = create<AppStore>((set, get) => ({
           chart15m: chart15m ?? undefined,
           entryTime: trade.entryTime,
           exitTime: trade.exitTime,
+          backtestUid: trade.backtestUid,
         });
       }
       // The flag makes the trade list show the images, here and in other browsers.
@@ -978,7 +1011,7 @@ export const useStore = create<AppStore>((set, get) => ({
         if (shown) await get().editTradeById(trade.id, { hasScreenshots: true });
       } else {
         await updateTrade(trade.id, { hasScreenshots: true });
-        void saveBacktest(trade.backtestUid!, { trades: [{ ...current, hasScreenshots: true }] });
+        void afterSave(trade.backtestUid!, saveBacktest(trade.backtestUid!, { trades: [{ ...current, hasScreenshots: true }] }));
       }
     } catch (e) {
       console.error('[screenshots] capture failed', e);
@@ -1506,11 +1539,17 @@ function timeOnDate(date: string, hours: number, minutes: number, ianaZone: stri
   return fromZoneTime(Date.parse(`${date}T00:00:00Z`) / 1000 + hours * 3600 + minutes * 60, ianaZone);
 }
 
+/** A save can find that the backtest was deleted in another window. Its trades then stay on screen until a
+ *  reload, but must not count in the statistics. */
+async function afterSave(backtestUid: string, saving: Promise<boolean>): Promise<void> {
+  if (!(await saving) && isDeletedBacktest(backtestUid)) await forgetDeletedBacktests();
+}
+
 /** Save where replay is and the trades that changed with it, as one. Not awaited, so that replay does not
  *  wait for the server; a save that fails is tried again and shown (see serverStore.ts). */
 function saveOpenBacktest(get: Get, ...trades: Trade[]): void {
   const { openBacktest: open, replayTime } = get();
-  if (open) void saveBacktest(open.uid, { replayTime, trades });
+  if (open) void afterSave(open.uid, saveBacktest(open.uid, { replayTime, trades }));
 }
 
 /** Change the open backtest's drawings and save them at once, so that they are on their way to the server
@@ -1519,7 +1558,7 @@ function changeDrawings(get: Get, set: Set, change: Partial<BacktestDrawings>): 
   const open = get().openBacktest;
   if (!open) return;   // a drawing must belong to one
   set(change);
-  void saveDrawings(open.uid, drawingsIn(get()));
+  void afterSave(open.uid, saveDrawings(open.uid, drawingsIn(get())));
 }
 
 /** The same for the EMAs of its instrument. */

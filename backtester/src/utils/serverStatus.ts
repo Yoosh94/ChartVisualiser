@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 
 /** Lowest server version this app can save backtests, drawings, EMAs and playbooks to. Keep in step with STORE_VERSION in server/index.mjs. */
-const STORE_VERSION = 4;
+const STORE_VERSION = 5;
 
 export type Connection =
   | 'unknown'
@@ -20,6 +20,8 @@ interface ServerStatus {
   unsaved: number;
   /** Changes the server refused because they were made from an older copy. */
   refused: number;
+  /** Changes the server refused because their backtest was deleted in another window. */
+  deleted: number;
   /** Why trades without a backtest could not be removed, or null. */
   removalError: string | null;
   /** The same for drawings. */
@@ -27,7 +29,7 @@ interface ServerStatus {
 }
 
 export const useServerStatus = create<ServerStatus>(() => ({
-  connection: 'unknown', backupError: null, unsaved: 0, refused: 0, removalError: null, drawingRemovalError: null,
+  connection: 'unknown', backupError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null,
 }));
 
 let checking: Promise<Connection> | null = null;

@@ -2,8 +2,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { InvalidSave, createBacktests } from './backtests.mjs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { BacktestDeleted, InvalidSave, createBacktests } from './backtests.mjs';
 import { createDocIndex } from './docIndex.mjs';
 import { createDocStore, safeName } from './docStore.mjs';
 
@@ -12,10 +12,15 @@ const fileOf = (collection, key) => path.join(root, collection, `${safeName(key)
 const readJson = async (collection, key) => JSON.parse(await fs.readFile(fileOf(collection, key), 'utf8').catch(() => 'null'));
 const quiet = { error() {} };
 
-/** A server started on the folder. `fail` makes writing a file fail, as a stop at that moment would. */
-function start(fail = () => false) {
+/** A server started on the folder. `fail` makes writing or removing a file fail, as a stop at that moment would. */
+function start(fail = () => false, underWay = []) {
   const store = createDocStore();
-  const failing = { ...store, put: (file, ...rest) => fail(file) ? Promise.reject(new Error('stopped')) : store.put(file, ...rest) };
+  const unless = (run) => (file, ...rest) => {
+    const done = fail(file) ? Promise.reject(new Error('stopped')) : run(file, ...rest);
+    underWay.push(done);
+    return done;
+  };
+  const failing = { ...store, put: unless(store.put), remove: unless(store.remove) };
   const trades = createDocIndex(path.join(root, 'trades'));
   return createBacktests({ dir: path.join(root, 'backtests'), fileOf, store: failing, trades, log: quiet });
 }
@@ -124,4 +129,131 @@ it("takes a page's last save although the answer to the one before never came, a
   expect(last.doc).toMatchObject({ revision: 3, replayTime: 180 });
   expect(last.doc.after).toBeUndefined();
   expect(await save(server, 1, 120, [], { saveId: 'p-1' })).toMatchObject({ refused: true });
+});
+
+describe('deleting', () => {
+  const DELETED = '2026-12-26T00:00:00.000Z';
+  const write = async (collection, key, doc) => {
+    await fs.mkdir(path.join(root, collection), { recursive: true });
+    await fs.writeFile(fileOf(collection, key), JSON.stringify(doc));
+  };
+  /** Every file under the data folder, by path. */
+  const files = async () => Object.fromEntries(await Promise.all((await fs.readdir(root, { recursive: true, withFileTypes: true }))
+    .filter(e => e.isFile()).map(async e => {
+      const file = path.join(e.parentPath, e.name);
+      return [path.relative(root, file).replaceAll('\\', '/'), (await fs.readFile(file)).toString('base64')];
+    })));
+  /** b1, to be deleted, next to b2 and what belongs to neither. */
+  async function twoBacktests() {
+    const server = start();
+    await save(server, undefined, 60, [trade('t1'), trade('t2'), trade('gone', { deletedAt: 'before' })]);
+    await server.save('b2', { uid: 'b2', replayTime: 60, tradeChanges: [trade('u1', { backtestUid: 'b2' }), trade('u2', { backtestUid: 'b2' })] });
+    for (const uid of ['b1', 'b2']) await server.saveDrawings(uid, { lines: [{ id: uid }] });
+    for (const uid of ['t1', 't2', 'u1']) await server.saveScreenshots(uid, { chart1m: uid, backtestUid: uid[0] === 't' ? 'b1' : 'b2' });
+    // Their trades never arrived.
+    await server.saveScreenshots('late1', { chart1m: 'x', backtestUid: 'b1' });
+    await server.saveScreenshots('late2', { chart1m: 'x', backtestUid: 'b2' });
+    await write('trade-screenshots', 'older', { chart1m: 'x' });
+    await write('playbooks', 'pb1', { uid: 'pb1' });
+    await write('emas', 'GOLD_DUKA', { emas: [] });
+    await write('trades', 'loose', { uid: 'loose' });
+    return server;
+  }
+  const mine = ['backtests/b1.json', 'trades/t1.json', 'trades/t2.json', 'trades/gone.json', 'trade-screenshots/t1.json',
+    'trade-screenshots/t2.json', 'trade-screenshots/late1.json', 'backtest-drawings/b1.json'];
+  const others = (all) => Object.fromEntries(Object.entries(all).filter(([name]) => !mine.includes(name)));
+  const remove = (server) => save(server, 1, 60, [], { deletedAt: DELETED });
+  async function expectGone(before) {
+    const after = await files();
+    expect(Object.keys(after).filter(name => mine.includes(name)).sort()).toEqual(['backtests/b1.json', 'trades/gone.json', 'trades/t1.json', 'trades/t2.json']);
+    expect(await readJson('backtests', 'b1')).toMatchObject({ deletedAt: DELETED });
+    for (const uid of ['t1', 't2']) expect(await readJson('trades', uid)).toMatchObject({ uid, deletedAt: DELETED, updatedAt: DELETED });
+    expect(after['trades/gone.json']).toBe(before['trades/gone.json']);
+    expect(others(after)).toEqual(others(before));
+  }
+
+  it('removes its trades, screenshots and drawings, and leaves every other file as it was, byte for byte', async () => {
+    const server = await twoBacktests();
+    const before = await files();
+    expect(Object.keys(others(before))).toHaveLength(10);
+    await remove(server);
+    await expectGone(before);
+    expect(await server.load('b1')).toBeNull();
+    expect((await server.load('b2')).trades).toHaveLength(2);
+  });
+
+  it('is finished at the next start, wherever the server stopped', async () => {
+    await twoBacktests();
+    const before = await files();
+    const prepared = `${root}-prepared`;
+    await fs.cp(root, prepared, { recursive: true });
+    let stops = 0;   // how often it stopped after the delete was saved
+    for (let stopAt = 1, stopped = true; stopped; stopAt++) {
+      await fs.rm(root, { recursive: true, force: true });
+      await fs.cp(prepared, root, { recursive: true });
+      let step = 0;
+      const underWay = [];
+      await remove(start(() => ++step >= stopAt, underWay)).catch(() => {});
+      await Promise.allSettled(underWay);   // a stopped server writes no more
+      stopped = step >= stopAt;
+      const isDeleted = (await readJson('backtests', 'b1')).deletedAt !== undefined;
+      expect(isDeleted || stops === 0).toBe(true);
+      await start().recover();
+      if (!isDeleted) {
+        expect(await files()).toEqual(before);
+        continue;
+      }
+      if (stopped) stops++;
+      await expectGone(before);
+    }
+    expect(stops).toBe(6);   // two trades, three screenshots and the drawings
+    await fs.rm(prepared, { recursive: true });
+  }, 30_000);
+
+  it('a delete that cannot be finished holds nothing else up, and is tried again', async () => {
+    await twoBacktests();
+    const before = await files();
+    let locked = true;
+    const isLocked = (file) => locked && file.endsWith('t1.json') && file.includes('trade-screenshots');
+    await remove(start(isLocked));
+    const server = start(isLocked);
+    expect((await server.save('b2', { uid: 'b2', revision: 1, replayTime: 120 })).doc.replayTime).toBe(120);
+    expect(await server.load('b1')).toBeNull();
+    locked = false;
+    await server.settle();
+    await expectGone({ ...before, 'backtests/b2.json': (await files())['backtests/b2.json'] });
+  });
+
+  it('refuses everything saved to it afterwards, whatever revision it carries, also after a restart', async () => {
+    const first = await twoBacktests();
+    await remove(first);
+    const before = await files();
+    for (const server of [first, start()]) {
+      for (const revision of [undefined, 1, 2]) {
+        await expect(save(server, revision, 120, [trade('t1')], { after: ['x'] })).rejects.toThrow(BacktestDeleted);
+        await expect(server.saveDrawings('b1', { lines: [], revision })).rejects.toThrow(BacktestDeleted);
+      }
+      await expect(save(server, 2, 60, [], { deletedAt: 'again' })).rejects.toThrow(BacktestDeleted);
+      await expect(server.saveScreenshots('t1', { chart1m: 'x' })).rejects.toThrow(BacktestDeleted);
+      await expect(server.saveScreenshots('new', { chart1m: 'x', backtestUid: 'b1' })).rejects.toThrow(BacktestDeleted);
+    }
+    expect(await files()).toEqual(before);
+  });
+
+  it('leaves nothing behind when saves arrive at the same moment', async () => {
+    const server = await twoBacktests();
+    const before = await files();
+    const saves = ['t1', 't2', 'late1'].flatMap(uid => [server.saveScreenshots(uid, { chart1m: 'new', backtestUid: 'b1' })]);
+    await Promise.allSettled([server.saveDrawings('b1', { lines: [], revision: 1 }), remove(server), ...saves,
+      server.saveDrawings('b1', { lines: [], revision: 2 }), save(server, 2, 90, [trade('t3')])]);
+    await expectGone(before);
+  });
+
+  it('is refused when another window changed the backtest meanwhile', async () => {
+    const server = await twoBacktests();
+    await save(server, 1, 120);
+    const before = await files();
+    expect(await remove(server)).toMatchObject({ refused: true });
+    expect(await files()).toEqual(before);
+  });
 });
