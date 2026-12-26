@@ -297,7 +297,7 @@ function TradePanel() {
     showTradePanel, startPlacement, startMarketPlacement,
     setPlacementEntry, setPlacementStopLoss, setPlacementTakeProfit, setPlacementPlaybook,
     confirmPlacement, cancelPlacement, manualCloseTrade,
-    partialExitTrade, reenterTrade, adjustActiveTradeLevels, editTradeById,
+    partialExitTrade, reenterTrade, adjustActiveTradeLevels, editTrade,
     setDefaultRR, setShowTradePanel,
     tagDefinitions, zoneTags, patternTags, interactionTags,
     addTagDefinition, removeTagDefinition,
@@ -341,7 +341,7 @@ function TradePanel() {
 
     // One skip can both fill a waiting order and close it. An order closed by hand never traded.
     if (prev && activeTrade === null) {
-      const lastClosed = currentDayTrades.find(t => t.id === prev.id && t.status === 'closed');
+      const lastClosed = currentDayTrades.find(t => t.uid === prev.uid && t.status === 'closed');
       if (lastClosed && (prev.status === 'active' || lastClosed.closeReason !== 'manual')) {
         setLastClosedTrade(lastClosed);
         setClosedTradeCountdown(5);
@@ -498,7 +498,7 @@ function TradePanel() {
       Playbook
       <PlaybookSelect
         value={playbookOf(activeTrade, playbooks)?.uid} placeholder={playbookNameOf(activeTrade, playbooks)}
-        onChange={(playbookUid) => void editTradeById(activeTrade.id!, { playbookUid })}
+        onChange={(playbookUid) => void editTrade(activeTrade.uid, { playbookUid })}
         style={{ ...baseInput, marginTop: 4 }}
       />
     </label>
@@ -654,7 +654,7 @@ function TradePanel() {
                 Waiting for next candle to reach entry price...
               </div>
               <Divider />
-              <button onClick={() => { if (activeTrade.id) void useStore.getState().removeTradeById(activeTrade.id); }}
+              <button onClick={() => { void useStore.getState().removeTrade(activeTrade.uid); }}
                 style={{ ...baseButton, width: '100%', background: colors.red, color: '#fff', fontSize: 13 }}>
                 Cancel Order
               </button>

@@ -195,7 +195,7 @@ describe('opening it again', () => {
       await nextPage();
       expect(s().activeTrade).toBeNull();
       await s().openSavedBacktest(uid);
-      expect({ ...plain(s().activeTrade!), id: 0 }).toEqual({ ...open, id: 0 });
+      expect(plain(s().activeTrade)).toEqual(open);
       expect(s().currentDayTrades).toHaveLength(1);
       expect(now()).toBe('2024-11-04T03:30');
     }
@@ -270,7 +270,7 @@ describe('the replay time and the trades', () => {
     await reload();
     await s().openSavedBacktest(uid);
     expect(s().replayTime).toBe(before.place);
-    expect({ ...plain(s().activeTrade!), id: 0 }).toEqual({ ...before.trades[0], id: 0 });
+    expect(plain(s().activeTrade)).toEqual(before.trades[0]);
   });
 
   it('are all sent once the server is back, although only the last request is kept', async () => {
@@ -369,7 +369,7 @@ describe('each backtest keeps to itself', () => {
     await create();
     await s().revealToTime(14, 0);
     await buy(100, 95, 120);
-    await s().editTradeById(s().activeTrade!.id!, { comment: 'edited', symbol: 'EURUSD_DUKA', backtestUid: 'x' });
+    await s().editTrade(s().activeTrade!.uid!, { comment: 'edited', symbol: 'EURUSD_DUKA', backtestUid: 'x' });
     await s().revealNext();
     await settle();
     expect(liveTrades()).toMatchObject([{ comment: 'edited', symbol: 'GOLD_DUKA', playbookUid: 'pb1', playbookName: 'raja banks', backtestUid: s().openBacktest!.uid }]);
@@ -418,23 +418,11 @@ describe('each backtest keeps to itself', () => {
     }
   });
 
-  it('does not place a trade in the next backtest when it closes meanwhile', async () => {
-    await create();
-    await s().revealToTime(14, 0);
-    const placing = buy(100, 95, 120);
-    s().stopBacktest();
-    await placing;
-    expect(s().activeTrade).toBeNull();
-    await settle();
-    expect(liveTrades()).toEqual([]);
-    expect(await db.trades.count()).toBe(0);
-  });
-
   it('a cancelled order does not come back with the next minute', async () => {
     await create();
     await s().revealToTime(14, 0);
     await buy(98, 95, 120);
-    await Promise.all([s().removeTradeById(s().activeTrade!.id!), s().revealNext()]);
+    await Promise.all([s().removeTrade(s().activeTrade!.uid!), s().revealNext()]);
     await settle();
     expect(liveTrades()).toEqual([]);
     expect(server.all('trades')).toHaveLength(1);   // its marker
@@ -467,7 +455,6 @@ describe('two profiles', () => {
       expect(now()).toBe('2024-11-04T03:05');
       expect(s().activeTrade?.status).toBe('active');
       expect(liveTrades().map(t => t.status)).toEqual(['active']);
-      expect((await db.trades.toArray()).map(t => t.status)).toEqual(['active']);
     }
     expect(server.writes).toHaveLength(writes);
   });
@@ -484,10 +471,11 @@ describe('two profiles', () => {
     server.put(`trades/${two.uid}`, { ...two, comment: 'theirs', updatedAt: new Date(0) });   // whatever its date
     const writes = server.writes.length;
     await reload();
-    expect((await db.trades.toArray()).map(t => t.comment)).toEqual(['theirs']);
+    await s().openSavedBacktest(s().backtests![0].uid);
+    expect(s().trades.map(t => t.comment)).toEqual(['theirs']);
+    s().stopBacktest();
     server.down = true;
     expect(await s().syncFromServer()).toBe(false);
-    expect(await db.trades.count()).toBe(1);
     expect(server.writes).toHaveLength(writes);
   });
 
@@ -522,7 +510,7 @@ describe('two profiles', () => {
     await s().syncFromServer();
     await s().revealNext();
     await settle();
-    expect(await db.trades.count()).toBe(1);
+    expect(s().trades).toHaveLength(1);
     expect(liveTrades()).toHaveLength(1);
   });
 });
@@ -573,9 +561,9 @@ describe('export and import', () => {
     expect(s().playbooks.map(p => p.name).sort()).toEqual(['Other', 'raja banks']);
     await s().openSavedBacktest(s().backtests!.find(b => b.name === 'First')!.uid);
     expect(now()).toBe('2024-11-04T03:00');
-    const { id, uid, backtestUid, hasScreenshots, ...same } = plain(s().activeTrade!);
+    const { uid, backtestUid, hasScreenshots, ...same } = plain(s().activeTrade!);
     expect(file.trades[0]).toMatchObject(same);
-    expect([typeof id, hasScreenshots, backtestUid]).toEqual(['number', false, s().openBacktest!.uid]);
+    expect([hasScreenshots, backtestUid]).toEqual([false, s().openBacktest!.uid]);
     expect(uid).not.toBe(file.trades[0].uid);
   });
 

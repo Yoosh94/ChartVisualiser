@@ -2,6 +2,9 @@ import Dexie, { type Table } from 'dexie';
 import type { Trade, Playbook, TagCategory, TagDefinition, EMAConfig } from '../types';
 import { DELETED_TAGS_SETTING } from '../utils/tagSync';
 
+/** A trade as browsers stored it before the server held the only copy. */
+export type BrowserTrade = Omit<Trade, 'uid'> & { id?: number; uid?: string };
+
 /** A playbook as browsers stored it before the server held the only copy. */
 export type BrowserPlaybook = Omit<Playbook, 'uid'> & { id?: number; uid?: string };
 
@@ -19,8 +22,7 @@ interface SettingsRecord {
   value: unknown;
 }
 
-/** Auto-captured chart images for a closed trade (PNG data URLs). Kept in their own table so the
- *  (potentially large) images don't bloat every getAllTrades() read. */
+/** A closed trade's chart images (data URLs), as browsers stored them. */
 export interface TradeScreenshotsRecord {
   tradeId: number;
   chart1m?: string;   // PNG data URL — 1m intraday: entry-4h … exit+4h
@@ -34,7 +36,8 @@ export interface TradeScreenshotsRecord {
 }
 
 class BacktesterDB extends Dexie {
-  trades!: Table<Trade>;
+  /** Only what is still to be removed; see removeBrowserCopies() and removeLooseTrades(). */
+  trades!: Table<BrowserTrade>;
   /** Only what is still to be moved to the server; see movePlaybooksToServer(). */
   playbooks!: Table<BrowserPlaybook>;
   tagCategories!: Table<TagCategory>;
@@ -42,6 +45,7 @@ class BacktesterDB extends Dexie {
   /** Only what is still to be removed; see removeLooseDrawings(). */
   drawings!: Table<DrawingsRecord>;
   settings!: Table<SettingsRecord>;
+  /** The same. */
   tradeScreenshots!: Table<TradeScreenshotsRecord>;
 
   constructor() {
@@ -124,29 +128,6 @@ class BacktesterDB extends Dexie {
 }
 
 export const db = new BacktesterDB();
-
-// ============================================================
-// Trade operations
-// ============================================================
-
-export async function saveTrade(trade: Trade): Promise<number> {
-  trade.updatedAt = new Date();
-  if (!trade.createdAt) trade.createdAt = new Date();
-  return db.trades.add(trade);
-}
-
-export async function updateTrade(id: number, updates: Partial<Trade>): Promise<void> {
-  updates.updatedAt = new Date();
-  await db.trades.update(id, updates);
-}
-
-export async function deleteTrade(id: number): Promise<void> {
-  await db.trades.delete(id);
-}
-
-export async function getAllTrades(): Promise<Trade[]> {
-  return db.trades.toArray();
-}
 
 // ============================================================
 // Tag Category operations (legacy, kept for migration)
@@ -306,20 +287,4 @@ export async function dbSaveSetting(key: string, value: unknown): Promise<void> 
 export async function dbLoadSetting<T>(key: string): Promise<T | null> {
   const record = await db.settings.get(key);
   return (record?.value as T) ?? null;
-}
-
-// ============================================================
-// Trade screenshots
-// ============================================================
-
-export async function saveTradeScreenshots(record: TradeScreenshotsRecord): Promise<void> {
-  await db.tradeScreenshots.put(record);
-}
-
-export async function getTradeScreenshots(tradeId: number): Promise<TradeScreenshotsRecord | null> {
-  return (await db.tradeScreenshots.get(tradeId)) ?? null;
-}
-
-export async function deleteTradeScreenshots(tradeId: number): Promise<void> {
-  await db.tradeScreenshots.delete(tradeId);
 }

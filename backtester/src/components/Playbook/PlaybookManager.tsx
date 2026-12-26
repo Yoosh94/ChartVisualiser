@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useStore } from '../../store/useStore';
+import { useServerStatus } from '../../utils/serverStatus';
 import type { Playbook } from '../../types';
 
 // ============================================================
@@ -157,6 +158,7 @@ const PlaybookManager: React.FC = () => {
   const {
     playbooks,
     playbookStats,
+    statsUnavailable,
     showPlaybook,
     setShowPlaybook,
     loadPlaybooks,
@@ -181,12 +183,14 @@ const PlaybookManager: React.FC = () => {
   const [message, setMessage] = useState<string | null>(null);
   const [importDone, setImportDone] = useState<string | null>(null);
 
-  // ---- Load on mount ----
+  const connection = useServerStatus((s) => s.connection);
+
+  // ---- Load on mount, and again when the server comes back or goes away ----
   useEffect(() => {
     if (showPlaybook) {
       loadPlaybooks().then(() => refreshPlaybookStats());
     }
-  }, [showPlaybook, loadPlaybooks, refreshPlaybookStats]);
+  }, [showPlaybook, connection, loadPlaybooks, refreshPlaybookStats]);
 
   // ---- Handlers ----
   const handleAdd = useCallback(async () => {
@@ -241,7 +245,13 @@ const PlaybookManager: React.FC = () => {
       setMessage(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
-    const json = JSON.stringify(data, null, 2);
+    let json;
+    try {
+      json = JSON.stringify(data, null, 2);
+    } catch {
+      setMessage('Export failed: there is too much to put in one file.');
+      return;
+    }
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -358,7 +368,7 @@ const PlaybookManager: React.FC = () => {
                       <td style={tdStyle}>
                         <input style={{ ...inputStyle, width: 260 }} value={editRules} onChange={(e) => setEditRules(e.target.value)} />
                       </td>
-                      <td style={tdStyle}>{stats?.totalTrades ?? 0}</td>
+                      <td style={tdStyle}>{statsUnavailable ? '—' : stats?.totalTrades ?? 0}</td>
                       <td style={{ ...tdStyle, textAlign: 'right' }}>
                         <button style={{ ...btnPrimary, marginRight: 4, padding: '4px 10px', fontSize: 12 }} onClick={saveEdit}>Save</button>
                         <button style={{ ...btnSecondary, padding: '4px 10px', fontSize: 12 }} onClick={cancelEdit}>Cancel</button>
@@ -372,7 +382,7 @@ const PlaybookManager: React.FC = () => {
                     <td style={{ ...tdStyle, fontWeight: 500 }}>{pb.name}</td>
                     <td style={{ ...tdStyle, color: '#a0a0a0' }}>{pb.description || '—'}</td>
                     <td style={{ ...tdStyle, color: '#a0a0a0', maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}>{pb.rules || '—'}</td>
-                    <td style={tdStyle}>{stats?.totalTrades ?? 0}</td>
+                    <td style={tdStyle}>{statsUnavailable ? '—' : stats?.totalTrades ?? 0}</td>
                     <td style={{ ...tdStyle, textAlign: 'right' }}>
                       {deleteConfirmId === pb.uid ? (
                         <>
@@ -422,8 +432,10 @@ const PlaybookManager: React.FC = () => {
               <tbody>
                 {playbookStats.length === 0 && (
                   <tr>
-                    <td colSpan={18} style={{ ...tdStyle, textAlign: 'center', color: '#a0a0a0', padding: 20 }}>
-                      No statistics available. Complete some trades first.
+                    <td colSpan={18} style={{ ...tdStyle, textAlign: 'center', color: statsUnavailable ? '#f87171' : '#a0a0a0', padding: 20 }}>
+                      {statsUnavailable
+                        ? 'Results cannot be loaded, because the server cannot be reached.'
+                        : 'No statistics available. Complete some trades first.'}
                     </td>
                   </tr>
                 )}

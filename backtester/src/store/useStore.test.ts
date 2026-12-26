@@ -380,12 +380,11 @@ describe('Trade placement flow', () => {
     expect(state.activeTrade!.status).toBe('pending');
     expect(state.activeTrade!.legs).toHaveLength(0);
     expect(state.activeTrade!.comment).toBe('Test trade');
-    expect(state.activeTrade!.id).toBeDefined();
+    expect(state.activeTrade!.uid).toBeDefined();
 
-    // Verify persisted to DB
-    const dbTrades = await db.trades.toArray();
-    expect(dbTrades).toHaveLength(1);
-    expect(dbTrades[0].entryPrice).toBe(entryPrice);
+    expect(state.trades).toHaveLength(1);
+    expect(state.trades[0].entryPrice).toBe(entryPrice);
+    expect(await db.trades.count()).toBe(0);   // the server holds the only saved copy
   });
 
   it('fills a pending limit order when a later candle trades through the entry', async () => {
@@ -604,9 +603,7 @@ describe('manualCloseTrade', () => {
     expect(dayTrades[0].closeReason).toBe('manual');
     expect(dayTrades[0].exitPrice).toBe(108);
 
-    // Verify persisted
-    const dbTrades = await db.trades.toArray();
-    expect(dbTrades[0].status).toBe('closed');
+    expect(useStore.getState().trades[0].status).toBe('closed');
   });
 
   it('does nothing without an active trade', async () => {
@@ -642,23 +639,20 @@ describe('setDefaultRR', () => {
   });
 });
 
-describe('removeTradeById', () => {
-  it('removes a trade from state and DB', async () => {
+describe('removeTrade', () => {
+  it('removes a trade from the state', async () => {
     await placeTestTrade();
     await useStore.getState().manualCloseTrade(108, day1Start + 900);
 
-    const tradeId = useStore.getState().currentDayTrades[0].id!;
+    const tradeId = useStore.getState().currentDayTrades[0].uid;
 
     // Put trade in the trades array as well (simulating loadTrades)
     useStore.setState({ trades: [...useStore.getState().currentDayTrades] });
 
-    await useStore.getState().removeTradeById(tradeId);
+    await useStore.getState().removeTrade(tradeId);
 
     expect(useStore.getState().currentDayTrades).toHaveLength(0);
     expect(useStore.getState().trades).toHaveLength(0);
-
-    const dbTrades = await db.trades.toArray();
-    expect(dbTrades).toHaveLength(0);
   });
 });
 

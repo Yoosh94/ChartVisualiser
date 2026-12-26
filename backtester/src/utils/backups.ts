@@ -28,16 +28,17 @@ export async function backUpBeforeRemoval(reason: string, browserRecords: Record
  * A removal that callers at the same time share, and that reports what went wrong in `errorField`.
  * `remove` calls `onStart` once the backup is made, just before the first deletion.
  */
-export function createRemoval(
-  errorField: 'removalError' | 'drawingRemovalError', remove: (onStart: () => void) => Promise<void>,
-): () => Promise<void> {
+export function createRemoval<A extends unknown[] = []>(
+  errorField: 'removalError' | 'drawingRemovalError' | 'copiesError',
+  remove: (onStart: () => void, ...args: A) => Promise<void>,
+): (...args: A) => Promise<void> {
   let removing: Promise<void> | null = null;
-  return () => {
+  return (...args) => {
     removing ??= (async () => {
       let started = false;
       let error: string | null = null;
       try {
-        await remove(() => { started = true; });
+        await remove(() => { started = true; }, ...args);
       } catch (e) {
         const why = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
         error = started ? `${why}. The backup holds all of them.` : `${why}. Nothing was deleted.`;

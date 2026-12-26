@@ -184,10 +184,10 @@ const detailLabel: React.CSSProperties = {
 // ============================================================
 
 function TradeExpandedRow({ trade }: { trade: Trade }) {
-  const { playbooks, zoneTags, patternTags, interactionTags, editTradeById, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
+  const { playbooks, zoneTags, patternTags, interactionTags, editTrade, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
   const { trades, candles, replayTime, selectedTicker } = useStore();
   // `trade` is what may be shown at the replay time. Screenshots and saves go by what is stored.
-  const stored = trades.find(t => t.id === trade.id) ?? trade;
+  const stored = trades.find(t => t.uid === trade.uid) ?? trade;
   const exitsSoFar = trade.status === 'active' ? trade.legs.filter(l => l.type !== 'entry') : [];
 
   const [isEditing, setIsEditing] = useState(false);
@@ -209,7 +209,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
         .catch(() => { if (!cancelled) setLoadingShots(false); });
     }
     return () => { cancelled = true; };
-  }, [trade.id, trade.uid, trade.hasScreenshots, loadTradeScreenshots]);
+  }, [trade.uid, trade.hasScreenshots, loadTradeScreenshots]);
   const [editPatternTags, setEditPatternTags] = useState<string[]>(
     trade.metadata?.patternTags || []
   );
@@ -238,7 +238,7 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
       interactionTags: editInteractionTags,
     };
 
-    await editTradeById(trade.id!, {
+    await editTrade(trade.uid, {
       comment: editComment || undefined,
       metadata,
       playbookUid: editPlaybookUid,
@@ -574,7 +574,7 @@ const TradeList: React.FC = () => {
     showTradeList,
     setShowTradeList,
     loadPlaybooks,
-    removeTradeById,
+    removeTrade,
   } = useStore();
 
   // ---- Panel height ----
@@ -596,10 +596,10 @@ const TradeList: React.FC = () => {
   const [sortDir, setSortDir] = useState<SortDir>('desc');
 
   // ---- Expanded row ----
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // ---- Delete confirmation ----
-  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // ---- Load on mount ----
   useEffect(() => {
@@ -706,11 +706,11 @@ const TradeList: React.FC = () => {
   };
 
   // ---- Delete handler ----
-  const handleDelete = useCallback(async (id: number) => {
-    await removeTradeById(id);
+  const handleDelete = useCallback(async (uid: string) => {
+    await removeTrade(uid);
     setDeleteConfirmId(null);
     setExpandedId(null);
-  }, [removeTradeById]);
+  }, [removeTrade]);
 
   // ---- Render ----
   if (!showTradeList) return null;
@@ -838,15 +838,15 @@ const TradeList: React.FC = () => {
               </tr>
             )}
             {sortedTrades.map((trade) => {
-              const isExpanded = expandedId === trade.id;
+              const isExpanded = expandedId === trade.uid;
               const pnlColor = (trade.pnl ?? 0) >= 0 ? '#4ade80' : '#f87171';
               const dirColor = trade.direction === 'long' ? '#4ade80' : '#f87171';
 
               return (
-                <React.Fragment key={trade.id}>
+                <React.Fragment key={trade.uid}>
                   <tr
                     style={{ cursor: 'pointer', background: isExpanded ? '#252540' : undefined }}
-                    onClick={() => setExpandedId(isExpanded ? null : (trade.id ?? null))}
+                    onClick={() => setExpandedId(isExpanded ? null : trade.uid)}
                   >
                     <td style={tdStyle}>
                       {trade.backtestDate}
@@ -869,9 +869,9 @@ const TradeList: React.FC = () => {
                       {truncate(trade.comment, 30)}
                     </td>
                     <td style={tdStyle} onClick={(e) => e.stopPropagation()}>
-                      {deleteConfirmId === trade.id ? (
+                      {deleteConfirmId === trade.uid ? (
                         <>
-                          <button style={btnDanger} onClick={() => handleDelete(trade.id!)}>Yes</button>
+                          <button style={btnDanger} onClick={() => handleDelete(trade.uid)}>Yes</button>
                           <button
                             style={{ background: '#333', color: '#e0e0e0', border: '1px solid #555', borderRadius: 3, padding: '2px 6px', cursor: 'pointer', fontSize: 11, marginLeft: 4 }}
                             onClick={() => setDeleteConfirmId(null)}
@@ -880,7 +880,7 @@ const TradeList: React.FC = () => {
                           </button>
                         </>
                       ) : (
-                        <button style={btnDanger} onClick={() => setDeleteConfirmId(trade.id!)}>Delete</button>
+                        <button style={btnDanger} onClick={() => setDeleteConfirmId(trade.uid)}>Delete</button>
                       )}
                     </td>
                   </tr>

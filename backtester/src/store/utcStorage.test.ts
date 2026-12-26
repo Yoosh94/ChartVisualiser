@@ -76,7 +76,7 @@ describe('trades', () => {
     await s.confirmPlacement('test');
     await s.manualCloseTrade(101, candles[1].time);
 
-    const [trade] = await db.trades.toArray();
+    const [trade] = useStore.getState().trades;
     expect(trade).toMatchObject({ entryTime: candles[0].time, exitTime: candles[1].time });
     expect(trade.metadata!.entryZoneTags).toContain('demand');
     expect(trade.metadata!.exitZoneTags).toContain('demand');

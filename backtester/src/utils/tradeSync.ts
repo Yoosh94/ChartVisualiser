@@ -2,10 +2,10 @@
 // backtestStore.ts), not from here.
 
 import type { Trade } from '../types';
-import { serverSave, serverLoad, serverList, serverDelete } from './serverStore';
+import { serverSave, serverLoad, serverList, serverDelete, serverRead } from './serverStore';
 
 const TRADES = 'trades';
-const SHOTS = 'trade-screenshots';
+export const SHOTS = 'trade-screenshots';
 
 export interface ServerScreenshots {
   chart1m?: string;
@@ -54,8 +54,14 @@ export function serverListTrades(): Promise<Trade[] | null> {
   return serverList<Trade>(TRADES);
 }
 
-export function serverSaveScreenshots(uid: string, shots: ServerScreenshots): Promise<boolean> {
-  return serverSave(SHOTS, uid, shots);
+/** Save a trade's screenshots, trying again until the server has them. `onSaved` runs then. */
+export function serverSaveScreenshots(uid: string, shots: ServerScreenshots, onSaved?: () => void): Promise<boolean> {
+  return serverSave(SHOTS, uid, shots, onSaved);
+}
+
+/** A trade's screenshots, or null when it has none. Throws when the server cannot say. */
+export function serverReadScreenshots(uid: string): Promise<ServerScreenshots | null> {
+  return serverRead<ServerScreenshots>(SHOTS, uid);
 }
 
 export function serverLoadScreenshots(uid: string): Promise<ServerScreenshots | null> {
@@ -79,26 +85,8 @@ export function serverScreenshotUrl(uid: string, chart: ScreenshotChart): string
   return `/api/screenshots/${encodeURIComponent(uid)}/${chart}`;
 }
 
-/**
- * Which charts the server holds for a trade, without their image data. Null when it cannot say —
- * unreachable, or a server started before /api/screenshots existed — and [] when it has none; the
- * caller then falls back to serverLoadScreenshots and the local cache.
- */
-export async function serverScreenshotCharts(uid: string): Promise<ScreenshotChart[] | null> {
-  try {
-    const resp = await fetch(`/api/screenshots/${encodeURIComponent(uid)}`);
-    if (!resp.ok) return null;
-    const body = (await resp.json()) as { charts?: unknown } | null;
-    if (!Array.isArray(body?.charts)) return null;
-    const listed = body.charts;
-    return SCREENSHOT_CHARTS.filter((c) => listed.includes(c));
-  } catch {
-    return null;
-  }
-}
-
 /** Milliseconds since epoch for a trade's last change (updatedAt ?? createdAt ?? 0). */
-export function tradeStamp(t: Trade): number {
+export function tradeStamp(t: Pick<Trade, 'createdAt' | 'updatedAt'>): number {
   const d = t.updatedAt ?? t.createdAt;
   const ms = d ? new Date(d).getTime() : 0;
   return isFinite(ms) ? ms : 0;

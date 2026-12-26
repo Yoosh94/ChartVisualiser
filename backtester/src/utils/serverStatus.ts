@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 
 /** Lowest server version this app can save backtests, drawings, EMAs and playbooks to. Keep in step with STORE_VERSION in server/index.mjs. */
-const STORE_VERSION = 5;
+const STORE_VERSION = 6;
 
 export type Connection =
   | 'unknown'
@@ -26,10 +26,13 @@ interface ServerStatus {
   removalError: string | null;
   /** The same for drawings. */
   drawingRemovalError: string | null;
+  /** Why this browser's copies of trades and screenshots could not be removed, or null. */
+  copiesError: string | null;
 }
 
 export const useServerStatus = create<ServerStatus>(() => ({
   connection: 'unknown', backupError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null,
+  copiesError: null,
 }));
 
 let checking: Promise<Connection> | null = null;

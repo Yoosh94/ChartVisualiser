@@ -56,6 +56,14 @@ it('gives back the drawings of that backtest only, and none when it never had an
   expect((await server.load('b1')).drawings).toEqual({ lines: [{ id: 'l' }], revision: 3 });
 });
 
+it('refuses screenshots that arrive after their trade was deleted', async () => {
+  const server = start();
+  await save(server, undefined, 60, [trade('t1')]);
+  await save(server, 1, 120, [trade('t1', { deletedAt: '2026-12-26T00:00:00.000Z' })]);
+  await expect(server.saveScreenshots('t1', { chart1m: 'late', backtestUid: 'b1' })).rejects.toThrow(BacktestDeleted);
+  expect(await readJson('trade-screenshots', 't1')).toBeNull();
+});
+
 it('refuses the replay time and the trades of a save from an older copy', async () => {
   const server = start();
   await save(server, undefined, 60, [trade('t1')]);

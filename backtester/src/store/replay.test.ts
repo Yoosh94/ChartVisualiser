@@ -46,7 +46,7 @@ async function buy(entry: number, stop: number, target: number) {
   s().setPlacementPlaybook('pb1');
   await s().confirmPlacement('test');
 }
-const savedTrade = async () => (await db.trades.toArray())[0];
+const savedTrade = async () => s().trades[0];
 
 describe('skipping to a time today', () => {
   it('shows every minute that ends by then and none after', async () => {
@@ -188,7 +188,7 @@ describe('an open trade while replay moves', () => {
     expect(now()).toBe('2024-11-04T16:46');
     const trade = await savedTrade();
     expect(trade).toMatchObject({ status: 'closed', entryTime: at('2024-11-04T12:30:00Z'), exitTime: at('2024-11-04T16:45:00Z') });
-    expect(s().currentDayTrades.map(t => t.id)).toEqual([trade.id]);
+    expect(s().currentDayTrades.map(t => t.uid)).toEqual([trade.uid]);
   });
 
   it('gives the same result by single steps as by one skip', async () => {
@@ -200,7 +200,7 @@ describe('an open trade while replay moves', () => {
       await buy(98, 95, 120);
       await move();
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { id, uid, createdAt, updatedAt, legs, ...rest } = await savedTrade() as Trade;
+      const { uid, createdAt, updatedAt, legs, ...rest } = await savedTrade() as Trade;
       return { ...rest, legs: legs.map(l => ({ type: l.type, time: l.time, price: l.price, size: l.size })), replay: now() };
     };
     const stepped = await result(async () => { for (let i = 0; i < 400 && s().activeTrade; i++) await s().revealNext(); });

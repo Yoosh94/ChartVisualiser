@@ -14,7 +14,7 @@ function passMinute(trade: Trade, candle: Candle): Trade {
       ...open,
       status: 'active',
       entryTime: candle.time,
-      legs: [{ tradeId: open.id!, type: 'entry', time: candle.time, price: open.entryPrice, size: open.initialSize }],
+      legs: [{ type: 'entry', time: candle.time, price: open.entryPrice, size: open.initialSize }],
       updatedAt: new Date(),
     };
   }

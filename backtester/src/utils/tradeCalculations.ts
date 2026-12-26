@@ -201,7 +201,6 @@ export function createPartialExit(
   const isFinalExit = (trade.currentSize - size) <= 0.001; // Float tolerance
 
   const leg: TradeLeg = {
-    tradeId: trade.id!,
     type: isFinalExit ? 'final_exit' : 'partial_exit',
     time: exitTime,
     price: exitPrice,
@@ -247,7 +246,6 @@ export function createReentry(
   comment?: string
 ): { leg: TradeLeg; tradeUpdates: Partial<Trade> } {
   const leg: TradeLeg = {
-    tradeId: trade.id!,
     type: 'reentry',
     time: entryTime,
     price: entryPrice,

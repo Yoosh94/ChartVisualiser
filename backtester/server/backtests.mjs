@@ -181,6 +181,8 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
     async saveScreenshots(tradeUid, body) {
       await loadTrades();
       const trade = trades.list().find((t) => t.uid === tradeUid);
+      // A save still being tried can arrive after its trade was deleted.
+      if (trade?.deletedAt) throw new BacktestDeleted(trade);
       const save = () => store.put(fileOf('trade-screenshots', tradeUid), body);
       const backtestUid = trade ? trade.backtestUid : body?.backtestUid;
       if (!backtestUid) return save();

@@ -76,7 +76,10 @@ async function buy(target = 120) {
   await s().confirmPlacement('');
 }
 const lastMinute = () => s().visibleCandles.at(-1)!.time;
-const close = (price = 101) => s().manualCloseTrade(price, lastMinute());
+async function close(price = 101) {
+  await s().manualCloseTrade(price, lastMinute());
+  await settle();
+}
 const saved = () => server.all('trades').filter(t => !t.deletedAt) as unknown as Trade[];
 
 async function show(element: React.ReactElement) {
@@ -162,7 +165,7 @@ describe('Potential Max RR', () => {
     await s().goToDate('2024-11-05');
     await settle();
     expect(saved()[0].potentialMaxRR).toBe(4);
-    expect((await db.trades.toArray())[0].potentialMaxRR).toBe(4);
+    expect(s().trades[0].potentialMaxRR).toBe(4);
   });
 
   it('is worked out for a trade closed by a partial close of everything', async () => {
@@ -228,7 +231,7 @@ describe('after going back', () => {
   it('keeps the stored exit zone tags when the trade is edited meanwhile', async () => {
     await trade();
     const stored = s().trades[0];
-    await s().editTradeById(stored.id!, { metadata: { ...stored.metadata!, exitZoneTags: ['zone'] } });
+    await s().editTrade(stored.uid!, { metadata: { ...stored.metadata!, exitZoneTags: ['zone'] } });
     await showList();
     await step(() => backTo('10:30'));
     await click(page.querySelector('tbody tr')!);

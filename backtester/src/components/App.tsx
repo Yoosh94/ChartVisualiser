@@ -282,7 +282,7 @@ export default function App() {
     // Detect transition from non-null to null (trade just closed). One skip can both fill a waiting
     // order and close it; an order the user closes by hand never traded, so it says nothing.
     if (prevTrade && activeTrade === null) {
-      const lastClosed = currentDayTrades.find((t) => t.id === prevTrade.id && t.status === 'closed');
+      const lastClosed = currentDayTrades.find((t) => t.uid === prevTrade.uid && t.status === 'closed');
       if (lastClosed && (prevTrade.status === 'active' || lastClosed.closeReason !== 'manual')) {
         const pnlPts = lastClosed.pnl ?? 0;
         const rMult = lastClosed.rMultiple ?? 0;

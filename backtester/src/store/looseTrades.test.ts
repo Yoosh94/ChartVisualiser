@@ -23,9 +23,12 @@ async function openApp() {
   resetBacktestStore();
   await Promise.all([store().syncFromServer(), store().syncFromServer()]);
 }
-const localUids = async () => (await db.trades.toArray()).map(t => t.uid).sort();
+/** This browser's copies of trades without a backtest. Those of other trades go separately. */
+const localUids = async () => (await db.trades.toArray()).filter(t => !t.backtestUid).map(t => t.uid).sort();
 const liveUids = () => server.all('trades').filter(t => !t.deletedAt).map(t => t.uid).sort();
 const error = () => useServerStatus.getState().removalError;
+/** The backups made before loose trades were removed; see browserCopies.test.ts for the others. */
+const looseBackups = () => server.backups.filter(b => b.reason === 'before-removing-loose-trades');
 
 beforeEach(async () => {
   await Promise.all(db.tables.map(t => t.clear()));
@@ -44,7 +47,7 @@ afterEach(() => vi.unstubAllGlobals());
 it('removes them from the server and from both profiles, for good, and leaves trades in backtests', async () => {
   await openApp();
   expect(error()).toBeNull();
-  expect(await localUids()).toEqual(['in-backtest']);
+  expect(await localUids()).toEqual([]);
   expect(await db.tradeScreenshots.count()).toBe(0);
   expect(liveUids()).toEqual(['in-backtest']);
   expect(server.get('trades/shared')).toMatchObject({ deletedAt: expect.any(String), entryPrice: 4443.9 });   // the marker stays
@@ -55,18 +58,18 @@ it('removes them from the server and from both profiles, for good, and leaves tr
   await db.trades.bulkAdd([makeTrade('shared'), makeTrade('other-only')]);
   for (let i = 0; i < 2; i++) {
     await openApp();
-    expect(await localUids()).toEqual(['in-backtest']);
+    expect(await localUids()).toEqual([]);
     expect(liveUids()).toEqual(['in-backtest']);
   }
-  expect(server.backups).toHaveLength(2);   // one for each profile, none for the reload
+  expect(looseBackups()).toHaveLength(2);   // one for each profile, none for the reload
 });
 
 it('first backs up every record it removes, the browser\'s own ones too', async () => {
   let atBackup: { here: number; live: unknown[] } | null = null;
-  server.delay = async (url) => { if (url === '/api/backups') atBackup = { here: await db.trades.count(), live: liveUids() }; };
+  server.delay = async (url) => { if (url === '/api/backups') atBackup ??= { here: await db.trades.count(), live: liveUids() }; };
   await openApp();
   expect(atBackup).toEqual({ here: 5, live: ['in-backtest', 'shared'] });   // nothing was gone by then
-  const [backup] = server.backups;
+  const [backup] = looseBackups();
   const records = backup.records.trades as unknown as Record<string, Trade>;
   expect(Object.keys(records)).toHaveLength(4);
   expect(records['only-here']).toMatchObject({ uid: 'only-here', entryPrice: 4443.9 });
@@ -76,7 +79,7 @@ it('first backs up every record it removes, the browser\'s own ones too', async 
 });
 
 describe('deletes nothing', () => {
-  const before = ['deleted', 'in-backtest', 'only-here', 'shared', undefined];
+  const before = ['deleted', 'only-here', 'shared', undefined];
   const untouched = async () => {
     expect(await localUids()).toEqual(before);
     expect(liveUids()).toEqual(['in-backtest', 'shared']);
@@ -95,7 +98,7 @@ describe('deletes nothing', () => {
     repair();
     await openApp();
     expect(error()).toBeNull();
-    expect(await localUids()).toEqual(['in-backtest']);
+    expect(await localUids()).toEqual([]);
   });
 
   it.each<[string, 'down' | 'outdated']>([['down', 'down'], ['an older version', 'outdated']])('when the server is %s', async (_, state) => {
@@ -106,30 +109,30 @@ describe('deletes nothing', () => {
     expect(useServerStatus.getState().connection).toBe(state);
     server[state] = false;
     await openApp();
-    expect(await localUids()).toEqual(['in-backtest']);
+    expect(await localUids()).toEqual([]);
   });
 });
 
 it('keeps this browser\'s copies until the server has taken every deletion', async () => {
   server.delay = async (url, init) => { if (url.startsWith('/api/store/trades/') && init?.method === 'PUT') server.down = true; };
   await openApp();
-  expect(await localUids()).toHaveLength(5);
+  expect(await localUids()).toHaveLength(4);
   expect(error()).toContain('The backup holds all of them');
   server.delay = null;
   server.down = false;
   await openApp();
-  expect(await localUids()).toEqual(['in-backtest']);
+  expect(await localUids()).toEqual([]);
   expect(liveUids()).toEqual(['in-backtest']);
 });
 
 it('removes nothing that was changed after the backup', async () => {
   server.delay = async (url) => { if (url === '/api/store/trades/shared') await db.trades.where('uid').equals('only-here').modify({ comment: 'late', updatedAt: new Date() }); };
   await openApp();
-  expect(await localUids()).toEqual(['in-backtest', 'only-here']);
+  expect(await localUids()).toEqual(['only-here']);
   server.delay = null;
   await openApp();
-  expect(await localUids()).toEqual(['in-backtest']);
-  expect((server.backups[1].records.trades['only-here'])).toMatchObject({ comment: 'late' });
+  expect(await localUids()).toEqual([]);
+  expect((looseBackups()[1].records.trades['only-here'])).toMatchObject({ comment: 'late' });
 });
 
 it('brings the tags that trades use with them', async () => {

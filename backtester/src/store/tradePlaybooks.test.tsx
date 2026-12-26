@@ -172,12 +172,12 @@ describe('moving a trade to another playbook', () => {
     await settle();
     const [before] = plain(savedTrades());
     expect(before.status).toBe(status);
-    await s().editTradeById(s().trades[0].id!, { playbookUid: 'pb2' });
+    await s().editTrade(s().trades[0].uid!, { playbookUid: 'pb2' });
     const expected = { ...before, playbookUid: 'pb2', playbookName: 'Other' };
     for (const nextPage of [reload, otherProfile]) {
       await nextPage();
       await open('one');
-      expect(plain(s().trades)).toMatchObject([{ ...expected, id: expect.any(Number), updatedAt: expect.any(String) }]);
+      expect(plain(s().trades)).toMatchObject([{ ...expected, updatedAt: expect.any(String) }]);
     }
     expect(await counted()).toEqual(status === 'closed' ? { all: 1, pb1: 0, pb2: 1 } : { all: 0, pb1: 0, pb2: 0 });
   });
@@ -185,7 +185,7 @@ describe('moving a trade to another playbook', () => {
   it.each([undefined, '', 'gone'])('never leaves it without one: %o', async (playbookUid) => {
     await open('one');
     await buy('pb1');
-    await s().editTradeById(s().trades[0].id!, { comment: 'edited', playbookUid, playbookName: undefined });
+    await s().editTrade(s().trades[0].uid!, { comment: 'edited', playbookUid, playbookName: undefined });
     await settle();
     expect(savedTrades()).toMatchObject([{ comment: 'edited', playbookUid: 'pb1', playbookName: 'raja banks' }]);
   });
@@ -204,10 +204,10 @@ describe('deleting a playbook', () => {
   it('works once its only trades were deleted or moved', async () => {
     await open('one');
     await buy('pb1');
-    await s().removeTradeById(s().trades[0].id!);
+    await s().removeTrade(s().trades[0].uid!);
     await buy('pb1');
     expect(await s().removePlaybook('pb1')).toContain('"one"');
-    await s().editTradeById(s().trades[0].id!, { playbookUid: 'pb2' });
+    await s().editTrade(s().trades[0].uid!, { playbookUid: 'pb2' });
     expect(await s().removePlaybook('pb1')).toBeNull();
   });
 

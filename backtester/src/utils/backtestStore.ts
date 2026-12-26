@@ -13,7 +13,7 @@ import { checkServer } from './serverStatus';
 import {
   hasUnsavedChange, revisionOf, serverList, serverPutVersionedOnce, serverSaveVersioned, setRevision, wasDeleted, wasRefused, whenSaved,
 } from './serverStore';
-import { tradeFromJson } from './tradeSync';
+import { serverListTrades, tradeFromJson } from './tradeSync';
 
 const BACKTESTS = 'backtests';
 const DRAWINGS = 'backtest-drawings';
@@ -116,6 +116,37 @@ export async function saveBacktest(uid: string, changes: { name?: string; replay
   const saved = await serverSaveVersioned(BACKTESTS, uid, { ...backtest, tradeChanges: [...trades.values()] });
   if (wasDeleted(BACKTESTS, uid)) deleted.add(uid);
   return saved;
+}
+
+/** Every trade that is not deleted, as saved on the server, oldest first. Changes that are not saved are
+ *  tried again first. Null when the server cannot say. */
+export async function loadSavedTrades(): Promise<Trade[] | null> {
+  await Promise.all(unsavedBacktests().map(whenBacktestSaved));
+  const listed = await serverListTrades();
+  if (!listed) return null;
+  return listed.filter(t => !t.deletedAt).map(tradeFromJson)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+}
+
+/** The trades this page has not been able to save. */
+export function unsavedTradeList(): Trade[] {
+  return unsavedBacktests().flatMap(uid => [...(unsavedTrades.get(uid)?.values() ?? [])]).filter(t => !t.deletedAt);
+}
+
+/**
+ * Mark trades of a backtest that is not open as having screenshots, now that the server has them. Throws
+ * when the trades cannot be read; a save that fails is tried again as any other.
+ */
+export async function flagSavedScreenshots(uid: string, tradeUids: string[]): Promise<void> {
+  // With changes still to be saved, this page's copy of a trade is newer than the server's, and the
+  // revision they were made from must stay.
+  const pending = hasUnsavedChange(BACKTESTS, uid) ? unsavedTrades.get(uid) : undefined;
+  const { trades } = pending ? await readBacktest(uid) : await openBacktest(uid);
+  const flagged = tradeUids
+    .map(tradeUid => pending?.get(tradeUid) ?? trades.find(t => t.uid === tradeUid))
+    .filter((t): t is Trade => t !== undefined && !t.deletedAt && !t.hasScreenshots)
+    .map(t => ({ ...t, hasScreenshots: true, updatedAt: new Date() }));
+  if (flagged.length > 0) await saveBacktest(uid, { trades: flagged });
 }
 
 /** Save all drawings of a backtest that this page opened or created, the hidden ones too. Resolves like

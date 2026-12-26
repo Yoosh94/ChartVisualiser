@@ -1574,7 +1574,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
               position: trade.direction === 'long' ? 'belowBar' : 'aboveBar',
               shape: trade.direction === 'long' ? 'arrowUp' : 'arrowDown',
               color: COLORS.entry,
-              id: `trade-entry-${trade.id}`,
+              id: `trade-entry-${trade.uid}`,
               text: `${trade.direction === 'long' ? 'L' : 'S'} @ ${trade.entryPrice.toFixed(priceFormat.precision)}`,
               size: 1,
             });
@@ -1585,7 +1585,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
               position: trade.direction === 'long' ? 'aboveBar' : 'belowBar',
               shape: isWin ? 'arrowUp' : 'arrowDown',
               color: isWin ? COLORS.up : COLORS.down,
-              id: `trade-exit-${trade.id}`,
+              id: `trade-exit-${trade.uid}`,
               text: `${isWin ? 'W' : 'L'} @ ${trade.exitPrice.toFixed(priceFormat.precision)}`,
               size: 1,
             });
@@ -1633,7 +1633,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
           position,
           shape,
           color,
-          id: `trade-${trade.id}-leg-${li}`,
+          id: `trade-${trade.uid}-leg-${li}`,
           text: label,
           size: isEntry && leg.type !== 'reentry' ? 1 : 0.7,
         });

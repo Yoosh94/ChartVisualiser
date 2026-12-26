@@ -83,7 +83,6 @@ export type TradeLegType = 'entry' | 'partial_exit' | 'reentry' | 'final_exit';
  */
 export interface TradeLeg {
   id?: number;
-  tradeId: number;
   type: TradeLegType;
   time: number;       // Unix timestamp
   price: number;
@@ -95,10 +94,8 @@ export interface TradeLeg {
 
 /** A single trade record */
 export interface Trade {
-  id?: number;
-  /** Stable, browser-independent id used to sync this trade (and its screenshots) across browsers
-   *  via the server. The IndexedDB `id` is auto-increment and differs per browser; `uid` does not. */
-  uid?: string;
+  /** The same in every browser. Names the trade and its screenshots. */
+  uid: string;
   /** The backtest the trade belongs to. Only trades from before backtests have none. */
   backtestUid?: string;
   datasetName: string;
