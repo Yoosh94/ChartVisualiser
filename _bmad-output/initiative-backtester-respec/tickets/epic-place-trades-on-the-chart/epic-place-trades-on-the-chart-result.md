@@ -18,6 +18,7 @@ Baseline checks: 553 tests pass, `npx tsc -b` clean, lint has 13 known problems.
 - 3.3 built: 6416ad1, review fixes 629b905. [result](tickets/story-results-count-every-action-result.md). Opus 5.6 review: two high (conversion could reopen a closed trade; a drag during replay could lose a level), one medium, one low, all fixed; 613 tests pass.
 - 3.4 built: 139ad12, review fixes a3a4b2d. [result](tickets/story-draw-a-trade-on-any-chart-result.md). Opus 5.6 review: one medium (stale dollar rate after New Year) and three low, all fixed; 665 tests pass, lint down to 12.
 - 3.7 built: 5cf3274, review fixes b447616. [result](tickets/story-manage-a-trade-from-any-chart-result.md). Opus 5.6 review: one medium (levels off screen) and three smaller, all fixed; 683 tests pass, lint down to 11.
+- 3.5 built: 70460f2, review fixes 67de2be. [result](tickets/story-hold-several-trades-at-once-result.md). Opus 5.6 review: one medium (a typed level lost) and three low, all fixed; 703 tests pass.
 
 ## Rulings
 - Ruling (3.2): a trade only one browser holds, which the server never got, is removed from the browser and kept in the backup.
@@ -29,6 +30,7 @@ Baseline checks: 553 tests pass, `npx tsc -b` clean, lint has 13 known problems.
 - Separate, older behaviour (3.4): a draft disappears without a message when replay crosses midnight. Not changed.
 - Ruling (3.7): each chart's automatic scale widens to show the levels of the draft, open trade or waiting order.
 - Open (3.7): with a drawing tool on, the draft box still takes the pointer. For the final pass.
+- Open (3.5): `currentDayTrades` is now read only by tests. For the final pass.
 
 ## Review
 
