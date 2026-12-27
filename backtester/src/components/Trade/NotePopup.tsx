@@ -9,7 +9,7 @@ import { playbookNameOf } from '../../utils/playbookStore';
 import { keepInWindow, type Point } from '../../utils/popupPosition';
 import { loadReminders, saveReminders } from '../../utils/reminderStore';
 import { formatInZone } from '../../utils/timezone';
-import type { NotePrompt, PromptKind } from '../../utils/tradeNotes';
+import { NOTE_PLACEHOLDERS, type NotePrompt, type PromptKind } from '../../utils/tradeNotes';
 
 const TITLES: Record<PromptKind, string> = {
   entry: 'Entry note', addition: 'Note on the addition', stopOut: 'Note on the stop-out', exit: 'Exit note',
@@ -182,7 +182,7 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
           <textarea aria-label={TITLES[prompt.kind]} autoFocus rows={7} value={text} readOnly={state === 'saving'}
-            placeholder={forEntry ? 'What do you think now?' : 'What happened, and how did it feel?'}
+            placeholder={NOTE_PLACEHOLDERS[prompt.kind]}
             onChange={e => setText(e.target.value)} style={{ ...field, flex: 1, minWidth: 0 }} />
           {forEntry && <Reminders typed={list} setTyped={setList} />}
         </div>
