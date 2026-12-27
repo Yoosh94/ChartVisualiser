@@ -41,3 +41,12 @@ Paths are relative to `backtester/`. "Live" is a Playwright run against the app 
 - A tag added by hand on the entry side has no time. One added on the exit side has the time of the latest exit.
 - The Strategy Builder counts the tags of all saved trades, whatever the replay time.
 - `research/gold_ema10/agents/app_import/import_trades.py` still writes old tag fields. The server now drops them.
+
+## Review fixes
+
+- A failed save of a trade's tags during import is now tried again, and the rest of the file is still added.
+- When the answer to the old-tag removal is lost, the message no longer says that nothing was deleted.
+- A tag created while the tags are loading is no longer overwritten.
+- `AGENTS.md` and `backtester/README.md` describe the tags as they are now.
+
+After these fixes: `npm test` 826 passed (66 files), `npx tsc -b` clean, `npm run lint` 11 problems.

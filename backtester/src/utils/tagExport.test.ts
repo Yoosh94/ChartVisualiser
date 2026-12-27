@@ -3,7 +3,7 @@ import { FakeServer } from '../test/fakeServer';
 import { makeBacktest } from '../test/backtests';
 import { resetBacktestStore } from './backtestStore';
 import { exportAllData, importAllData, type ExportFile, type ImportFile } from './importExport';
-import { resetServerStore } from './serverStore';
+import { resetServerStore, retryUnsaved } from './serverStore';
 
 let server: FakeServer;
 const actions = [{ type: 'placed', time: 60, price: 100, size: 1, stop: 95 }];
@@ -48,6 +48,26 @@ it('uses the tag of the same name that is there already', async () => {
   await importAllData({ backtests: [makeBacktest({ uid: 'b1' })], trades: [trade as never], tags: [{ uid: 'a', side: 'entry', name: 'Supply', createdAt: new Date() }], tradeTags: [{ uid: 't1', tags: [{ tag: 'a', by: 'hand' }], removed: [] }] }, async () => {});
   expect(names()).toEqual(['supply']);
   expect(server.all('trade-tags')[0]).toMatchObject({ tags: [{ tag: 'mine' }] });
+});
+
+it('adds the rest of the file when saving the tags of a trade fails, and tries that again', async () => {
+  let failures = 1;
+  server.delay = (url, init) => {
+    if (url.startsWith('/api/store/trade-tags/') && init?.method === 'PUT' && failures-- > 0) throw new TypeError('fetch failed');
+    return undefined;
+  };
+  const box = { id: 'b', startTime: 60, endTime: 120 };
+  await importAllData(asFile({
+    backtests: [makeBacktest({ uid: 'b1' }), makeBacktest({ uid: 'b2' })],
+    trades: [trade],
+    drawings: [{ backtestUid: 'b1', boxes: [box] }],
+    tags: [{ uid: 'a', side: 'entry', name: 'Supply', createdAt }],
+    tradeTags: [{ uid: 't1', tags: [{ tag: 'a', by: 'hand' }], removed: [] }],
+  }), async () => {});
+  expect(server.all('backtests')).toHaveLength(2);
+  expect(server.all('backtest-drawings')).toHaveLength(1);
+  await retryUnsaved();
+  expect(server.all('trade-tags')).toMatchObject([{ tags: [{ tag: 'a' }] }]);
 });
 
 it('does not bring the old tags back from an older export', async () => {

@@ -6,7 +6,7 @@ import { OLD_DEFAULT_TAGS, type BrowserPlaybook, type BrowserTrade, type OldTagD
 import { tagNamed, tagNames, withoutDrawingTags, withoutTradeTags, TAG_SIDES } from '../../server/tagRules.mjs';
 import { convertTrade } from '../../server/tradeResults.mjs';
 import { createBacktest, loadBacktests, readBacktest, saveDrawings, whenBacktestSaved } from './backtestStore';
-import { hasUnsavedChange, serverListVersioned, serverPutVersionedOnce } from './serverStore';
+import { hasUnsavedChange, serverListVersioned, serverPutVersionedOnce, serverSaveVersioned } from './serverStore';
 import { countDrawings, drawingsIn } from './drawings';
 import { importPlaybooks } from './playbookStore';
 import { TAGS, TRADE_TAGS, newTagUid } from './tagStore';
@@ -167,11 +167,8 @@ export async function importAllData(file: ImportFile, markScreenshotted: MarkScr
       throw new Error(`the server did not save "${original.name}". ${added} of ${backtests.length} backtests were added.`);
     }
     added++;
-    for (const record of records) {
-      if (await serverPutVersionedOnce(TRADE_TAGS, record.uid, record) !== 'saved') {
-        throw new Error(`the server did not save the tags of a trade in "${original.name}".`);
-      }
-    }
+    // One that fails is tried again and shown, as any other save, and the rest of the file is still added.
+    for (const record of records) await serverSaveVersioned(TRADE_TAGS, record.uid, record);
     // Those saved now are marked together; one that has to be tried again is marked when it gets there.
     let savedNow: string[] | null = [];
     for (const [tradeUid, shots] of shotsOf) {

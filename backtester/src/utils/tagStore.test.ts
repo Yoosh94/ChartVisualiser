@@ -56,6 +56,15 @@ describe('the shared tags', () => {
     expect(await reloaded()).toMatchObject({ names: ['Supply'], record: undefined });
   });
 
+  it('keep a tag created while the trades\' tags are still loading', async () => {
+    let created: Promise<boolean> | undefined;
+    server.delay = async (url) => {
+      if (url === '/api/store/trade-tags' && !created) await (created = t().createTag('entry', 'Supply'));
+    };
+    await t().load();
+    expect(t().tags.map(tag => tag.name)).toEqual(['Supply']);
+  });
+
   it('keep what something else saved on the trade meanwhile', async () => {
     server.put('trade-tags/t1', { uid: 't1', tags: [{ tag: 'old', by: 'ai' }], removed: [], revision: 1 });
     await t().load();

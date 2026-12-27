@@ -42,7 +42,7 @@ export default function ServerNotice() {
   if (removalError) lines.push(`Old trades without a backtest were not all removed: ${removalError} Reload the page to try again.`);
   if (drawingRemovalError) lines.push(`Old drawings without a backtest were not all removed: ${drawingRemovalError} Reload the page to try again.`);
   if (copiesError) lines.push(`This browser's old copies of trades and screenshots were not removed: ${copiesError} Reload the page to try again.`);
-  if (oldTagsError) lines.push(`The old tags were not all removed: ${oldTagsError} Reload the page to try again.`);
+  if (oldTagsError) lines.push(`Removing the old tags did not finish: ${oldTagsError} Reload the page to try again.`);
   if (lines.length === 0) return null;
   return (
     <div role="alert" style={box}>

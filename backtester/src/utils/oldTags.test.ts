@@ -54,3 +54,22 @@ it.each(['backupFails', 'oldTagsFail'] as const)('removes nothing and says why w
   expect(error()).toContain('the backup failed (no space). Nothing was deleted.');
   expect(server.oldTagRemovals).toHaveLength(0);
 });
+
+const removalAnswers = (answer: () => Promise<Response>) => {
+  const handle = fetch;
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url === '/api/old-tags/remove' ? answer() : handle(url, init)));
+};
+
+it('does not claim that nothing was deleted when the answer is lost', async () => {
+  removalAnswers(async () => { throw new TypeError('connection lost'); });
+  await removeOldTags();
+  expect(error()).toContain('connection lost');
+  expect(error()).not.toContain('Nothing was deleted');
+  expect(error()).toContain('may have been removed');
+});
+
+it('says that nothing was deleted when the saved trades could not be converted', async () => {
+  removalAnswers(async () => new Response(JSON.stringify({ error: 'saved trades could not be converted' }), { status: 503 }));
+  await removeOldTags();
+  expect(error()).toContain('Nothing was deleted');
+});

@@ -90,8 +90,6 @@ You are now on the **Confirm** step:
 - **Click the chart again** to adjust your take profit freely (it is not locked)
 - Or type values directly in the Entry/SL/TP input fields
 - The **Playbook** is the one the backtest was started with
-- Set **metadata tags** (Daily Trend, Gap Type, Market Context, Zone)
-- Add **custom tags** (type and press Enter)
 - Add a **comment**
 - Click the big **CONFIRM LONG/SHORT TRADE** button
 
@@ -120,7 +118,8 @@ Click **Trades** in the toolbar to see all trades in a sortable, filterable tabl
 - Filter by direction, win/loss, date range
 - Sort by any column (click the header)
 - Click a row to expand and see full details
-- Click **Edit Trade** to change the metadata tags, custom tags, or comment on any existing trade
+- Click **Edit Trade** to change a trade's playbook and notes
+- Add or remove a trade's **entry tags** and **exit tags**, from one shared list (click **Tags** in the toolbar to manage it)
 
 ### 8. Playbook and Statistics
 
@@ -128,7 +127,7 @@ Click **Playbook** in the toolbar to open the playbook manager:
 
 - Create playbook entries (e.g., "5min ORB", "VWAP Bounce")
 - View statistics per playbook: win rate, avg R:R, max R:R, profit factor, expectancy, consecutive wins/losses, avg duration, total P&L
-- Tag breakdown shows performance by metadata category (e.g., win rate on "Gap Up" days vs "Gap Down" days)
+- **Strategy** in the toolbar filters trades by tag, and its tag breakdown shows the results for each tag
 - A playbook that a backtest uses cannot be deleted
 - **Export** playbooks and backtests, with their trades, as JSON. Screenshots are not in the file
 - **Import** an exported file. Each backtest in it is added as a new copy; trades without a backtest are left out
@@ -150,7 +149,7 @@ Shortcuts are disabled when typing in input fields.
 
 ## Data Storage
 
-Playbooks, backtests, their trades, screenshots and drawings, and each instrument's EMAs are stored by the local server only, in `server/data/`. Tags are stored there too, with a copy in the browser's **IndexedDB**. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
+Playbooks, backtests, their trades, screenshots and drawings, and each instrument's EMAs are stored by the local server only, in `server/data/`. The tag list and each trade's tags are stored there too. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
 
 To clear the browser's database, open the browser console (F12) and run:
 

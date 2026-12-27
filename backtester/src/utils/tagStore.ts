@@ -66,16 +66,12 @@ export const useTags = create<TagState>((set, get) => {
     setManagerOpen: (managerOpen) => set({ managerOpen, error: null }),
 
     load: async () => {
-      const [tags, records] = [
-        await serverListVersioned<Tag & { revision?: number }>(TAGS),
-        await serverListVersioned<TradeTags & { revision?: number }>(TRADE_TAGS),
-      ];
-      if (!tags || !records) return false;
-      set({
-        tags: tags.docs.filter(t => !t.deletedAt).sort(byName),
-        tradeTags: Object.fromEntries(records.docs.map(r => [r.uid, r])),
-      });
-      return true;
+      // Each is set as it arrives: a change made while the other loads must not be overwritten.
+      const tags = await serverListVersioned<Tag & { revision?: number }>(TAGS);
+      if (tags) set({ tags: tags.docs.filter(t => !t.deletedAt).sort(byName) });
+      const records = await serverListVersioned<TradeTags & { revision?: number }>(TRADE_TAGS);
+      if (records) set({ tradeTags: Object.fromEntries(records.docs.map(r => [r.uid, r])) });
+      return tags !== null && records !== null;
     },
 
     createTag: async (side, name) => {

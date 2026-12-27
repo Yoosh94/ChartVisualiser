@@ -43,7 +43,8 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 ## Known pitfalls
 
 - The app is used from two Chrome profiles, each with its own IndexedDB. Sync new user data through the server, not IndexedDB alone.
-- Never use Dexie `id` across browsers; it differs per profile. Match on `uid` (tag definitions use their slug `id`).
+- Never use Dexie `id` across browsers; it differs per profile. Match on `uid`, tags included.
+- The shared tag list is `tags/<tag uid>`. A trade's tags are not on the trade: they are saved apart, in `trade-tags/<trade uid>` (`src/utils/tagStore.ts`).
 - Playbooks and backtests are saved only on the server, with a revision number: use `src/utils/playbookStore.ts` and `src/utils/backtestStore.ts`. A new kind of record saved this way goes in `VERSIONED` in `server/index.mjs` and uses the versioned calls in `src/utils/serverStore.ts`.
 - `serverList` returns null when the server cannot be reached. Never treat that as an empty list, or stale copies get pushed over newer ones.
 - Every trade belongs to a backtest. Save the replay time and the trades that changed with it in one `saveBacktest` call, so they always match; the server refuses to change such a trade any other way. Trades and screenshots are kept on the server only: statistics and the Strategy Builder read them with `loadSavedTrades` (`src/utils/backtestStore.ts`), and nothing writes them to IndexedDB.

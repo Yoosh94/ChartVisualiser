@@ -7,19 +7,26 @@
 
 import { db, DELETED_TAGS_SETTING, OLD_DEFAULT_TAGS, type OldTagDefinition } from '../db/database';
 import { hasOldDrawingTags, hasOldTradeTags, tagNames, withoutDrawingTags, withoutTradeTags } from '../../server/tagRules.mjs';
-import { backUpBeforeRemoval, createRemoval } from './backups';
+import { backUpBeforeRemoval, createRemoval, RemovalUnknown } from './backups';
 import { checkServer } from './serverStatus';
 
 async function removeOnServer(names: Record<string, string[]>, onStart: () => void): Promise<void> {
-  const resp = await fetch('/api/old-tags/remove', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ names }),
-  });
+  let resp: Response;
+  try {
+    resp = await fetch('/api/old-tags/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ names }),
+    });
+  } catch (e) {
+    throw new RemovalUnknown(e instanceof Error ? e.message : String(e));
+  }
   if (resp.ok) return;
   const reply = (await resp.json().catch(() => ({}))) as { error?: string; started?: boolean };
   if (reply.started) onStart();
-  throw new Error(reply.error ?? 'the server did not remove them');
+  const why = reply.error ?? 'the server did not remove them';
+  // A 503 means the saved trades are not converted yet, so the removal never ran.
+  throw reply.started === false || resp.status === 503 ? new Error(why) : new RemovalUnknown(why);
 }
 
 const byKey = <T>(records: T[], key: (record: T) => unknown) =>
