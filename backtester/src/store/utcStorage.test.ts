@@ -64,7 +64,7 @@ describe('the day shown', () => {
 });
 
 describe('trades', () => {
-  it('a manual close outside UTC picks up the exit zone and stores no local time labels', async () => {
+  it('a manual close outside UTC takes no tags from a box and stores no local time labels', async () => {
     const s = useStore.getState();
     expect(s.displayTimezoneZone).toBe('Australia/Sydney');
     await s.goToDate('2025-01-06');
@@ -77,8 +77,8 @@ describe('trades', () => {
 
     const [trade] = useStore.getState().trades;
     expect(trade).toMatchObject({ entryTime: candles[0].time, exitTime: candles[1].time });
-    expect(trade.metadata!.entryZoneTags).toContain('demand');
-    expect(trade.metadata!.exitZoneTags).toContain('demand');
+    expect(trade.metadata!.entryZoneTags).toEqual([]);
+    expect(trade.metadata!.exitZoneTags).toEqual([]);
     expect(Object.keys(trade.metadata!).filter((k) => /TimeOfDay|DayOfWeek/.test(k))).toEqual([]);
   });
 });
