@@ -5,7 +5,7 @@
 // Nothing is deleted until a new backup holds it. If anything goes wrong, the rest stays, the user is told
 // why, and the next page load tries again. The shared tag list is not touched.
 
-import { db, DELETED_TAGS_SETTING, OLD_DEFAULT_TAGS, type OldTagDefinition } from '../db/database';
+import { withOldDatabase, DELETED_TAGS_SETTING, OLD_DEFAULT_TAGS, type OldTagDefinition } from '../db/database';
 import { hasOldDrawingTags, hasOldTradeTags, tagNames, withoutDrawingTags, withoutTradeTags } from '../../server/tagRules.mjs';
 import { backUpBeforeRemoval, createRemoval, RemovalUnknown } from './backups';
 import { checkServer } from './serverStatus';
@@ -35,14 +35,14 @@ const byKey = <T>(records: T[], key: (record: T) => unknown) =>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Callers at the same time share one pass. */
-export const removeOldTags = createRemoval('oldTagsError', async (onStart) => {
+export const removeOldTags = createRemoval('oldTagsError', (onStart) => withOldDatabase(async db => {
   // An older server cannot remove them. The user is told already.
   if (await checkServer() !== 'ok') return;
-  const definitions = await db.tagDefinitions.toArray();
-  const categories = await db.tagCategories.toArray();
-  const deleted = (await db.settings.get(DELETED_TAGS_SETTING))?.value as Record<string, OldTagDefinition> | undefined;
-  const trades = (await db.trades.toArray()).filter(hasOldTradeTags);
-  const drawings = (await db.drawings.toArray()).filter(d => hasOldDrawingTags(d.data));
+  const definitions = db ? await db.tagDefinitions.toArray() : [];
+  const categories = db ? await db.tagCategories.toArray() : [];
+  const deleted = db ? (await db.settings.get(DELETED_TAGS_SETTING))?.value as Record<string, OldTagDefinition> | undefined : undefined;
+  const trades = db ? (await db.trades.toArray()).filter(hasOldTradeTags) : [];
+  const drawings = db ? (await db.drawings.toArray()).filter(d => hasOldDrawingTags(d.data)) : [];
   const names = tagNames([...OLD_DEFAULT_TAGS, ...definitions, ...Object.values(deleted ?? {})]);
   const hasHere = definitions.length + categories.length + trades.length + drawings.length > 0 || deleted !== undefined;
 
@@ -56,7 +56,7 @@ export const removeOldTags = createRemoval('oldTagsError', async (onStart) => {
     });
   }
   await removeOnServer(names, onStart);
-  if (!hasHere) return;
+  if (!db || !hasHere) return;
 
   onStart();
   // Only what the backup holds. A tab still running the older app can be changing these.
@@ -71,4 +71,4 @@ export const removeOldTags = createRemoval('oldTagsError', async (onStart) => {
       if (same(await db.drawings.get(d.symbol), d)) await db.drawings.put({ ...d, data: withoutDrawingTags(d.data, names) });
     }
   });
-});
+}));

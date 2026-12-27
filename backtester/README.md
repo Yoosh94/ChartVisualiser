@@ -163,15 +163,9 @@ Shortcuts are disabled when typing in input fields.
 
 Playbooks, backtests, their trades, screenshots and drawings, and each instrument's EMAs are stored by the local server only, in `server/data/`. The tag list and each trade's tags are stored there too, with what has been tagged from each note. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
 
-To clear the browser's database, open the browser console (F12) and run:
+The browser saves only your display choices, in `localStorage`, for each Chrome profile: time zone, chart layout, days of history for each timeframe, whether a closed trade is screenshotted, the session switches and the time presets.
 
-```js
-indexedDB.deleteDatabase('BacktesterDB')
-```
-
-Then refresh the page. The app loads everything from the server again.
-
-Do not clear it while the app says that this browser's old copies of trades and screenshots, old trades or old drawings were not removed. The browser database may then hold the only copy of something.
+Older versions also kept a database in the browser (`BacktesterDB`). The first time a profile loads this version with the server running, anything only in it is moved to the server or put in a backup, and then it is removed. If something cannot be moved, the database stays, the app says why, and the next reload tries again. Do not delete it yourself while that message shows: it may hold the only copy of something.
 
 ## Resizable Panel
 
@@ -198,5 +192,5 @@ npm run test:watch # watch mode
 - Vite 5
 - TradingView Lightweight Charts v5
 - Zustand (state management)
-- Dexie.js (IndexedDB wrapper)
+- Dexie.js (only to empty and remove the database that older versions kept in the browser)
 - PapaParse (CSV parsing)

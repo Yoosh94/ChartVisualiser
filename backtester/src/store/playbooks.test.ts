@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeServer } from '../test/fakeServer';
-import { db, dbSaveSetting } from '../db/database';
+import { db, dbSaveSetting } from '../test/oldDatabase';
 import type { Trade } from '../types';
 import { legacyPlaybookUid, playbookNameOf, playbookOf } from '../utils/playbookStore';
 import { resetServerStore, retryUnsaved } from '../utils/serverStore';

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../components/App';
-import { db } from '../db/database';
+import Dexie from 'dexie';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import { FakeServer } from '../test/fakeServer';
 import { placeTrade } from '../test/trades';
@@ -37,7 +37,7 @@ async function reload() {
   await act(async () => root?.unmount());
   root = undefined;
   await settle();
-  await Promise.all(db.tables.map(t => t.clear()));
+  await Dexie.delete('BacktesterDB');
   resetServerStore();
   resetBacktestStore();
   resetEmaStore();

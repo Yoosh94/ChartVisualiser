@@ -29,7 +29,7 @@ export type BrowserTrade = Omit<Trade, 'uid'> & { id?: number; uid?: string };
 export type BrowserPlaybook = Omit<Playbook, 'uid'> & { id?: number; uid?: string };
 
 /** Playbooks deleted in this browser before the server held the only copy. */
-const DELETED_PLAYBOOKS_SETTING = 'deletedPlaybookUids';
+export const DELETED_PLAYBOOKS_SETTING = 'deletedPlaybookUids';
 
 /** An instrument's drawings, from before each backtest kept its own, with the instrument's EMAs. */
 interface DrawingsRecord {
@@ -37,7 +37,7 @@ interface DrawingsRecord {
   data: { emas?: EMAConfig[] };
 }
 
-interface SettingsRecord {
+export interface SettingsRecord {
   key: string;
   value: unknown;
 }
@@ -55,7 +55,11 @@ export interface TradeScreenshotsRecord {
   createdAt: Date;
 }
 
-class BacktesterDB extends Dexie {
+const NAME = 'BacktesterDB';
+
+/** The database browsers kept before the server held the only copy. The app no longer creates it: it only
+ *  moves what is still in one to the server, backs the rest up, and removes it (utils/removeBrowserDatabase.ts). */
+export class BacktesterDB extends Dexie {
   /** Only what is still to be removed; see removeBrowserCopies() and removeLooseTrades(). */
   trades!: Table<BrowserTrade>;
   /** Only what is still to be moved to the server; see movePlaybooksToServer(). */
@@ -71,7 +75,7 @@ class BacktesterDB extends Dexie {
   tradeScreenshots!: Table<TradeScreenshotsRecord>;
 
   constructor() {
-    super('BacktesterDB');
+    super(NAME);
 
     this.version(1).stores({
       trades: '++id, datasetName, symbol, backtestDate, playbookId, status, createdAt',
@@ -149,7 +153,34 @@ class BacktesterDB extends Dexie {
   }
 }
 
-export const db = new BacktesterDB();
+class NoDatabase extends Error {}
+
+/** This browser's old database, or null when it has none. Never creates one. */
+export async function openOldDatabase(): Promise<BacktesterDB | null> {
+  if (!(await indexedDB.databases()).some(d => d.name === NAME)) return null;
+  const db = new BacktesterDB();
+  // Another tab can remove it after that look. This runs only when the database is being created, and
+  // failing it leaves no database behind.
+  db.on('populate', () => { throw new NoDatabase(); });
+  try {
+    await db.open();
+    return db;
+  } catch (e) {
+    db.close();
+    if (e instanceof NoDatabase || (e as Error)?.name === 'AbortError') return null;
+    throw e;
+  }
+}
+
+/** Work with the old database, or with null when this browser has none. */
+export async function withOldDatabase<T>(work: (db: BacktesterDB | null) => Promise<T>): Promise<T> {
+  const db = await openOldDatabase();
+  try {
+    return await work(db);
+  } finally {
+    db?.close();
+  }
+}
 
 /** The tags the app once started each browser with, whose names box labels may hold. */
 export const OLD_DEFAULT_TAGS: OldTagDefinition[] = [
@@ -198,25 +229,11 @@ export const OLD_DEFAULT_TAGS: OldTagDefinition[] = [
   { id: 'break-retest', name: 'Break & Retest', type: 'interaction', color: '#f472b6' },
 ];
 
-// ============================================================
-// Settings (generic key-value persistence)
-// ============================================================
-
 /** Uids of playbooks this browser recorded as deleted, until they are moved to the server. */
-export async function getDeletedPlaybookUids(): Promise<Set<string>> {
-  const stored = await dbLoadSetting<string[]>(DELETED_PLAYBOOKS_SETTING);
-  return new Set(stored ?? []);
+export async function getDeletedPlaybookUids(db: BacktesterDB): Promise<Set<string>> {
+  return new Set((await db.settings.get(DELETED_PLAYBOOKS_SETTING))?.value as string[] | undefined ?? []);
 }
 
-export async function clearDeletedPlaybookUids(): Promise<void> {
+export async function clearDeletedPlaybookUids(db: BacktesterDB): Promise<void> {
   await db.settings.delete(DELETED_PLAYBOOKS_SETTING);
-}
-
-export async function dbSaveSetting(key: string, value: unknown): Promise<void> {
-  await db.settings.put({ key, value });
-}
-
-export async function dbLoadSetting<T>(key: string): Promise<T | null> {
-  const record = await db.settings.get(key);
-  return (record?.value as T) ?? null;
 }

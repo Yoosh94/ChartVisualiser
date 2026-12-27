@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
 import { makeBacktest, makePlaybook } from '../test/backtests';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { aggregateCandles } from '../utils/aggregation';
 import type { Candle, Trade } from '../types';
 import { closeNotesAtOnce, placeTrade } from '../test/trades';

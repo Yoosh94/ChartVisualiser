@@ -1,9 +1,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { gatherContext } from '../components/Ai/analyzeContext';
 import DrawingToolbar from '../components/Controls/DrawingToolbar';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { makeBacktest } from '../test/backtests';
 import { FakeServer } from '../test/fakeServer';
 import type { BacktestDrawings, ChartBox, ChartFib, ChartLine, ChartRay } from '../types';
@@ -149,18 +148,18 @@ describe('a drawing replay has not reached', () => {
     s().addRay(ray('early', '10:00', '12:00'));
     s().addFib(fib('f', '12:00', '11:00'));
     const bar = await toolbar();
-    const shown = () => [bar.counts(), bar.listed(), gatherContext().zones.length];
-    const all = ['1 box, 1 line, 1 ray, 1 fib', 4, 1];
+    const shown = () => [bar.counts(), bar.listed()];
+    const all = ['1 box, 1 line, 1 ray, 1 fib', 4];
     expect(shown()).toEqual(all);
 
     s().setSkipInterval(30);
     await act(async () => { for (let i = 0; i < 5; i++) await s().goBack(); });
     expect(s().replayTime).toBe(at('10:30'));
-    expect(shown()).toEqual(['1 ray', 1, 0]);
+    expect(shown()).toEqual(['1 ray', 1]);
     await act(async () => s().addLine(line('new', '10:10', '10:20')));
     await act(async () => s().removeLine('new'));
     await act(async () => s().revealToTime(10, 59));
-    expect(shown()).toEqual(['1 ray', 1, 0]);
+    expect(shown()).toEqual(['1 ray', 1]);
     s().setSkipInterval(1);
     await act(async () => s().revealNext());
     expect(s().replayTime).toBe(at('11:00'));

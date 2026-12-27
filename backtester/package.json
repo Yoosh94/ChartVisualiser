@@ -14,13 +14,11 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.106.0",
     "@rollup/rollup-win32-x64-msvc": "^4.59.0",
     "dexie": "^4.3.0",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "lightweight-charts": "^5.1.0",
-    "openai": "^6.45.0",
     "papaparse": "^5.5.3",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

@@ -34,11 +34,16 @@ interface ServerStatus {
   copiesError: string | null;
   /** Why the old tags could not be removed, or null. */
   oldTagsError: string | null;
+  /** Why this browser's playbooks could not be moved to the server, or null. */
+  playbookMoveError: string | null;
+  /** Why this browser's old database could not be removed, or null. */
+  databaseError: string | null;
 }
 
 export const useServerStatus = create<ServerStatus>(() => ({
   connection: 'unknown', backupError: null, conversionError: null, conversionChangedNothing: false, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null,
   copiesError: null, oldTagsError: null,
+  playbookMoveError: null, databaseError: null,
 }));
 
 let checking: Promise<Connection> | null = null;

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TradePanel from '../components/Trade/TradePanel';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import { FakeChart } from '../test/chart';
 import { yOf } from '../test/chartScale';

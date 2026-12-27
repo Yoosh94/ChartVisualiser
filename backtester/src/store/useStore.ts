@@ -5,7 +5,8 @@ import type {
   SplitViewConfig, ChartBox, ChartLine, ChartRay, ChartFib, ChartTool, BacktestDrawings, Timeframe,
   EMAConfig,
 } from '../types';
-import { dbSaveSetting, dbLoadSetting } from '../db/database';
+import { loadPreference, savePreference } from '../utils/preferences';
+import { removeBrowserDatabase } from '../utils/removeBrowserDatabase';
 import { serverHasScreenshots, serverReadScreenshots, serverReadTrade } from '../utils/tradeSync';
 import { asFilled, potentialMaxRRAt, raisedPotentialMaxRR } from '../utils/tradeAsOf';
 import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
@@ -341,8 +342,6 @@ interface AppStore {
   setShowPlaybook: (show: boolean) => void;
   showTradeList: boolean;
   setShowTradeList: (show: boolean) => void;
-  showAiPanel: boolean;
-  setShowAiPanel: (show: boolean) => void;
 }
 
 const initialBacktest: BacktestState = {
@@ -458,9 +457,9 @@ export const useStore = create<AppStore>((set, get) => ({
     get().syncContextWindow();
     const manifest = await fetching;
     const [savedContextDays, autoShot, savedSessions] = await Promise.all([
-      dbLoadSetting<Partial<Record<Timeframe, number>>>('contextDaysByTimeframe'),
-      dbLoadSetting<boolean>('autoScreenshotOnClose'),
-      dbLoadSetting<Partial<SessionSwitches>>('sessionSwitches'),
+      loadPreference<Partial<Record<Timeframe, number>>>('contextDaysByTimeframe'),
+      loadPreference<boolean>('autoScreenshotOnClose'),
+      loadPreference<Partial<SessionSwitches>>('sessionSwitches'),
     ]);
     set({
       manifest,
@@ -574,14 +573,14 @@ export const useStore = create<AppStore>((set, get) => ({
   setContextDaysForTimeframe: (tf, days) => {
     const next = { ...get().contextDaysByTimeframe, [tf]: clampContextDays(days) };
     set({ contextDaysByTimeframe: next });
-    dbSaveSetting('contextDaysByTimeframe', next);
+    savePreference('contextDaysByTimeframe', next);
     get().syncContextWindow();
   },
 
   resetContextDays: () => {
     const next = { ...DEFAULT_CONTEXT_DAYS };
     set({ contextDaysByTimeframe: next });
-    dbSaveSetting('contextDaysByTimeframe', next);
+    savePreference('contextDaysByTimeframe', next);
     get().syncContextWindow();
   },
 
@@ -1269,7 +1268,9 @@ export const useStore = create<AppStore>((set, get) => ({
   syncFromServer: async () => {
     await Promise.all([get().syncPlaybooksFromServer(), get().loadBacktests()]).catch(() => {});
     await removeLooseDrawings();
-    return get().syncTradesFromServer();
+    const reached = await get().syncTradesFromServer();
+    await removeBrowserDatabase();   // last: everything in it has had its turn to be moved or backed up
+    return reached;
   },
 
   exportData: async () => {
@@ -1317,7 +1318,7 @@ export const useStore = create<AppStore>((set, get) => ({
   autoScreenshotOnClose: true,
   setAutoScreenshotOnClose: (on) => {
     set({ autoScreenshotOnClose: on });
-    dbSaveSetting('autoScreenshotOnClose', on);
+    savePreference('autoScreenshotOnClose', on);
   },
 
   showExtendedHours: true,
@@ -1327,7 +1328,7 @@ export const useStore = create<AppStore>((set, get) => ({
   toggleSession: (id) => {
     const sessionSwitches = { ...get().sessionSwitches, [id]: !get().sessionSwitches[id] };
     set({ sessionSwitches });
-    dbSaveSetting('sessionSwitches', sessionSwitches);
+    savePreference('sessionSwitches', sessionSwitches);
   },
 
   // ---- Split View ----
@@ -1429,7 +1430,7 @@ export const useStore = create<AppStore>((set, get) => ({
       }
     }
     // Persist preference — the zone id, not an hour offset, which would depend on the date.
-    dbSaveSetting('displayTimezone', { name, ianaZone });
+    savePreference('displayTimezone', { name, ianaZone });
   },
 
   // ---- Time Presets ----
@@ -1440,17 +1441,17 @@ export const useStore = create<AppStore>((set, get) => ({
     // Sort by time
     presets.sort((a, b) => a.hours * 60 + a.minutes - (b.hours * 60 + b.minutes));
     set({ timePresets: presets });
-    await dbSaveSetting('timePresets', presets);
+    savePreference('timePresets', presets);
   },
 
   removeTimePreset: async (label) => {
     const presets = get().timePresets.filter(p => p.label !== label);
     set({ timePresets: presets });
-    await dbSaveSetting('timePresets', presets);
+    savePreference('timePresets', presets);
   },
 
   loadTimePresets: async () => {
-    const presets = await dbLoadSetting<{ label: string; hours: number; minutes: number }[]>('timePresets');
+    const presets = await loadPreference<{ label: string; hours: number; minutes: number }[]>('timePresets');
     if (presets) set({ timePresets: presets });
   },
 
@@ -1461,8 +1462,6 @@ export const useStore = create<AppStore>((set, get) => ({
   setShowPlaybook: (show) => set({ showPlaybook: show }),
   showTradeList: false,
   setShowTradeList: (show) => set({ showTradeList: show }),
-  showAiPanel: false,
-  setShowAiPanel: (show) => set({ showAiPanel: show }),
 }));
 
 /** Merge freshly loaded year candles into the store WITHOUT resetting an active backtest.

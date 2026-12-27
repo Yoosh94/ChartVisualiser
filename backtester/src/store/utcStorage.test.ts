@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from './useStore';
 import { makeBacktest, makePlaybook } from '../test/backtests';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import type { Candle, ChartBox } from '../types';
 import { convertSpan, formatInZone } from '../utils/timezone';
 import { drawTrade } from '../test/trades';

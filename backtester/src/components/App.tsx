@@ -10,7 +10,6 @@ import PlaybookManager from './Playbook/PlaybookManager';
 import StrategyBuilder from './Strategy/StrategyBuilder';
 import SettingsModal from './Settings/SettingsModal';
 import DrawingToolbar from './Controls/DrawingToolbar';
-import AiPanel from './Ai/AiPanel';
 import ServerNotice from './ServerNotice';
 import TagManager from './Tags/TagManager';
 import { useTags } from '../utils/tagStore';
@@ -19,7 +18,7 @@ import { useStore } from '../store/useStore';
 import { sharesFor } from '../utils/chartSizes';
 import { justClosed, openTrades } from '../utils/openTrades';
 import { watchServer } from '../utils/serverStore';
-import { dbLoadSetting } from '../db/database';
+import { loadPreference } from '../utils/preferences';
 import { TIMEZONE_OPTIONS, formatInZone, formatUtcOffset } from '../utils/timezone';
 
 // ============================================================
@@ -124,7 +123,6 @@ export default function App() {
   const showStrategyBuilder = useStore((s) => s.showStrategyBuilder);
   const setShowStrategyBuilder = useStore((s) => s.setShowStrategyBuilder);
   const setShowSettings = useStore((s) => s.setShowSettings);
-  const setShowAiPanel = useStore((s) => s.setShowAiPanel);
   const trades = useStore((s) => s.trades);
   const splitView = useStore((s) => s.splitView);
   const setChartShare = useStore((s) => s.setChartShare);
@@ -142,7 +140,7 @@ export default function App() {
     // Load saved timezone preference (guard against the old { name, offsetHours } shape from
     // before zones became DST-aware — there's no reliable way to map a bare hour offset back to
     // a specific IANA zone, so an old record is just skipped and the default applies).
-    dbLoadSetting<{ name: string; ianaZone: string }>('displayTimezone').then(tz => {
+    loadPreference<{ name: string; ianaZone: string }>('displayTimezone').then(tz => {
       if (tz?.ianaZone) useStore.getState().setDisplayTimezone(tz.name, tz.ianaZone);
     });
     useStore.getState().loadManifest();
@@ -711,13 +709,6 @@ export default function App() {
 
           {/* Toggle buttons */}
           <button
-            onClick={() => setShowAiPanel(true)}
-            style={{ ...styles.tbBtn, color: '#a78bfa', fontWeight: 700 }}
-            title="AI analysis of the current setup (needs an AI key in backtester/.env)"
-          >
-            AI
-          </button>
-          <button
             onClick={() => setShowStrategyBuilder(!showStrategyBuilder)}
             style={{
               ...styles.tbBtn,
@@ -899,9 +890,6 @@ export default function App() {
 
       {/* ===== SETTINGS MODAL ===== */}
       <SettingsModal />
-
-      {/* ===== AI ANALYZE PANEL ===== */}
-      <AiPanel />
     </div>
     </>
   );

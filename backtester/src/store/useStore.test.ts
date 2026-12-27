@@ -1,5 +1,5 @@
 import { useStore } from './useStore';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import type { Candle, BacktestState, TradePlacement } from '../types';
 import { closeNotesAtOnce, drawTrade, placeTrade, addToTrade } from '../test/trades';

@@ -21,7 +21,7 @@ const box: CSSProperties = {
 
 /** Says what is wrong with saving, for as long as it is wrong. */
 export default function ServerNotice() {
-  const { connection, backupError, conversionError, conversionChangedNothing, unsaved, refused, deleted, removalError, drawingRemovalError, copiesError, oldTagsError } = useServerStatus();
+  const { connection, backupError, conversionError, conversionChangedNothing, unsaved, refused, deleted, removalError, drawingRemovalError, copiesError, oldTagsError, playbookMoveError, databaseError } = useServerStatus();
   const tagging = useTagging(s => s.status);
   const lines: string[] = [];
   if (connection === 'down') lines.push('The server is not running. Start the app with "npm start".');
@@ -45,6 +45,8 @@ export default function ServerNotice() {
   if (drawingRemovalError) lines.push(`Old drawings without a backtest were not all removed: ${drawingRemovalError} Reload the page to try again.`);
   if (copiesError) lines.push(`This browser's old copies of trades and screenshots were not removed: ${copiesError} Reload the page to try again.`);
   if (oldTagsError) lines.push(`Removing the old tags did not finish: ${oldTagsError} Reload the page to try again.`);
+  if (playbookMoveError) lines.push(`This browser's playbooks were not moved to the server: ${playbookMoveError} Reload the page to try again.`);
+  if (databaseError) lines.push(`This browser's old database was not removed: ${databaseError} Reload the page to try again.`);
   // While the server is away this is old news.
   if (connection === 'ok' && tagging?.problem) {
     const waiting = tagging.waiting === 0 ? '' : ` ${tagging.waiting === 1 ? '1 note is' : `${tagging.waiting} notes are`} waiting to be tagged.`;

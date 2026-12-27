@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { db, DELETED_TAGS_SETTING } from '../db/database';
+import { DELETED_TAGS_SETTING } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { FakeServer } from '../test/fakeServer';
 import { removeOldTags } from './oldTags';
 import { useServerStatus } from './serverStatus';

@@ -32,7 +32,7 @@ export class RemovalUnknown extends Error {}
  * `remove` calls `onStart` once the backup is made, just before the first deletion.
  */
 export function createRemoval<A extends unknown[] = []>(
-  errorField: 'removalError' | 'drawingRemovalError' | 'copiesError' | 'oldTagsError',
+  errorField: 'removalError' | 'drawingRemovalError' | 'copiesError' | 'oldTagsError' | 'playbookMoveError' | 'databaseError',
   remove: (onStart: () => void, ...args: A) => Promise<void>,
 ): (...args: A) => Promise<void> {
   let removing: Promise<void> | null = null;
