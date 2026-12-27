@@ -19,6 +19,8 @@ const BOX_WIDTH = 90;
 const CARD_WIDTH = 256;
 /** A plot narrower than this has no room for the controls beside the box. */
 const ROOM_BESIDE = CARD_WIDTH + BOX_WIDTH + 16;
+/** A pane shorter than this shows only the top of the controls, so the figures go above the choice of trade. */
+const SHORT = 340;
 
 interface Props extends ChartRefs {
   chartId: string;
@@ -99,6 +101,21 @@ export default function DraftBox(props: Props) {
   const risk = figures.risk === null ? '--' : figures.risk.toFixed(2);
   const summary = `Risk ${figures.riskPoints.toFixed(precision)} pts · Target ${figures.targetPoints.toFixed(precision)} pts · R:R ${figures.rr.toFixed(2)} · ${risk}R · ${size} lots`;
 
+  // The figures of a narrow chart, short enough to stand beside the box.
+  const shortFigures = (
+    <div style={{ lineHeight: 1.25, color: '#ddd' }}>
+      <div>{size} lots</div>
+      <div style={{ color: RED }}>Risk {figures.riskPoints.toFixed(precision)}</div>
+      <div style={{ color: GREEN }}>Target {figures.targetPoints.toFixed(precision)}</div>
+      <div>{risk}R · RR {figures.rr.toFixed(2)}</div>
+    </div>
+  );
+
+  const figureLine = <div style={{ marginBottom: 6, lineHeight: 1.4 }}>{summary}</div>;
+  const short = spot.height < SHORT;
+  /** What a narrow chart shows stands at its foot. */
+  const foot = Math.max(4, spot.height - spot.plot + 4);
+
   // A drawing tool goes through the box and its levels to the chart. The controls still take the pointer.
   const pointerEvents = drawingMode ? 'none' : 'auto';
 
@@ -175,9 +192,12 @@ export default function DraftBox(props: Props) {
       {!hasControls && (
         <button
           onClick={() => updateDraft({ chartId })} title="Show the draft's controls on this chart"
-          style={{ ...panel, left: cardLeft, top: Math.max(4, entryY - 24), maxWidth: narrow ? beside : CARD_WIDTH, padding: '3px 6px', cursor: 'pointer', textAlign: 'left' }}
+          style={{
+            ...panel, left: cardLeft, maxWidth: narrow ? beside : CARD_WIDTH, padding: '3px 6px', cursor: 'pointer', textAlign: 'left',
+            ...(narrow ? { bottom: foot } : { top: Math.max(4, entryY - 24) }),
+          }}
         >
-          {narrow ? 'Controls here' : summary}
+          {narrow ? <><div style={{ fontWeight: 700 }}>Controls here</div>{shortFigures}</> : summary}
         </button>
       )}
 
@@ -186,24 +206,29 @@ export default function DraftBox(props: Props) {
           role="group" aria-label="Draft trade"
           onKeyDown={e => { if (e.key === 'Escape') cancelPlacement(); }}
           style={{
-            ...panel, left: cardLeft, bottom: Math.max(4, spot.height - spot.plot + 4), width: beside, padding: 4,
+            ...panel, left: cardLeft, bottom: foot, width: beside, padding: 4,
             boxSizing: 'border-box', maxHeight: Math.max(0, spot.plot - 8), overflowY: 'auto',
-            display: 'flex', flexDirection: 'column', gap: 3,
+            display: 'flex', flexDirection: 'column', gap: 2,
           }}
         >
-          <div style={{ fontWeight: 700, color }}>{direction.toUpperCase()} {adding ? 'addition' : 'draft'} · {size} lots</div>
+          {/* "New" is said here, so that each order button keeps to one line and Cancel and More stay in view. */}
+          <div style={{ fontWeight: 700, color }}>
+            {isNew ? `New ${direction.toUpperCase()}` : `${direction.toUpperCase()} ${adding ? 'addition' : 'draft'}`}
+          </div>
+          {shortFigures}
           {adding ? (
-            <button onClick={() => void confirm()} style={{ ...small, background: color, color: '#000' }}>
+            <button onClick={() => void confirm()} title={`Add to ${nameOf(adding)}`}
+              style={{ ...small, background: color, color: '#000', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               Add to {nameOf(adding)}
             </button>
           ) : (
             <>
               <button onClick={() => void confirm({ atMarket: true })} title={fillTitle}
                 style={{ ...small, background: color, color: '#000' }}>
-                {verb} now{isNew && ' (new trade)'}
+                {verb} now
               </button>
               <button onClick={() => void confirm()} style={{ ...small, ...orderStyle }}>
-                Place order{isNew && ' (new trade)'}
+                Place order
               </button>
             </>
           )}
@@ -240,9 +265,10 @@ export default function DraftBox(props: Props) {
           </div>
           {/* A short chart shows only the top of the controls without scrolling. */}
           {narrow && problem}
+          {short && figureLine}
           <EntryChoice />
           {adding && <div style={{ marginBottom: 6 }}>The target is the whole trade's.</div>}
-          <div style={{ marginBottom: 6, lineHeight: 1.4 }}>{summary}</div>
+          {!short && figureLine}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4, marginBottom: 4 }}>
             <NumberField label="Entry" step="any" value={String(entryPrice)} onValue={v => updateDraft({ entryPrice: v })} />
             <NumberField label="Stop" step="any" value={String(stopLoss)} onValue={v => updateDraft({ stopLoss: v })} />
