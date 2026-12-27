@@ -829,16 +829,6 @@ function TradePanel() {
                         addPlaceholder="e.g., 1st Touch, Q2..."
                       />
 
-                      {/* Entry Zone Tags (auto-detected, shown as info) */}
-                      <div style={{ marginTop: 4, padding: '4px 0', borderTop: `1px solid ${colors.border}` }}>
-                        <span style={{ fontSize: 9, color: colors.green, fontWeight: 600 }}>
-                          Entry Zone Tags (auto-detected on confirm)
-                        </span>
-                        <div style={{ fontSize: 9, color: colors.muted, fontStyle: 'italic', marginTop: 2 }}>
-                          Zone tags from boxes containing the entry point will be auto-applied.
-                        </div>
-                      </div>
-
                       {/* Tag management: remove tags */}
                       {showTagManager && (
                         <div style={{ marginTop: 8, padding: 8, background: colors.bg, borderRadius: 4, border: `1px solid ${colors.border}` }}>

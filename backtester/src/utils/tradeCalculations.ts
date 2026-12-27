@@ -1,4 +1,4 @@
-import type { Trade, TradeAction, TradeLeg, Candle, PlaybookStats, TradeDirection, ChartBox } from '../types';
+import type { Trade, TradeAction, TradeLeg, Candle, PlaybookStats, TradeDirection } from '../types';
 import { MAX_RR_CAP, convertTrade, hasOwnStops, partsOf, riskOfEntry, withResults } from '../../server/tradeResults.mjs';
 import { SESSIONS, sessionsAt } from './sessions';
 import { toZoneTime } from './timezone';
@@ -572,38 +572,6 @@ export function calculatePotentialMaxRR(
   }
 
   return scanned ? Math.max(0, Math.min(total, MAX_RR_CAP)) : trade.maxRR || 0;
-}
-
-// ============================================================
-// Zone tag auto-detection
-// ============================================================
-
-/**
- * Find which zone tags apply to a given price/time point.
- * Checks which boxes contain the point and returns their combined zone tags.
- */
-export function detectZoneTags(
-  price: number,
-  time: number,
-  boxes: ChartBox[]
-): string[] {
-  const tags = new Set<string>();
-
-  for (const box of boxes) {
-    const minPrice = Math.min(box.startPrice, box.endPrice);
-    const maxPrice = Math.max(box.startPrice, box.endPrice);
-    const minTime = Math.min(box.startTime, box.endTime);
-    const maxTime = Math.max(box.startTime, box.endTime);
-
-    // Check if the price/time point falls within this box
-    if (price >= minPrice && price <= maxPrice && time >= minTime && time <= maxTime) {
-      for (const tag of (box.zoneTags || [])) {
-        tags.add(tag);
-      }
-    }
-  }
-
-  return Array.from(tags);
 }
 
 // ============================================================

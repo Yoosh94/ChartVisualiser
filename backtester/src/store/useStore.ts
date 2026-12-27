@@ -25,7 +25,6 @@ import { dayStartHourFor } from '../utils/tradingDay';
 import {
   calculateTakeProfit, closeTrade, calculatePlaybookStats, cancelOrder, moveEntryStop, moveLevels, placeTrade,
   createPartialExit, createReentry,
-  detectZoneTags,
 } from '../utils/tradeCalculations';
 import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../utils/dataLoader';
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
@@ -1007,7 +1006,7 @@ export const useStore = create<AppStore>((set, get) => ({
       ...inPlaybook(playbooks.find(p => p.uid === placement.playbookUid)!),
       metadata: {
         patternTags: placement.patternTags ?? [],
-        entryZoneTags: detectZoneTags(price, placedAt, state.boxes),
+        entryZoneTags: [],
         exitZoneTags: [],
         interactionTags: placement.interactionTags ?? [],
       },
@@ -1100,7 +1099,7 @@ export const useStore = create<AppStore>((set, get) => ({
         ? trade.actions?.find(a => a.type === 'placed' && a.chosenRisk !== undefined) : undefined);
     if (sized(openTradeBy(get(), uid))) await get().ensureRate();
     // Read after the wait: the order can have filled, or the trade closed.
-    const { candles, replayTime, boxes, openBacktest: open } = get();
+    const { candles, replayTime, openBacktest: open } = get();
     const activeTrade = openTradeBy(get(), uid);
     if (!activeTrade || !open) return;
 
@@ -1123,13 +1122,7 @@ export const useStore = create<AppStore>((set, get) => ({
       resize = sizing!;
     }
 
-    let merged: Trade = { ...moveLevels(activeTrade, changes, marketTime(get()), resize), updatedAt: new Date() };
-    // The zones the order's price is in, at the time it was placed.
-    if (changes.entryPrice !== undefined && merged.metadata) {
-      const placedAt = merged.actions!.find(a => a.type === 'placed')!.time;
-      merged = { ...merged, metadata: { ...merged.metadata, entryZoneTags: detectZoneTags(changes.entryPrice, placedAt, boxes) } };
-    }
-
+    const merged: Trade = { ...moveLevels(activeTrade, changes, marketTime(get()), resize), updatedAt: new Date() };
     set(withTrade(get(), merged));
     // An addition being drawn keeps to the trade's target until another is set for it.
     const { placement } = get();
@@ -1148,23 +1141,15 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   manualCloseTrade: async (exitPrice, exitTime, uid = get().activeTrade?.uid) => {
-    const { boxes, candles, displayTimezoneZone } = get();
+    const { candles, displayTimezoneZone } = get();
     const activeTrade = openTradeBy(get(), uid);
     if (activeTrade?.status !== 'active') return;   // an order that has not filled is cancelled, not closed
 
     const closeUpdates = closeTrade(activeTrade, exitPrice, exitTime, 'manual');
 
-    // Auto-detect exit zone tags
-    const exitZoneTags = detectZoneTags(exitPrice, exitTime, boxes);
-
     // Calculate potential max RR (how far trade could have gone)
     const potentialMaxRR = potentialMaxRRAt({ ...activeTrade, exitTime }, candles, get().replayTime, displayTimezoneZone);
 
-    const existingMeta = activeTrade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
-    closeUpdates.metadata = {
-      ...existingMeta,
-      exitZoneTags: [...new Set([...(existingMeta.exitZoneTags || []), ...exitZoneTags])],
-    };
     closeUpdates.potentialMaxRR = potentialMaxRR;
 
     const finalTrade = { ...activeTrade, ...closeUpdates, updatedAt: new Date() };
@@ -2160,7 +2145,7 @@ async function moveForward(get: Get, set: Set, until: number, date?: string): Pr
   const changed = passed.trades
     .filter((trade, i) => trade !== before[i])
     .map(trade => (trade.status === 'closed'
-      ? withExitDetails(trade, state.boxes, potentialMaxRRAt(trade, candles, candleEnd(candles[end - 1]), zone))
+      ? { ...trade, potentialMaxRR: potentialMaxRRAt(trade, candles, candleEnd(candles[end - 1]), zone) }
       : trade));
   const closed = changed.filter(t => t.status === 'closed');
   // A stop can close one entry and leave the trade open. Replay stops for that too.
@@ -2204,18 +2189,6 @@ function followLastPrice(get: Get, set: Set, before: number | undefined): void {
   if (atLastPrice(placement.entryPrice, before, open.symbol)) {
     set({ placement: { ...placement, entryPrice: roundPrice(last, open.symbol) } });
   }
-}
-
-/** Add what is only known once a trade has closed: the drawn zones its exit fell in, and the most it
- *  could have made by then. */
-function withExitDetails(trade: Trade, boxes: ChartBox[], potentialMaxRR: number): Trade {
-  const metadata = trade.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
-  const zoneTags = detectZoneTags(trade.exitPrice!, trade.exitTime!, boxes);
-  return {
-    ...trade,
-    metadata: { ...metadata, exitZoneTags: [...new Set([...(metadata.exitZoneTags || []), ...zoneTags])] },
-    potentialMaxRR,
-  };
 }
 
 /** Index of the trading date nearest `target` in a sorted (ascending) date list. -1 if empty.

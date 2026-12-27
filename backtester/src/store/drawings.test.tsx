@@ -122,7 +122,7 @@ describe('a drawing belongs to the backtest it was made in', () => {
     expect([saved('one'), status().refused]).toEqual([['b'], 0]);
   });
 
-  it('gives no tag to a trade in another one, and is not cleared from there', async () => {
+  it('gives no tag to a trade placed and closed inside it, and is not cleared from another backtest', async () => {
     await open('one');
     s().addBox(box('b', '12:00', '14:00'));
     const trade = async () => {
@@ -130,7 +130,7 @@ describe('a drawing belongs to the backtest it was made in', () => {
       await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
       return s().trades.at(-1)!.metadata!;
     };
-    expect(await trade()).toMatchObject({ entryZoneTags: expect.arrayContaining(['demand']), exitZoneTags: expect.arrayContaining(['demand']) });
+    expect(await trade()).toMatchObject({ entryZoneTags: [], exitZoneTags: [] });
     await open('two');
     expect(await trade()).toMatchObject({ entryZoneTags: [], exitZoneTags: [] });
     s().addBox(box('mine'));
