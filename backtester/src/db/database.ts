@@ -103,7 +103,8 @@ export class BacktesterDB extends Dexie {
       settings: 'key',
     });
 
-    // v5: Add tagDefinitions table, clear old trades/tagCategories/drawings
+    // v5: Add tagDefinitions table. It once cleared older trades, tag categories and drawings; those are
+    // left for the steps that back them up and remove them.
     this.version(5).stores({
       trades: '++id, datasetName, symbol, backtestDate, playbookId, status, createdAt',
       playbooks: '++id, name, createdAt',
@@ -111,11 +112,6 @@ export class BacktesterDB extends Dexie {
       tagDefinitions: 'id, name, type',
       drawings: 'symbol',
       settings: 'key',
-    }).upgrade(async tx => {
-      // Clear old data that's incompatible with the new tag system
-      await tx.table('trades').clear();
-      await tx.table('tagCategories').clear();
-      await tx.table('drawings').clear();
     });
 
     // v6: per-trade auto-captured chart screenshots (own table; keyed by trade id).
@@ -153,23 +149,78 @@ export class BacktesterDB extends Dexie {
   }
 }
 
-class NoDatabase extends Error {}
+class NoDatabase extends Error {
+  constructor() { super('this browser has no old database'); }
+}
 
-/** This browser's old database, or null when it has none. Never creates one. */
+class HeldOpen extends Error {
+  constructor() { super('another window still has it open'); }
+}
+
+/** How long an open may take before another window is taken to be in the way. */
+const OPEN_WAIT_MS = 5000;
+/** This page's delete is waiting for another window to let go. */
+let deleteWaiting = false;
+/** An open from this page is still waiting, behind such a delete or an upgrade. */
+let openWaiting = false;
+
+export async function hasOldDatabase(): Promise<boolean> {
+  return (await indexedDB.databases()).some(d => d.name === NAME);
+}
+
+/**
+ * This browser's old database, or null when it has none. Never creates one. Also null while this page's
+ * delete of it waits for another window: nothing in it was left to read. Throws, rather than wait, when
+ * another window holds it up.
+ */
 export async function openOldDatabase(): Promise<BacktesterDB | null> {
-  if (!(await indexedDB.databases()).some(d => d.name === NAME)) return null;
+  if (deleteWaiting || !(await hasOldDatabase())) return null;
+  if (openWaiting) throw new HeldOpen();
   const db = new BacktesterDB();
   // Another tab can remove it after that look. This runs only when the database is being created, and
   // failing it leaves no database behind.
   db.on('populate', () => { throw new NoDatabase(); });
+  const opening = Promise.resolve(db.open());
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await db.open();
+    await Promise.race([opening, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new HeldOpen()), OPEN_WAIT_MS); })]);
     return db;
   } catch (e) {
+    if (e instanceof HeldOpen) {
+      // The request stays queued in the browser. Closing now would not take it back.
+      openWaiting = true;
+      const done = () => { openWaiting = false; db.close(); };
+      void opening.then(done, done);
+      throw e;
+    }
     db.close();
     if (e instanceof NoDatabase || (e as Error)?.name === 'AbortError') return null;
     throw e;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/**
+ * Delete it. Throws when another window keeps it open; the delete then stays queued in the browser, and
+ * happens once that window lets go.
+ */
+export function deleteOldDatabase(db: BacktesterDB): Promise<void> {
+  return new Promise((resolve, reject) => {
+    db.on('blocked', () => {
+      deleteWaiting = true;
+      reject(new HeldOpen());
+    });
+    db.delete().then(
+      () => { deleteWaiting = false; resolve(); },
+      e => { deleteWaiting = false; reject(e); },
+    );
+  });
+}
+
+/** Throws while this page's delete of the database is still waiting. */
+export function checkNotHeldOpen(): void {
+  if (deleteWaiting) throw new HeldOpen();
 }
 
 /** Work with the old database, or with null when this browser has none. */

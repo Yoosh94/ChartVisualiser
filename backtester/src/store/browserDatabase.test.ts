@@ -169,4 +169,103 @@ describe('a profile with an old database', () => {
     expect(server.all('trades')).toEqual([]);
     expect(await loadPreference('displayTimezone')).toEqual(PREFERENCES.displayTimezone);   // the choice made here stays
   });
+
+  it('takes a playbook that another tab saved first', async () => {
+    server.delay = async (url, init) => {
+      if (init?.method !== 'PUT' || !url.includes('/playbooks/mine')) return;
+      server.delay = null;
+      server.put('playbooks/mine', { uid: 'mine', name: 'Sweep', createdAt: new Date(), revision: 1 });
+    };
+    await openApp();
+    expect(shown()).toMatchObject({ playbookMoveError: null, databaseError: null });
+    expect(await exists()).toBe(false);
+  });
+
+  it('says so when a playbook is refused twice', async () => {
+    let revision = 0;
+    server.delay = async (url, init) => {
+      if (init?.method === 'PUT' && url.includes('/playbooks/mine')) {
+        server.put('playbooks/mine', { uid: 'mine', name: 'Sweep', createdAt: new Date(0), revision: ++revision });
+      }
+    };
+    await openApp();
+    expect(shown().playbookMoveError).toContain('did not save every playbook');
+    await stillThere();
+  });
+
+  it('says nothing when another tab removes it first', async () => {
+    server.delay = async (url, init) => {
+      if (url === '/api/backups' && String(init?.body).includes('before-removing-browser-database')) await Dexie.delete('BacktesterDB');
+    };
+    await openApp();
+    expect(shown().databaseError).toBeNull();
+    expect(await exists()).toBe(false);
+  });
+});
+
+/** A window that keeps its connection when asked to let go. */
+function holdOpen(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('BacktesterDB');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+describe('a database that another window will not let go of', () => {
+  beforeEach(seed);
+
+  it('is reported, without holding up this page or the next', async () => {
+    await openApp();
+    await Dexie.delete('BacktesterDB');
+    await db.open();
+    db.close({ disableAutoOpen: false });
+    const holder = await holdOpen();
+    await openApp();
+    expect(shown().databaseError).toContain('another window still has it open');
+    await openApp();   // the delete is still waiting
+    expect(shown().databaseError).toContain('another window still has it open');
+    expect(await loadPreference('notSaved')).toBeNull();
+    holder.close();
+    await vi.waitFor(async () => expect(await exists()).toBe(false));
+  });
+
+  it('does not hang a page that loads while its removal waits', async () => {
+    await db.open();
+    db.close({ disableAutoOpen: false });
+    const holder = await holdOpen();
+    indexedDB.deleteDatabase('BacktesterDB');   // as asked by a page since reloaded
+    await openApp();
+    expect(shown().playbookMoveError).toContain('another window still has it open');
+    holder.close();
+    await vi.waitFor(async () => expect(await exists()).toBe(false));
+  }, 20_000);
+});
+
+describe('a database from before version 5', () => {
+  it('is moved and backed up, not cleared by the upgrade', async () => {
+    const old = new Dexie('BacktesterDB');
+    old.version(4).stores({
+      trades: '++id, datasetName, symbol, backtestDate, playbookId, status, createdAt',
+      playbooks: '++id, name, createdAt',
+      tagCategories: 'id, name',
+      drawings: 'symbol',
+      settings: 'key',
+    });
+    const trade: Partial<Trade> = makeTrade('v4', { tags: ['Old'] } as never);
+    delete trade.uid;
+    await old.table('trades').add(trade);
+    await old.table('tagCategories').add({ id: 'zones', name: 'Zones', options: ['1m Supply'] });
+    await old.table('drawings').add({ symbol: 'GOLD_DUKA', data: { emas: [{ id: 'e', period: 9, color: '#fff', lineWidth: 1, visible: true }] } });
+    old.close();
+
+    await openApp();
+    expect(shown()).toMatchObject({ databaseError: null, removalError: null, drawingRemovalError: null, oldTagsError: null });
+    expect(await exists()).toBe(false);
+    const records = Object.fromEntries(server.backups.map(b => [b.reason, b.records]));
+    expect(Object.values(records['before-removing-loose-trades'].trades)).toMatchObject([{ tags: ['Old'] }]);
+    expect(records['before-removing-loose-drawings'].drawings.GOLD_DUKA).toBeDefined();
+    expect(records['before-removing-old-tags']['tag-categories'].zones).toBeDefined();
+    expect(server.get('emas/GOLD_DUKA')).toMatchObject({ emas: [{ period: 9 }] });
+  });
 });

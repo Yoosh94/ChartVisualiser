@@ -8,7 +8,10 @@
 // A tab still running the older app lets go of the database and, on its next save, makes a new one; the next
 // load here deals with that one in the same way.
 
-import { DELETED_PLAYBOOKS_SETTING, DELETED_TAGS_SETTING, withOldDatabase, type BacktesterDB } from '../db/database';
+import {
+  DELETED_PLAYBOOKS_SETTING, DELETED_TAGS_SETTING, checkNotHeldOpen, deleteOldDatabase, hasOldDatabase, withOldDatabase,
+  type BacktesterDB,
+} from '../db/database';
 import { backUpBeforeRemoval, createRemoval } from './backups';
 import { keepPreferences } from './preferences';
 import { checkServer } from './serverStatus';
@@ -32,8 +35,8 @@ async function check(db: BacktesterDB): Promise<void> {
   if (left.length > 0) throw new Error(`it still holds records that were not moved or backed up (${left.join(', ')})`);
 }
 
-/** Callers at the same time share one pass. */
-export const removeBrowserDatabase = createRemoval('databaseError', onStart => withOldDatabase(async db => {
+async function remove(db: BacktesterDB | null, onStart: () => void): Promise<void> {
+  checkNotHeldOpen();
   if (!db) return;
   if (await checkServer() !== 'ok') throw new Error('the server could not be reached');
   await check(db);
@@ -50,5 +53,14 @@ export const removeBrowserDatabase = createRemoval('databaseError', onStart => w
     throw new Error('it was changed in another window meanwhile');
   }
   onStart();
-  await db.delete();
-}));
+  await deleteOldDatabase(db);
+}
+
+/** Callers at the same time share one pass. */
+export const removeBrowserDatabase = createRemoval('databaseError', async onStart => {
+  try {
+    await withOldDatabase(db => remove(db, onStart));
+  } catch (e) {
+    if (await hasOldDatabase()) throw e;   // else another tab has removed it, which is as good
+  }
+});

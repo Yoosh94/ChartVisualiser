@@ -152,9 +152,12 @@ export const movePlaybooksToServer = createRemoval('playbookMoveError', onStart 
   if (!db) return;
   const [rows, deletedHere] = await Promise.all([db.playbooks.toArray(), getDeletedPlaybookUids(db)]);
   if (rows.length === 0 && deletedHere.size === 0) return;
-  const listed = await serverListVersioned<Playbook>(PLAYBOOKS);
-  if (!listed) throw new Error('the server could not be reached');
-  const docs = new Map(listed.docs.map(p => [p.uid, p]));
+  const listDocs = async () => {
+    const listed = await serverListVersioned<Playbook>(PLAYBOOKS);
+    if (!listed) throw new Error('the server could not be reached');
+    return new Map(listed.docs.map(p => [p.uid, p]));
+  };
+  let docs = await listDocs();
   const records: Record<string, unknown> = {};
   for (const row of rows) {
     const { uid } = toPlaybook(row);
@@ -164,28 +167,39 @@ export const movePlaybooksToServer = createRemoval('playbookMoveError', onStart 
     playbooks: records,
     'deleted-playbook-uids': Object.fromEntries([...deletedHere].map(uid => [uid, { uid }])),
   });
-  const notSaved = () => new Error('the server did not save every playbook');
+  // Save what `change` makes of the server's copies, if anything. A refusal can mean another tab saved the
+  // same one first, so look again, once.
+  const save = async (change: () => Playbook | null) => {
+    for (let again = false; ; again = true) {
+      const next = change();
+      if (!next) return;
+      const outcome = await serverPutVersionedOnce(PLAYBOOKS, next.uid, next);
+      if (outcome === 'saved') {
+        docs.set(next.uid, next);
+        return;
+      }
+      if (outcome !== 'refused' || again) throw new Error('the server did not save every playbook');
+      docs = await listDocs();
+    }
+  };
 
   // A delete that never reached the server. A playbook saved since then was kept on purpose.
   for (const uid of deletedHere) {
-    const doc = docs.get(uid);
-    if (!doc || doc.deletedAt || hasRevision(PLAYBOOKS, uid)) continue;
-    const deleted = { ...doc, deletedAt: new Date() };
-    if (await serverPutVersionedOnce(PLAYBOOKS, uid, deleted) !== 'saved') throw notSaved();
-    docs.set(uid, deleted);
+    await save(() => {
+      const doc = docs.get(uid);
+      return !doc || doc.deletedAt || hasRevision(PLAYBOOKS, uid) ? null : { ...doc, deletedAt: new Date() };
+    });
   }
 
   for (const row of rows) {
     const mine = toPlaybook(row);
-    if (!deletedHere.has(mine.uid) && !docs.get(mine.uid)?.deletedAt) {
+    await save(() => {
+      if (deletedHere.has(mine.uid) || docs.get(mine.uid)?.deletedAt) return null;
       const theirs = docs.get(mine.uid)
         ?? [...docs.values()].find(p => !p.deletedAt && sameName(p.name, mine.name));
       const next = theirs ? mergedPlaybook(mine, theirs) : mine;
-      if (next !== theirs) {
-        if (await serverPutVersionedOnce(PLAYBOOKS, next.uid, next) !== 'saved') throw notSaved();
-        docs.set(next.uid, next);
-      }
-    }
+      return next === theirs ? null : next;
+    });
     // Only what the backup holds. A tab still running the older app can be changing them.
     if (JSON.stringify(await db.playbooks.get(row.id!)) !== JSON.stringify(row)) continue;
     onStart();

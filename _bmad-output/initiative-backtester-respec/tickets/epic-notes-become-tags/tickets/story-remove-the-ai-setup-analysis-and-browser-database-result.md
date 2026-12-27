@@ -53,6 +53,14 @@ NOT VERIFIED: the user's own two Chrome profiles, a database made by an actual o
 - A tab on a version from before the server held playbooks and trades could save a record in the moment between the last read and the removal, and it would be lost.
 - `npm ls` reports an `esbuild` version mismatch, before this change and after it.
 
+## Review fixes
+
+Three review findings, each with a test in `src/store/browserDatabase.test.ts` that failed first. `npm test` 869 passed (67 files), `npx tsc -b` clean, lint 11 as before.
+
+- Two tabs loading together: a refused playbook save now lists the server again and merges once more; a second refusal or a failed save is still reported. A database that another tab has already removed is no longer reported as "not removed".
+- A database older than version 5 is no longer cleared by its upgrade. Its trades, drawings and tag categories are backed up and removed like any others. Tested with an invented version 4 database, not one made by an old build.
+- A window that will not let go of the database no longer makes loads wait for ever. The app reports "another window still has it open"; an open queued behind the delete is given up after 5 seconds.
+
 ## After merging
 
 1. Get the new code and run `npm install` in `backtester/`, then stop the app and run `npm start` again.
