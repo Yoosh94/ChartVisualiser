@@ -119,6 +119,7 @@ describe('asking for notes', () => {
     await place('long', 90, 120);
     expect(asked()).toBe('Entry note: LONG 1.00 · raja banks');
     expect(noteBox().value).toBe('');
+    expect(noteBox().placeholder).toContain('Supply zone, demand zone, weekly gap');
     await close();
     expect(dialog()).toBeNull();
     expect(saved()).toHaveLength(1);

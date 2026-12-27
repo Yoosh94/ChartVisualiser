@@ -28,6 +28,16 @@ export interface NotePrompt {
   before?: string;
 }
 
+const ENTRY_EXAMPLE = 'e.g. Supply zone, demand zone, weekly gap';
+const EXIT_EXAMPLE = 'What happened, and how did it feel?\ne.g. Reached the supply zone, closed early';
+
+/** Shown in an empty note box, to say what could be written there. It is never saved. */
+export const NOTE_PLACEHOLDERS: Record<PromptKind | NotePart['kind'], string> = {
+  entry: `What do you think now?\n${ENTRY_EXAMPLE}`,
+  addition: 'Why add here?\ne.g. Retest of the demand zone, weekly gap filled',
+  stopOut: EXIT_EXAMPLE, partial: EXIT_EXAMPLE, exit: EXIT_EXAMPLE,
+};
+
 const isExit = (a: TradeAction) => a.type === 'partlyClosed' || a.type === 'closed';
 
 const joined = (texts: (string | undefined)[]) => [...new Set(texts.filter(Boolean))].join('\n');

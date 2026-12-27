@@ -5,7 +5,7 @@ import { cannotBeSaved, COPY_AND_RELOAD } from '../../utils/backtestStore';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore, type TradeShots } from '../../store/useStore';
 import { hasHappened, screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
-import { noteParts, noteText } from '../../utils/tradeNotes';
+import { NOTE_PLACEHOLDERS, noteParts, noteText } from '../../utils/tradeNotes';
 import type { Trade, TradeMetadata } from '../../types';
 import { formatInZone } from '../../utils/timezone';
 import { checkServer, useServerStatus } from '../../utils/serverStatus';
@@ -565,9 +565,9 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
               return (
                 <label key={String(p.at)} style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 8 }}>
                   {label}
-                  <textarea value={typed[String(p.at)] ?? p.text} readOnly={saving}
+                  <textarea value={typed[String(p.at)] ?? p.text} readOnly={saving} placeholder={NOTE_PLACEHOLDERS[p.kind]}
                     onChange={e => setTyped({ ...typed, [String(p.at)]: e.target.value })}
-                    rows={2} style={{ ...selectStyle, display: 'block', width: '100%', marginTop: 3, resize: 'vertical', fontFamily: 'inherit', fontSize: 11 }} />
+                    rows={3} style={{ ...selectStyle, display: 'block', width: '100%', marginTop: 3, resize: 'vertical', fontFamily: 'inherit', fontSize: 11 }} />
                 </label>
               );
             })}
