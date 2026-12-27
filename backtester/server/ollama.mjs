@@ -6,9 +6,9 @@
 export const DEFAULT_URL = 'http://127.0.0.1:11434';
 const ASK_MS = 5_000;
 /** A first reply includes loading the model. */
-const REPLY_MS = 180_000;
+export const REPLY_MS = 180_000;
 
-/** Why Ollama cannot be used now. `kind` is 'address', 'cloud', 'not-running', 'no-model' or 'error'. */
+/** Why Ollama cannot be used now. `kind` is 'address', 'cloud', 'not-running', 'no-model', 'timeout', 'busy' or 'error'. */
 export class Unavailable extends Error {
   constructor(kind, message) {
     super(message);
@@ -59,7 +59,8 @@ async function call(url, path, body, timeout) {
       signal: AbortSignal.timeout(timeout),
     });
     return { status: resp.status, data: await resp.json().catch(() => null) };
-  } catch {
+  } catch (e) {
+    if (e?.name === 'TimeoutError') throw new Unavailable('timeout', `Ollama did not answer within ${timeout / 1000} seconds.`);
     throw new Unavailable('not-running', `Ollama is not running at ${address}. Start it from the Start menu or the Applications folder, or run "ollama serve".`);
   }
 }
@@ -82,9 +83,9 @@ export async function localModels(url) {
 }
 
 /** The model's reply to a chat, as text shaped by `format`. Call checkModel first. */
-export async function chat(url, model, messages, format) {
+export async function chat(url, model, messages, format, timeout = REPLY_MS) {
   const { status, data } = await call(url, '/api/chat',
-    { model, messages, format, stream: false, think: false, options: { temperature: 0 } }, REPLY_MS);
-  if (status !== 200) throw new Error(`Ollama answered ${status}: ${data?.error ?? 'no reason'}`);
+    { model, messages, format, stream: false, think: false, options: { temperature: 0 } }, timeout);
+  if (status !== 200) throw new Unavailable(status === 503 ? 'busy' : 'error', `Ollama answered ${status}: ${data?.error ?? 'no reason'}`);
   return data?.message?.content ?? '';
 }

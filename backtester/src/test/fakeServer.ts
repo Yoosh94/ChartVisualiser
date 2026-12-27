@@ -109,12 +109,22 @@ export class FakeServer {
       const backtest = ['backtests', 'backtest-drawings', 'trade-screenshots'].includes(collection) && this.docs.get(`backtests/${owner}`);
       if (backtest && backtest.deletedAt) return reply({ error: 'deleted', current: backtest }, 409);
     }
+    if (doc && collection === 'tags' && !doc.deletedAt && this.all('tags').some(t => t.uid !== doc.uid && !t.deletedAt
+      && t.side === doc.side && String(t.name).toLowerCase() === String(doc.name).toLowerCase())) {
+      return reply({ error: 'there is a tag with that name' }, 400);
+    }
     if (!doc) {
       this.docs.delete(id);
       return reply({ ok: true });
     }
     if (['playbooks', 'backtests', 'backtest-drawings', 'emas', 'reminders', 'tags', 'trade-tags'].includes(collection)) {
       const revision = Number(current?.revision ?? 0);
+      // As backtests.mjs merges a save that knows of none with what only the tagger wrote.
+      if (collection === 'trade-tags' && current?.aiOnly && !doc.revision) {
+        const has = new Set([...(doc.tags as Doc[]).map(t => t.tag), ...(doc.removed as unknown[])]);
+        doc.tags = [...(doc.tags as Doc[]), ...(current.tags as Doc[]).filter(t => !has.has(t.tag))];
+        doc.revision = revision;
+      }
       const follows = current?.saveId !== undefined && ((doc.after ?? []) as unknown[]).includes(current.saveId);
       if (current && Number(doc.revision ?? 0) !== revision && !follows) return reply({ error: 'outdated', current }, 409);
       if (collection === 'backtests') {

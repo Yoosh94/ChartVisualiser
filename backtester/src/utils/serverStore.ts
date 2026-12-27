@@ -31,6 +31,8 @@ interface Change {
   /** The document as JSON, without its revision. */
   body?: string;
   versioned: boolean;
+  /** The body was built from no saved copy, whatever this page has listed since. */
+  isNew?: boolean;
   /** Runs once the change has reached the server, also after being tried again. */
   onSaved?: () => void;
 }
@@ -112,7 +114,7 @@ async function attempt(slot: Slot, change: Change): Promise<Outcome> {
   if (!change.versioned) return (await send(collection, key, change)).outcome;
   const saveId = newSaveId();
   slot.unanswered.add(saveId);
-  let reply = await send(collection, key, change, { revision: revisions.get(id), saveId });
+  let reply = await send(collection, key, change, { revision: change.isNew ? undefined : revisions.get(id), saveId });
   if (reply.outcome === 'refused' && slot.unanswered.has(String(reply.current.saveId))) {
     // The newer copy is our own: an earlier try was saved, but its answer never arrived.
     revisions.set(id, Number(reply.current.revision));
@@ -167,19 +169,21 @@ export function serverDelete(collection: string, key: string): Promise<boolean> 
   return submit(collection, key, { method: 'DELETE', versioned: false });
 }
 
-/** Save a document of a versioned collection, based on the copy this page last loaded or saved. */
-export function serverSaveVersioned(collection: string, key: string, data: object): Promise<boolean> {
-  return submit(collection, key, { method: 'PUT', body: JSON.stringify(withoutRevision(data)), versioned: true });
+/** Save a document of a versioned collection, based on the copy this page last loaded or saved, or with
+ *  `isNew` on none. */
+export function serverSaveVersioned(collection: string, key: string, data: object, isNew = false): Promise<boolean> {
+  return submit(collection, key, { method: 'PUT', body: JSON.stringify(withoutRevision(data)), versioned: true, isNew });
 }
 
 /**
  * Save a versioned document once, based on the listed copy, leaving any failure to the caller. For work
- * that is itself repeated until it is done.
+ * that is itself repeated until it is done. A caller that built `data` from a copy it read gives that copy's
+ * revision as `basedOn`, because a list may be loaded before this is sent.
  */
-export async function serverPutVersionedOnce(collection: string, key: string, data: object): Promise<Outcome> {
+export async function serverPutVersionedOnce(collection: string, key: string, data: object, basedOn?: number): Promise<Outcome> {
   const id = idOf(collection, key);
   if (slots.has(id) || await checkServer() !== 'ok') return 'failed';
-  const reply = await send(collection, key, { method: 'PUT', body: JSON.stringify(withoutRevision(data)), versioned: true }, { revision: revisions.get(id) });
+  const reply = await send(collection, key, { method: 'PUT', body: JSON.stringify(withoutRevision(data)), versioned: true }, { revision: basedOn ?? revisions.get(id) });
   countSave(collection);
   if (reply.outcome === 'saved' && reply.revision !== undefined) revisions.set(id, reply.revision);
   return reply.outcome;
@@ -207,7 +211,7 @@ function sendLast(): void {
     void fetch(base(collection, key), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: versionedBody(change, { revision: revisions.get(idOf(collection, key)), saveId: newSaveId(), after: [...unanswered] }),
+      body: versionedBody(change, { revision: change.isNew ? undefined : revisions.get(idOf(collection, key)), saveId: newSaveId(), after: [...unanswered] }),
       keepalive: true,
     }).catch(() => {});
   }

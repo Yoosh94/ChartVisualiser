@@ -4,6 +4,7 @@ import { makeBacktest } from '../test/backtests';
 import { resetBacktestStore } from './backtestStore';
 import { exportAllData, importAllData, type ExportFile, type ImportFile } from './importExport';
 import { resetServerStore, retryUnsaved } from './serverStore';
+import { useTags } from './tagStore';
 
 let server: FakeServer;
 const actions = [{ type: 'placed', time: 60, price: 100, size: 1, stop: 95 }];
@@ -85,4 +86,27 @@ it('does not bring the old tags back from an older export', async () => {
   expect(drawings.boxes.map(b => [b.id, b.zoneTags, b.label])).toEqual([['b', undefined, undefined], ['typed', undefined, 'my level']]);
   expect(server.all('tag-definitions')).toEqual([]);
   expect(server.all('tags')).toEqual([]);
+});
+
+it('keeps the tags the tagger gave a trade when the list is loaded before its imported tags are saved', async () => {
+  const handle = fetch;
+  let done = false;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const reply = await handle(url, init);
+    // Once the backtest is saved, the tagger is first, and the page lists the tags before it saves its own.
+    if (!done && url.startsWith('/api/store/backtests/') && init?.method === 'PUT') {
+      done = true;
+      const [added] = server.all('trades');
+      server.put(`trade-tags/${added.uid}`, { uid: added.uid, tags: [{ tag: 'ai', by: 'ai' }], removed: [], aiOnly: true, revision: 1 });
+      await useTags.getState().load();
+    }
+    return reply;
+  });
+  await importAllData(asFile({
+    backtests: [makeBacktest({ uid: 'b1' })],
+    trades: [trade],
+    tags: [{ uid: 'a', side: 'entry', name: 'Supply', createdAt }],
+    tradeTags: [{ uid: 't1', tags: [{ tag: 'a', by: 'hand' }], removed: [] }],
+  }), async () => {});
+  expect((server.all('trade-tags')[0].tags as { tag: string }[]).map(t => t.tag)).toEqual(['a', 'ai']);
 });

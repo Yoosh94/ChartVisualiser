@@ -73,6 +73,29 @@ describe('the shared tags', () => {
     expect(server.get('trade-tags/t1')).toMatchObject({ tags: [{ tag: 'old' }, { tag: 'newer' }, { tag: 'mine' }], revision: 3 });
   });
 
+  it('keep what was saved on the trade while the change was about to be sent', async () => {
+    server.put('tags/x', { uid: 'x', side: 'entry', name: 'x', revision: 1 });
+    server.put('trade-tags/t1', { uid: 't1', tags: [], removed: [], revision: 1 });
+    let done = false;
+    server.delay = async (url) => {
+      // The list is loaded between reading the record and saving it.
+      if (done || url !== '/api/health') return;
+      done = true;
+      server.put('trade-tags/t1', { uid: 't1', tags: [{ tag: 'ai', by: 'ai' }], removed: [], revision: 2 });
+      await t().load();
+    };
+    expect(await t().changeTradeTags(trade, { add: { tag: 'mine' } })).toBe(true);
+    expect(done).toBe(true);
+    expect(server.get('trade-tags/t1')).toMatchObject({ tags: [{ tag: 'ai' }, { tag: 'mine' }] });
+  });
+
+  it('use the tag of that name that was just made elsewhere', async () => {
+    server.put('tags/theirs', { uid: 'theirs', side: 'entry', name: 'supply', revision: 1 });
+    expect(await t().createTag('entry', 'Supply')).toBe(true);
+    expect(t().error).toBeNull();
+    expect(t().tags.map(tag => tag.uid)).toEqual(['theirs']);
+  });
+
   it('refuse a rename made from an older copy', async () => {
     await t().createTag('entry', 'Supply');
     const uid = tagUid();

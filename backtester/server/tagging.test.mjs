@@ -30,14 +30,14 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
-function start(env = {}) {
+function start(env = {}, options = {}) {
   const store = createDocStore();
   const trades = createDocIndex(path.join(root, 'trades'));
   const backtests = createBacktests({ dir: path.join(root, 'backtests'), fileOf, store, trades, log: quiet });
   const tags = createTags({ fileOf, store });
   const tagging = createTagging({
     fileOf, store, trades, backtests, tags, write: (run) => run(), ready: async () => {},
-    env: { TAGGING_OLLAMA_URL: ollama.url, ...env }, log: quiet,
+    env: { TAGGING_OLLAMA_URL: ollama.url, ...env }, log: quiet, ...options,
   });
   let revision = 0;
   return {
@@ -211,17 +211,17 @@ describe('tagging from notes', () => {
     const server = start();
     await server.accept();
     for (const bad of ['Sure! supply', JSON.stringify({ tags: [1] }), { status: 500 }]) {
-      ollama.reply = () => bad;
+      ollama.reply = (note) => (note === ENTRY ? bad : keywordReply(note));
       if (typeof bad === 'string' && bad.startsWith('Sure')) await server.save(trade('t1'));
       await server.tagging.pass();
       expect(await server.shown('t1')).toEqual([]);
     }
     ollama.reply = keywordReply;
     await server.tagging.pass();
-    expect(ollama.requests).toHaveLength(3);
-    expect(await server.tagging.status()).toMatchObject({ waiting: 0, failed: { t1: [{ side: 'entry' }] } });
+    expect(ollama.requests.filter((r) => userContent(r).includes(ENTRY))).toHaveLength(3);
+    expect(await server.tagging.status()).toMatchObject({ waiting: 0, failed: { t1: [{ side: 'entry', error: expect.stringContaining('500') }] } });
     // Also after a restart.
-    expect((await start().tagging.status()).failed).toEqual({ t1: [{ side: 'entry' }] });
+    expect((await start().tagging.status()).failed).toMatchObject({ t1: [{ side: 'entry' }] });
     await server.tagging.retry('t1');
     await server.tagging.pass();
     expect(await server.shown('t1')).toEqual(['entry:supply(ai)']);
@@ -286,6 +286,93 @@ describe('tagging from notes', () => {
     await server.save(trade('t1', { deletedAt: '2026-12-27T01:00:00.000Z' }));
     expect(await readJson('tag-notes', 't1')).toBeNull();
     expect(await readJson('trade-tags', 't1')).toBeNull();
+  });
+});
+
+describe('when the model cannot answer', () => {
+  it.each([503, 500])('counts no try when every request is answered %i, and says why', async (status) => {
+    const server = start();
+    await server.accept();
+    ollama.reply = () => ({ status });
+    await server.save(trade('t1'), trade('t2'));
+    for (let i = 0; i < 4; i++) await server.tagging.pass();
+    expect(await server.tagging.status()).toMatchObject({ waiting: 2, failed: {}, problem: { message: expect.stringContaining(String(status)) } });
+    ollama.reply = keywordReply;
+    await server.tagging.pass();
+    expect(await server.shown('t1')).toEqual(['entry:supply(ai)']);
+    expect((await server.tagging.status()).problem).toBeNull();
+  });
+
+  it('counts no try when a reply does not come in time', async () => {
+    const server = start({}, { replyMs: 100 });
+    await server.accept();
+    ollama.reply = () => new Promise(() => {});
+    await server.save(trade('t1'));
+    for (let i = 0; i < 3; i++) await server.tagging.pass();
+    expect(await server.tagging.status()).toMatchObject({ waiting: 1, failed: {}, problem: { kind: 'timeout' } });
+  });
+
+  it.each(['an error', 'no answer'])('gives up on one note that always gets %s, and tags the others', async (what) => {
+    const server = start({}, { replyMs: 100 });
+    await server.accept();
+    ollama.reply = (note) => {
+      if (note !== 'poison') return keywordReply(note);
+      return what === 'an error' ? { status: 500 } : new Promise(() => {});
+    };
+    await server.save(trade('t1', { comment: 'poison', updatedAt: '2026-12-27T02:00:00.000Z' }), trade('t2'));
+    for (let i = 0; i < 3; i++) await server.tagging.pass();
+    expect(await server.shown('t2')).toEqual(['entry:supply(ai)']);
+    expect(await server.tagging.status()).toMatchObject({ waiting: 0, failed: { t1: [{ side: 'entry', error: expect.any(String) }] } });
+  });
+
+  it('tags nothing with a model other than the one accepted', async () => {
+    const first = start();
+    await first.accept();
+    ollama.models = ['qwen3.5:4b', 'llama3.1:latest'];
+    const server = start({ TAGGING_MODEL: 'llama3.1' });
+    await server.save(trade('t1'));
+    await server.tagging.pass();
+    expect(ollama.requests).toHaveLength(0);
+    expect((await server.tagging.status()).problem).toMatchObject({ kind: 'unchecked', message: expect.stringContaining('llama3.1') });
+    await server.accept('llama3.1');
+    expect(await server.shown('t1')).toEqual(['entry:supply(ai)']);
+  });
+});
+
+describe('tags of notes that are gone', () => {
+  it('go while a long pass is still under way', async () => {
+    const server = start();
+    await server.save(trade('t1'));
+    await server.accept();
+    ollama.requests.length = 0;
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let releaseLast;
+    const heldLast = new Promise((resolve) => { releaseLast = resolve; });
+    ollama.reply = async (note) => {
+      await (note === 'first' ? held : heldLast);
+      return keywordReply(note);
+    };
+    await server.save(trade('t2', { comment: 'first', updatedAt: '2026-12-27T03:00:00.000Z' }), trade('t3', { comment: 'last' }));
+    const passing = server.tagging.pass();
+    await vi.waitFor(() => expect(ollama.requests).toHaveLength(1));
+    await server.save(trade('t1', { comment: '' }));
+    release();
+    await vi.waitFor(() => expect(ollama.requests).toHaveLength(2));
+    expect(await server.shown('t1')).toEqual([]);
+    releaseLast();
+    await passing;
+  });
+
+  it('go also when this server never tagged the note, as after an import', async () => {
+    const server = start();
+    await server.accept();
+    await server.tags.save('a', { uid: 'a', side: 'entry', name: 'Supply', createdAt: '2026-12-27' });
+    await server.tags.save('h', { uid: 'h', side: 'entry', name: 'by me', createdAt: '2026-12-27' });
+    await server.save(trade('t1', { comment: '' }));
+    await server.backtests.saveTradeTags('t1', { uid: 't1', tags: [{ tag: 'a', by: 'ai', from: ['entry:'] }, { tag: 'h', by: 'hand' }], removed: [] });
+    await server.tagging.pass();
+    expect(await server.shown('t1')).toEqual(['entry:by me(hand)']);
   });
 });
 

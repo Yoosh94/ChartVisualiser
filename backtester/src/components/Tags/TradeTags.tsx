@@ -24,7 +24,7 @@ export default function TradeTags({ trade }: { trade: Trade }) {
   const exitAt = exitTagTime(trade);
   const failed = useTagging(s => s.status?.failed[trade.uid]);
   // A note that replay has not reached is not mentioned.
-  const notTagged = failed?.some(n => n.at === undefined || replayTime === undefined || hasHappened(n.at, replayTime));
+  const notTagged = failed?.find(n => n.at === undefined || replayTime === undefined || hasHappened(n.at, replayTime));
 
   const change = async (what: TagChange) => {
     setSaving(true);
@@ -62,7 +62,7 @@ export default function TradeTags({ trade }: { trade: Trade }) {
       })}
       {notTagged && (
         <div style={{ color: '#fbbf24', fontSize: 11, marginBottom: 4 }}>
-          A note on this trade was not tagged.{' '}
+          A note on this trade was not tagged{notTagged.error ? `: ${notTagged.error}` : ''}.{' '}
           <button onClick={() => void useTagging.getState().retry(trade.uid)}
             style={{ background: 'none', border: 'none', color: '#4a9eff', cursor: 'pointer', fontSize: 11, padding: 0 }}>
             Retry

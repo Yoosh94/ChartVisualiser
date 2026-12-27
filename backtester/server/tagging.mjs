@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { DEFAULT_URL, chat, checkModel, localModels, settingsProblem } from './ollama.mjs';
+import { DEFAULT_URL, REPLY_MS, Unavailable, chat, checkModel, localModels, settingsProblem } from './ollama.mjs';
 import { safeName } from './docStore.mjs';
 import { REPLY_FORMAT, notesOf, readReply, tagRequest, withAiTags } from './tagNotes.mjs';
 import { SAMPLE_NOTES } from './sampleNotes.mjs';
@@ -17,6 +17,8 @@ import { SAMPLE_NOTES } from './sampleNotes.mjs';
 export const DEFAULT_MODEL = 'qwen3.5:4b';
 export const ATTEMPTS = 3;
 const CHECK_NOTES = 20;
+/** Asked after a failed request, to tell a model that cannot answer from a note that cannot be answered. */
+const PROBE_NOTE = 'test';
 
 /** The request cannot be met as things are. `status` is the HTTP answer. */
 export class Refused extends Error {
@@ -38,9 +40,9 @@ export class Refused extends Error {
  *   env?: Record<string, string | undefined>,
  *   log?: Pick<Console, 'log' | 'warn'>,
  * }} options `ready` resolves once the saved trades can be read as they are; `write` keeps changes out of a
- *   backup under way
+ *   backup under way; `replyMs` is how long a reply is waited for
  */
-export function createTagging({ fileOf, store, trades, backtests, tags, write, ready, env = process.env, log = console }) {
+export function createTagging({ fileOf, store, trades, backtests, tags, write, ready, env = process.env, log = console, replyMs = REPLY_MS }) {
   const url = env.TAGGING_OLLAMA_URL?.trim() || DEFAULT_URL;
   const envModel = env.TAGGING_MODEL?.trim() || null;
   const acceptedFile = fileOf('tagging', 'accepted');
@@ -51,6 +53,12 @@ export function createTagging({ fileOf, store, trades, backtests, tags, write, r
     // Not accepted yet.
   }
   const model = () => envModel ?? accepted?.model ?? DEFAULT_MODEL;
+  const bare = (name) => name.replace(/:latest$/, '');
+  /** Why the model in use may not tag although tagging was accepted, or null. */
+  const unchecked = () => (accepted && bare(accepted.model) !== bare(model())
+    ? { kind: 'unchecked', message: `The model "${model()}" has not been checked, so no note is tagged. Run the check with it and accept its tags.` }
+    : null);
+  const ask = (name, side, text, existing) => chat(url, name, tagRequest(side, text, existing), REPLY_FORMAT, replyMs);
 
   let states = null;       // trade uid -> { parts: { key: { hash } | { tried, attempts } } }
   let loading = null;
@@ -104,7 +112,7 @@ export function createTagging({ fileOf, store, trades, backtests, tags, write, r
       for (const note of notes) {
         const part = parts[note.key];
         if (part?.hash === note.hash) continue;
-        if (hasFailed(part, note)) (failed[trade.uid] ??= []).push({ side: note.side, ...(note.at !== undefined && { at: note.at }) });
+        if (hasFailed(part, note)) (failed[trade.uid] ??= []).push({ side: note.side, ...(note.at !== undefined && { at: note.at }), error: part.error });
         else pending.push({ uid: trade.uid, ...note });
       }
     }
@@ -138,15 +146,24 @@ export function createTagging({ fileOf, store, trades, backtests, tags, write, r
     });
   }
 
-  /** Keep what came of one note: its tag names, or null for a try that failed. A reply about a note that
+  /** AI tags from notes a trade no longer has, also where this server never tagged them (an import). */
+  async function dropStrays() {
+    for (const trade of live()) {
+      const from = await store.read(fileOf('trade-tags', trade.uid), (record) => record?.tags.flatMap((t) => t.from ?? []) ?? []);
+      const notes = new Set(notesOf(trade).map((n) => n.key));
+      for (const key of new Set(from)) if (!notes.has(key)) await drop({ uid: trade.uid, key });
+    }
+  }
+
+  /** Keep what came of one note: its tag names, or why a try failed. A reply about a note that
    *  has changed or gone meanwhile is left alone. */
-  async function keep(job, names) {
+  async function keep(job, { names, error }) {
     await inTurnOf(job.uid, async (trade) => {
       if (notesOf(trade).find((n) => n.key === job.key)?.hash !== job.hash) return;
       const part = states.get(trade.uid)?.parts[job.key];
-      if (names === null) {
+      if (error !== undefined) {
         await setTags(trade, job.key, []);   // tags of the text before do not describe this one
-        await setState(trade, job.key, { tried: job.hash, attempts: (part?.tried === job.hash ? part.attempts : 0) + 1 });
+        await setState(trade, job.key, { tried: job.hash, attempts: (part?.tried === job.hash ? part.attempts : 0) + 1, error });
         return;
       }
       const { uids, created } = await tags.ensure(job.side, names);
@@ -167,30 +184,37 @@ export function createTagging({ fileOf, store, trades, backtests, tags, write, r
   async function doPass() {
     if (!accepted) return;
     await load();
-    for (const gone of work().gone) await drop(gone);
+    await dropStrays();
     const tried = new Set();   // one try each a pass, so that a failing note does not hold up the rest
     for (;;) {
+      // Looked at again after each reply, so that tags of an emptied note do not wait for the pass to end.
+      for (const gone of work().gone) await drop(gone);
+      if (unchecked()) return;
       const job = work().pending.find((j) => !tried.has(`${j.uid}/${j.key}/${j.hash}`));
       if (!job) break;
       tried.add(`${job.uid}/${job.key}/${job.hash}`);
       const current = model();
-      let names = null;
+      let result;
       try {
         await checkModel(url, current);
-        names = readReply(await chat(url, current, tagRequest(job.side, job.text, await namesOfSide(job.side)), REPLY_FORMAT));
+        result = { names: readReply(await ask(current, job.side, job.text, await namesOfSide(job.side))) };
       } catch (e) {
-        // A try only counts while Ollama and the model are there.
-        try {
-          await checkModel(url, current);
-        } catch (away) {
-          report(away);
-          return;
+        if (e instanceof Unavailable) {
+          if (e.kind === 'busy') return report(e);
+          // A try only counts while the model still answers something else.
+          try {
+            await checkModel(url, current);
+            await ask(current, 'entry', PROBE_NOTE, []);
+          } catch (away) {
+            return report(away);
+          }
         }
         log.warn(`[tagging] a note was not tagged: ${e.message}`);
+        result = { error: e.message };
       }
       problem = null;
       lastWarned = '';
-      await keep(job, names);
+      await keep(job, result);
     }
     if (work().pending.length === 0) problem = null;
   }
@@ -222,7 +246,7 @@ export function createTagging({ fileOf, store, trades, backtests, tags, write, r
     for (const item of run.items) {
       try {
         await checkModel(url, run.model);
-        item.tags = readReply(await chat(url, run.model, tagRequest(item.side, item.text, offered[item.side]), REPLY_FORMAT));
+        item.tags = readReply(await ask(run.model, item.side, item.text, offered[item.side]));
         for (const name of item.tags) {
           if (!offered[item.side].some((n) => n.toLowerCase() === name.toLowerCase())) offered[item.side].push(name);
         }
@@ -317,7 +341,7 @@ export function createTagging({ fileOf, store, trades, backtests, tags, write, r
       return {
         accepted: accepted !== null, model: model(), envModel,
         // A refused setting is said at once. Anything else only matters while notes wait.
-        problem: settingsProblem(url, model()) ?? (waiting > 0 ? problem : null),
+        problem: settingsProblem(url, model()) ?? unchecked() ?? (waiting > 0 ? problem : null),
         waiting, failed, version: `${instance}-${changes}`,
       };
     },

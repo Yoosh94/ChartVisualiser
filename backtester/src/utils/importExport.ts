@@ -168,7 +168,7 @@ export async function importAllData(file: ImportFile, markScreenshotted: MarkScr
     }
     added++;
     // One that fails is tried again and shown, as any other save, and the rest of the file is still added.
-    for (const record of records) await serverSaveVersioned(TRADE_TAGS, record.uid, record);
+    for (const record of records) await serverSaveVersioned(TRADE_TAGS, record.uid, record, true);
     // Those saved now are marked together; one that has to be tried again is marked when it gets there.
     let savedNow: string[] | null = [];
     for (const [tradeUid, shots] of shotsOf) {

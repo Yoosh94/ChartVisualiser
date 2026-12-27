@@ -15,7 +15,7 @@ export interface TaggingStatus {
   /** Notes waiting to be tagged. */
   waiting: number;
   /** Notes given up on, by trade uid. */
-  failed: Record<string, { side: TagSide; at?: number }[]>;
+  failed: Record<string, { side: TagSide; at?: number; error?: string }[]>;
   /** Changes whenever tagging has changed a tag or a trade's tags. */
   version: string;
 }

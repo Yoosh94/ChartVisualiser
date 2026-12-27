@@ -63,3 +63,12 @@ Paths are relative to `backtester/`. "Test" is `server/tagging.test.mjs`. "Live"
 - Once accepted, tagging can be stopped only by stopping Ollama. There is no off switch.
 - Changing the model does not tag old notes again.
 - `STORE_VERSION` is 11.
+
+## Review fixes
+
+- An import's tags, and a hand change to a trade's tags, are saved from the copy they were built from, so a list load in between no longer makes them overwrite the tagger's tags.
+- A 503, or a failed or timed-out request after which the model also fails a tiny test request (the note "test"), counts no try: the pass stops and says why. If the test request is answered, the try counts against that note, so one bad note is given up after three tries. The last error is shown beside "not tagged".
+- Nothing is tagged while the model in use differs from the accepted one.
+- Tags of emptied notes go after each reply during a pass, also tags that came with an import.
+- Creating a tag that was just made elsewhere uses that tag.
+- Checked with the fake Ollama only.

@@ -4,7 +4,7 @@
 
 import { create } from 'zustand';
 import type { Tag, TagSide, Trade, TradeTags } from '../types';
-import { cleanTagName, tagNameProblem, withTagChange } from '../../server/tagRules.mjs';
+import { cleanTagName, tagNameProblem, tagNamed, withTagChange } from '../../server/tagRules.mjs';
 import { whenBacktestSaved } from './backtestStore';
 import { serverListVersioned, serverLoadVersioned, serverPutVersionedOnce } from './serverStore';
 import type { TradeTagsByTrade } from './tags';
@@ -80,7 +80,11 @@ export const useTags = create<TagState>((set, get) => {
         set({ error: problem });
         return false;
       }
-      return saveTag({ uid: newTagUid(), side, name: cleanTagName(name), createdAt: new Date() });
+      if (await saveTag({ uid: newTagUid(), side, name: cleanTagName(name), createdAt: new Date() })) return true;
+      // The tagger may have just made it. The failed save loaded the list, so it is here then.
+      if (!tagNamed(get().tags, side, name)) return false;
+      set({ error: null });
+      return true;
     },
 
     renameTag: async (uid, name) => {
@@ -104,15 +108,15 @@ export const useTags = create<TagState>((set, get) => {
       // The server must have the trade first.
       if (trade.backtestUid && !(await whenBacktestSaved(trade.backtestUid))) return fail(NOT_SAVED);
       for (let tries = 0; tries < TRIES; tries++) {
-        let current: TradeTags | null;
+        let current: (TradeTags & { revision?: number }) | null;
         try {
-          current = await serverLoadVersioned<TradeTags>(TRADE_TAGS, trade.uid);
+          current = await serverLoadVersioned<TradeTags & { revision?: number }>(TRADE_TAGS, trade.uid);
         } catch {
           break;
         }
         const record = withTagChange(
           current ?? { uid: trade.uid, backtestUid: trade.backtestUid, tags: [], removed: [] }, change);
-        const outcome = await serverPutVersionedOnce(TRADE_TAGS, trade.uid, record);
+        const outcome = await serverPutVersionedOnce(TRADE_TAGS, trade.uid, record, current?.revision ?? 0);
         if (outcome === 'deleted') return fail(TRADE_GONE);
         if (outcome === 'failed') break;
         if (outcome === 'saved') {

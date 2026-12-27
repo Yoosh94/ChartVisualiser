@@ -43,19 +43,21 @@ export default function TaggingPanel() {
   const names = [...new Set([status.model, ...(check?.models ?? []).map(m => m.replace(/:latest$/, ''))])];
   const model = chosen || status.model;
   const failed = Object.values(status.failed).reduce((n, notes) => n + notes.length, 0);
+  const lastError = Object.values(status.failed).flat().at(-1)?.error;
+  const unchecked = status.problem?.kind === 'unchecked';
   const problem = error ?? status.problem?.message ?? latest?.problem ?? check?.problem;
 
   return (
     <section aria-label="Tags from notes" style={{ borderTop: '1px solid #333', marginTop: 12, paddingTop: 12, fontSize: 12 }}>
       <h3 style={{ fontSize: 13, margin: '0 0 6px' }}>Tags from notes</h3>
       <p style={{ margin: '0 0 8px', color: '#bbb' }}>
-        {status.accepted
+        {status.accepted && !unchecked
           ? `On, with ${status.model}. ${status.waiting === 0 ? 'No note is waiting.' : `${status.waiting} ${status.waiting === 1 ? 'note is' : 'notes are'} waiting to be tagged.`}`
-          : 'Off. No trade is tagged until you have checked the tags for 20 notes and accepted them. The check adds nothing to your tags or trades.'}
+          : unchecked ? 'Paused.' : 'Off. No trade is tagged until you have checked the tags for 20 notes and accepted them. The check adds nothing to your tags or trades.'}
       </p>
       {failed > 0 && (
         <p style={{ margin: '0 0 8px', color: '#fbbf24' }}>
-          {failed} {failed === 1 ? 'note was' : 'notes were'} not tagged after three tries.{' '}
+          {failed} {failed === 1 ? 'note was' : 'notes were'} not tagged after three tries{lastError ? ` (last error: ${lastError})` : ''}.{' '}
           <button style={button} onClick={() => void useTagging.getState().retry()}>Retry all</button>
         </p>
       )}
