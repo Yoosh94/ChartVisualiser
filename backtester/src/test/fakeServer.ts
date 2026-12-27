@@ -63,7 +63,7 @@ export class FakeServer {
     await this.delay?.(url, init);
     if (this.down) throw new TypeError('fetch failed');
     const reply = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => JSON.parse(JSON.stringify(body)) });
-    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 6 } : { ok: true, storeVersion: 10, backupError: null });
+    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 6 } : { ok: true, storeVersion: 11, backupError: null });
     if (url === '/api/old-tags/remove') {
       if (this.oldTagsFail) return reply({ error: 'the backup failed (no space)', started: false }, 500);
       this.oldTagRemovals.push({ ...JSON.parse(String(init!.body)) as { names: Record<string, string[]> }, backups: this.backups.length });

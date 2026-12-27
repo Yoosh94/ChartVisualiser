@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useTags } from '../../utils/tagStore';
+import TaggingPanel from './TaggingPanel';
 import type { TagSide } from '../../types';
 
 const input: CSSProperties = {
@@ -86,6 +87,7 @@ export default function TagManager() {
           <Column side="entry" />
           <Column side="exit" />
         </div>
+        <TaggingPanel />
       </div>
     </div>
   );

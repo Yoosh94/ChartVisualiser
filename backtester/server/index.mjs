@@ -17,6 +17,7 @@ import { createConversion } from './conversion.mjs';
 import { createDocIndex } from './docIndex.mjs';
 import { createDocStore, safeName } from './docStore.mjs';
 import { RemovalFailed, createOldTags } from './oldTags.mjs';
+import { createTagging, Refused } from './tagging.mjs';
 import { createTags } from './tags.mjs';
 import { parseTradeQuery, queryTrades } from './tradeQuery.mjs';
 import { CHARTS, createScreenshotStore, versionTag } from './screenshots.mjs';
@@ -34,6 +35,10 @@ const docPath = (collection, key) => path.join(DATA_DIR, safeName(collection), s
 // Collections whose only saved copy is here. Each document carries a revision number, and a save made
 // from an older revision is refused (409).
 const VERSIONED = new Set(['playbooks', 'backtests', 'backtest-drawings', 'emas', 'reminders', 'tags', 'trade-tags']);
+/** Written by the server only (tagging.mjs). */
+const SERVER_ONLY = new Set(['tag-notes', 'tagging']);
+/** How often waiting notes are looked for, besides after each save of a backtest. */
+const TAGGING_EVERY_MS = 5_000;
 const store = createDocStore();
 /** Every change to saved data goes through `gate.write`, so that none is made during a backup. */
 const gate = createGate();
@@ -47,7 +52,7 @@ const backup = createBackups({
 });
 
 /** Raised when the app depends on something new here, so it can say that an older server is running. */
-const STORE_VERSION = 10;   // keep in step with src/utils/serverStatus.ts
+const STORE_VERSION = 11;   // keep in step with src/utils/serverStatus.ts
 
 // Trades are listed on every page load and paged through by the trade list, so that collection is
 // held in memory (docIndex.mjs). Every other collection is still read from disk per request.
@@ -64,6 +69,14 @@ const tags = createTags({ fileOf: docPath, store });
 const screenshots = createScreenshotStore((uid) => docPath('trade-screenshots', uid));
 const conversion = createConversion({
   fileOf: docPath, store, trades: tradesIndex, backtests, backup, write: (run) => gate.write(run),
+});
+
+const tagging = createTagging({
+  fileOf: docPath, store, trades: tradesIndex, backtests, tags, write: (run) => gate.write(run),
+  ready: async () => {
+    await conversion.ensure();
+    await gate.write(() => backtests.settle());
+  },
 });
 
 // ---- Provider resolution -------------------------------------------------
@@ -299,13 +312,17 @@ app.get('/api/store/:collection/:key', async (req, res) => {
 
 app.delete('/api/store/:collection/:key', async (req, res) => {
   const { collection, key } = req.params;
+  if (SERVER_ONLY.has(safeName(collection).toLowerCase())) return res.status(409).json({ error: 'only the server writes this' });
   if (['backtests', 'tags'].includes(safeName(collection))) return res.status(409).json({ error: 'save it with deletedAt instead' });
   try {
     await gate.write(async () => {
       if (isTrades(collection)) await store.read(docPath(collection, key), looseTradeOnly(req));
       await store.remove(docPath(collection, key));
       indexFor(collection)?.remove(safeName(key));
-      if (isTrades(collection)) await store.remove(docPath('trade-tags', key));
+      if (isTrades(collection)) {
+        await store.remove(docPath('trade-tags', key));
+        await store.remove(docPath('tag-notes', key));
+      }
     });
     res.json({ ok: true });
   } catch (e) {
@@ -317,6 +334,7 @@ app.delete('/api/store/:collection/:key', async (req, res) => {
 
 app.put('/api/store/:collection/:key', async (req, res) => {
   const { collection, key } = req.params;
+  if (SERVER_ONLY.has(safeName(collection).toLowerCase())) return res.status(409).json({ error: 'only the server writes this' });
   try {
     const versioned = VERSIONED.has(safeName(collection));
     const saved = await gate.write(async () => {
@@ -337,6 +355,7 @@ app.put('/api/store/:collection/:key', async (req, res) => {
       return result;
     });
     if (saved.refused) return res.status(409).json({ error: 'outdated', current: saved.current });
+    if (safeName(collection) === 'backtests') void tagging.pass();   // after the answer: saving comes first
     res.json(versioned ? { ok: true, revision: saved.doc.revision } : { ok: true });
   } catch (e) {
     if (e instanceof InBacktest) return res.status(409).json({ error: 'belongs to a backtest' });
@@ -346,6 +365,28 @@ app.put('/api/store/:collection/:key', async (req, res) => {
     res.status(500).json({ error: String(e?.message || e) });
   }
 });
+
+// ---- Tagging routes ------------------------------------------------------
+// GET  /api/tagging                 -> { accepted, model, envModel, problem, waiting, failed, version }
+// GET  /api/tagging/check           -> { running, models, problem, runs }: the checks of 20 notes so far
+// POST /api/tagging/check { model } -> start a check. Its tags are added to no list and no trade
+// POST /api/tagging/accept { model } -> from now on, tag every trade with that model
+// POST /api/tagging/retry { tradeUid? } -> try again the notes given up on
+const taggingRoute = (run) => async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json((await run(req.body ?? {})) ?? { ok: true });
+  } catch (e) {
+    if (e instanceof Refused) return res.status(e.status).json({ error: e.message });
+    console.error('tagging error:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e) });
+  }
+};
+app.get('/api/tagging', taggingRoute(() => tagging.status()));
+app.get('/api/tagging/check', taggingRoute(() => tagging.check()));
+app.post('/api/tagging/check', taggingRoute(({ model }) => tagging.startCheck(model)));
+app.post('/api/tagging/accept', taggingRoute(({ model }) => tagging.accept(model)));
+app.post('/api/tagging/retry', taggingRoute(({ tradeUid }) => tagging.retry(tradeUid)));
 
 // ---- Backtest + backup routes --------------------------------------------
 // GET  /api/backtests/:uid -> { backtest, trades } as of the same save, with its { drawings }, or 404.
@@ -455,6 +496,9 @@ app.listen(PORT, (e) => {
   }
   void backup.start();
   conversion.ensure().catch(() => {});   // recovers unfinished saves first; says itself what went wrong
+  if (tagging.refusedSetting) console.warn(`[tagging] ${tagging.refusedSetting.message}`);
+  setInterval(() => void tagging.pass(), TAGGING_EVERY_MS).unref();
+  void tagging.pass();
   console.log(`AI proxy listening on http://localhost:${PORT}`);
   console.log(`Document store at ${DATA_DIR}`);
   tradesIndex.ready.then(() => {

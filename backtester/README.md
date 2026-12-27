@@ -132,6 +132,18 @@ Click **Playbook** in the toolbar to open the playbook manager:
 - **Export** playbooks and backtests, with their trades, as JSON. Screenshots are not in the file
 - **Import** an exported file. Each backtest in it is added as a new copy; trades without a backtest are left out
 
+## Tags from Notes
+
+A model in [Ollama](https://ollama.com/download), running on your computer, can tag each trade from its notes: entry tags from the entry note and the notes on additions, exit tags from the exit notes. Each note is sent by itself, so entry tags never see how the trade ended. Notes are not sent anywhere else: cloud models and addresses on other computers are refused.
+
+1. Install Ollama and a model: `ollama pull qwen3.5:4b`
+2. Click **Tags** in the toolbar, and under **Tags from notes** click **Check 20 notes**. It uses your newest notes, made up to 20 with sample notes, and adds nothing to your tags or trades. To compare, choose another installed model and check again
+3. If the tags are good enough, click **Tags are good: tag my trades with ...**. From then on every trade with a note is tagged, old ones too, and a note is tagged again when you change it
+
+Trades and notes are saved without waiting. While Ollama is off or the model is missing, the app says so and tags the waiting notes later. A note that fails three times is marked on its trade, with **Retry**. Tags you add by hand stay, and a tag you remove does not come back.
+
+Settings are in `.env.example`: `TAGGING_MODEL` and `TAGGING_OLLAMA_URL`.
+
 ## Keyboard Shortcuts
 
 | Key | Action |
@@ -149,7 +161,7 @@ Shortcuts are disabled when typing in input fields.
 
 ## Data Storage
 
-Playbooks, backtests, their trades, screenshots and drawings, and each instrument's EMAs are stored by the local server only, in `server/data/`. The tag list and each trade's tags are stored there too. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
+Playbooks, backtests, their trades, screenshots and drawings, and each instrument's EMAs are stored by the local server only, in `server/data/`. The tag list and each trade's tags are stored there too, with what has been tagged from each note. The server backs `server/data/` up once a day to `ChartVisualiser-backups`, beside the repo.
 
 To clear the browser's database, open the browser console (F12) and run:
 

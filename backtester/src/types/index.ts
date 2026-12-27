@@ -43,6 +43,8 @@ export interface TradeTag {
   by: 'hand' | 'ai';
   /** The UTC time of the exit or addition it is about. It is hidden until replay gets there. */
   at?: number;
+  /** AI tags only: the notes that gave it (server/tagNotes.mjs). */
+  from?: string[];
 }
 
 /** The tags of one trade, saved on the server as trade-tags/<trade uid>, apart from the trade. */

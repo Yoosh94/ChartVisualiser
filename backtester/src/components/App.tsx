@@ -14,6 +14,7 @@ import AiPanel from './Ai/AiPanel';
 import ServerNotice from './ServerNotice';
 import TagManager from './Tags/TagManager';
 import { useTags } from '../utils/tagStore';
+import { watchTagging } from '../utils/tagging';
 import { useStore } from '../store/useStore';
 import { sharesFor } from '../utils/chartSizes';
 import { justClosed, openTrades } from '../utils/openTrades';
@@ -151,6 +152,9 @@ export default function App() {
   useEffect(() => watchServer(() => {
     useStore.getState().syncFromServer().catch(() => {});
   }), []);
+
+  // Tags the server makes from notes show up without a reload.
+  useEffect(() => watchTagging(), []);
 
   // Ensure trade panel is visible when backtest is active
   useEffect(() => {

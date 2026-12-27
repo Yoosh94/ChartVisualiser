@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 
 /** Lowest server version this app can save backtests, drawings, EMAs and playbooks to. Keep in step with STORE_VERSION in server/index.mjs. */
-const STORE_VERSION = 10;
+const STORE_VERSION = 11;
 
 export type Connection =
   | 'unknown'

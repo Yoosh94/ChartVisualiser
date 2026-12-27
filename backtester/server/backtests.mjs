@@ -18,10 +18,21 @@ import { TRADE_FORMAT } from './tradeResults.mjs';
 
 const AT_ONCE = 16;
 /** The records kept apart from a trade, under its uid. They go when it does. */
-const OF_A_TRADE = ['trade-screenshots', 'trade-tags'];
+const OF_A_TRADE = ['trade-screenshots', 'trade-tags', 'tag-notes'];
 
 const isTagList = (tags) => Array.isArray(tags) && tags.every((t) => typeof t?.tag === 'string'
-  && (t.by === 'hand' || t.by === 'ai') && (t.at === undefined || Number.isFinite(t.at)));
+  && (t.by === 'hand' || t.by === 'ai') && (t.at === undefined || Number.isFinite(t.at))
+  && (t.from === undefined || (Array.isArray(t.from) && t.from.every((key) => typeof key === 'string'))));
+
+/**
+ * A save that knows of no tags yet, of a trade that only the tagger has tagged (an import does this): both
+ * are kept, so that tagging does not get it refused.
+ */
+function withTheTaggers(current, body) {
+  if (!current?.aiOnly || body.revision) return body;
+  const has = new Set([...body.tags.map((t) => t.tag), ...body.removed]);
+  return { ...body, revision: current.revision, tags: [...body.tags, ...current.tags.filter((t) => !has.has(t.tag))] };
+}
 
 /** The save holds something it may not. */
 export class InvalidSave extends Error {}
@@ -223,7 +234,9 @@ export function createBacktests({ dir, fileOf, store, trades, clean = (trade) =>
         const trade = find();   // again here, because a delete can have had its turn first
         if (!trade) throw new InvalidSave('there is no such trade');
         if (trade.deletedAt) throw new BacktestDeleted(trade);
-        return store.put(fileOf('trade-tags', tradeUid), { ...body, backtestUid: trade.backtestUid }, { versioned: true });
+        const record = { ...body, backtestUid: trade.backtestUid };
+        delete record.aiOnly;
+        return store.put(fileOf('trade-tags', tradeUid), record, { versioned: true, rebase: withTheTaggers });
       };
       const backtestUid = find()?.backtestUid;
       if (!backtestUid) return save();
@@ -231,6 +244,25 @@ export function createBacktests({ dir, fileOf, store, trades, clean = (trade) =>
         refuseDeleted(backtest);
         await finish(backtestUid);
         return save();
+      });
+    },
+
+    /** Use a trade as it is saved now, while no save or delete of its backtest is under way. Resolves to
+     *  null, without using it, when it is gone. */
+    async withTrade(tradeUid, use) {
+      await recover();
+      await loadTrades();
+      const find = () => trades.list().find((t) => t.uid === tradeUid);
+      const run = () => {
+        const trade = find();
+        return trade && !trade.deletedAt ? use(trade) : null;
+      };
+      const backtestUid = find()?.backtestUid;
+      if (!backtestUid) return run();
+      return store.read(fileOfBacktest(backtestUid), async (backtest) => {
+        if (backtest?.deletedAt) return null;
+        await finish(backtestUid);
+        return run();
       });
     },
 

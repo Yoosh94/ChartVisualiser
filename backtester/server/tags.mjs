@@ -3,6 +3,7 @@
 //
 // The tags of a trade are saved by backtests.mjs, which knows whether the trade still exists.
 
+import { randomUUID } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { safeName } from './docStore.mjs';
@@ -42,8 +43,34 @@ export function createTags({ fileOf, store }) {
     });
   }
 
+  /** The uids of the live tags of a side with these names, made where there is none. A name matches
+   *  whatever its letter case and hyphens. */
+  async function findOrCreate(side, names) {
+    const loose = (name) => cleanTagName(name.replace(/[-_]+/g, ' ')).toLowerCase();
+    const here = (await list()).filter((t) => !t.deletedAt && t.side === side);
+    const uids = [];
+    let created = false;
+    for (const name of names) {
+      let tag = here.find((t) => loose(t.name) === loose(name));
+      if (!tag) {
+        tag = { uid: randomUUID(), side, name: cleanTagName(name), createdAt: new Date().toISOString() };
+        await put(tag.uid, tag);
+        here.push(tag);
+        created = true;
+      }
+      uids.push(tag.uid);
+    }
+    return { uids: [...new Set(uids)], created };
+  }
+
   return {
     list,
+    /** In turn with `save`, so that the two cannot make the same tag twice. Resolves to `{ uids, created }`. */
+    ensure(side, names) {
+      const result = last.then(() => findOrCreate(side, names));
+      last = result.catch(() => {});
+      return result;
+    },
     /** Create, rename or delete a tag. Resolves as a versioned `store.put`. */
     save(uid, body) {
       const result = last.then(() => put(uid, body));

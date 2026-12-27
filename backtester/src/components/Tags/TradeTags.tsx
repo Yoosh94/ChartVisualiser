@@ -4,6 +4,8 @@ import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useStore } from '../../store/useStore';
 import { useTags, type TagChange } from '../../utils/tagStore';
+import { useTagging } from '../../utils/tagging';
+import { hasHappened } from '../../utils/tradeAsOf';
 import { exitTagTime, tagsShown } from '../../utils/tags';
 import type { TagSide, Trade } from '../../types';
 
@@ -20,6 +22,9 @@ export default function TradeTags({ trade }: { trade: Trade }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const exitAt = exitTagTime(trade);
+  const failed = useTagging(s => s.status?.failed[trade.uid]);
+  // A note that replay has not reached is not mentioned.
+  const notTagged = failed?.some(n => n.at === undefined || replayTime === undefined || hasHappened(n.at, replayTime));
 
   const change = async (what: TagChange) => {
     setSaving(true);
@@ -55,6 +60,15 @@ export default function TradeTags({ trade }: { trade: Trade }) {
           </div>
         );
       })}
+      {notTagged && (
+        <div style={{ color: '#fbbf24', fontSize: 11, marginBottom: 4 }}>
+          A note on this trade was not tagged.{' '}
+          <button onClick={() => void useTagging.getState().retry(trade.uid)}
+            style={{ background: 'none', border: 'none', color: '#4a9eff', cursor: 'pointer', fontSize: 11, padding: 0 }}>
+            Retry
+          </button>
+        </div>
+      )}
       <button onClick={() => useTags.getState().setManagerOpen(true)}
         style={{ background: 'none', border: 'none', color: '#4a9eff', cursor: 'pointer', fontSize: 10, padding: 0 }}>
         Manage tags
