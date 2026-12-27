@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sharesFor } from '../utils/chartSizes';
-import { db, dbSaveSetting } from '../db/database';
+import { db, dbSaveSetting } from '../test/oldDatabase';
 import { useStore } from './useStore';
 import type { Candle } from '../types';
 

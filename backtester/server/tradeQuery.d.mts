@@ -5,8 +5,6 @@ export type TradeSortKey =
   | 'stopLoss' | 'takeProfit' | 'pnl' | 'maxRR' | 'potentialMaxRR' | 'rMultiple' | 'duration'
   | 'playbookName' | 'closeReason';
 
-export type TagGroup = 'pattern' | 'entryZone' | 'exitZone' | 'interaction';
-
 export interface TradeQuery {
   /** 'closed' (default) | 'active' | 'pending' | 'cancelled' | 'all' */
   status: string;
@@ -22,8 +20,6 @@ export interface TradeQuery {
   /** YYYY-MM-DD bounds on backtestDate, inclusive; '' = open-ended */
   from: string;
   to: string;
-  /** Tag ids per group: any of them within a group, and every non-empty group must match. */
-  tags: Record<TagGroup, string[]>;
   sort: TradeSortKey;
   dir: 'asc' | 'desc';
   /** 1-based */
@@ -33,7 +29,7 @@ export interface TradeQuery {
 }
 
 export type TradeQueryInput =
-  | (Partial<Omit<TradeQuery, 'tags'>> & { tags?: Partial<Record<TagGroup, string[]>> })
+  | Partial<TradeQuery>
   | Record<string, string | string[] | number | undefined>;
 
 export interface TradeListSummary {
@@ -60,13 +56,6 @@ export interface TradePage<T> {
 export declare const DEFAULT_PAGE_SIZE: number;
 export declare const MAX_PAGE_SIZE: number;
 export declare const SORT_KEYS: readonly TradeSortKey[];
-export declare const TAG_GROUPS: {
-  readonly pattern: 'patternTags';
-  readonly entryZone: 'entryZoneTags';
-  readonly exitZone: 'exitZoneTags';
-  readonly interaction: 'interactionTags';
-};
-
 export declare function normalizePlaybookName(name: string | null | undefined): string;
 export declare function isLiveTrade(t: unknown): boolean;
 export declare function parseTradeQuery(params?: TradeQueryInput): TradeQuery;

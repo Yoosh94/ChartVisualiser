@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BacktestList from '../components/Backtest/BacktestList';
 import ServerNotice from '../components/ServerNotice';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { makeBacktest } from '../test/backtests';
 import { FakeServer } from '../test/fakeServer';
 import type { ChartLine } from '../types';

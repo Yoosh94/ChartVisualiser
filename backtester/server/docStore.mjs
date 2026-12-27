@@ -75,14 +75,16 @@ export function createDocStore() {
      * and the document is written with the next one. Any other save changes nothing and resolves to
      * `{ refused: true, current }`.
      *
+     * `rebase` can bring the body up to date with the document on disk before anything is checked.
      * `before` runs ahead of the save, with the document on disk; if it throws, nothing is saved, and if
      * it resolves to false, the save is refused in the same way.
      * `after` runs once the document is saved. No other save of the document runs in between.
      */
-    put(file, body, { versioned = false, before, after } = {}) {
+    put(file, body, { versioned = false, rebase, before, after } = {}) {
       return inTurn(file, async () => {
         let doc = body ?? null;
         const current = versioned || before ? await readDoc(file) : null;
+        if (rebase) doc = rebase(current, doc);
         if (await before?.(current) === false) return { refused: true, current };
         if (versioned) {
           // `after` names saves the page had sent without an answer. If the last save is one of them, this
@@ -98,6 +100,22 @@ export function createDocStore() {
         const saved = { doc: JSON.parse(text), text };
         await after?.(saved.doc);
         return saved;
+      });
+    },
+
+    /**
+     * Change a document from what is on disk, with no other save in between, and give it the next revision.
+     * `change` gets the document (null when there is none) and returns the new one, or undefined to leave
+     * it. Resolves to the document written, or null.
+     */
+    update(file, change) {
+      return inTurn(file, async () => {
+        const current = await readDoc(file);
+        const next = change(current);
+        if (next === undefined) return null;
+        const doc = { ...next, revision: revisionOf(current) + 1 };
+        await writeAtomic(file, JSON.stringify(doc));
+        return doc;
       });
     },
 

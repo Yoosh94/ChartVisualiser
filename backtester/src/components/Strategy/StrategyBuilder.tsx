@@ -1,13 +1,14 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import type { CSSProperties } from 'react';
 import { playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import { loadSavedTrades } from '../../utils/backtestStore';
 import { useServerStatus } from '../../utils/serverStatus';
-import { filterTradesByTags, calculatePlaybookStats } from '../../utils/tradeCalculations';
+import { calculatePlaybookStats } from '../../utils/tradeCalculations';
 import { groupTradesByEntrySlot, formatSlot, formatSlotRange, SLOT_MINUTES } from '../../utils/entryTimeStats';
 import { groupTradesBySymbol, symbolsIn } from '../../utils/tradeBuckets';
-import { buildTagFilterOptions } from '../../utils/tagOptions';
+import { useTags } from '../../utils/tagStore';
+import { breakdownByTag, filterByTags } from '../../utils/tags';
 import type { Trade, PlaybookStats } from '../../types';
 
 // ============================================================
@@ -100,9 +101,7 @@ function formatDuration(seconds: number): string {
 export default function StrategyBuilder() {
   const {
     showStrategyBuilder, setShowStrategyBuilder,
-    tagDefinitions,
     playbooks, loadPlaybooks,
-    addTagDefinition,
     displayTimezoneName, displayTimezoneZone,
   } = useStore();
 
@@ -112,26 +111,17 @@ export default function StrategyBuilder() {
   const connection = useServerStatus(s => s.connection);
   const [selectedPlaybook, setSelectedPlaybook] = useState<string>('all'); // 'all' | 'none' | playbook uid
   const [selectedSymbol, setSelectedSymbol] = useState<string>('all');     // 'all' | instrument symbol
-  const [selectedPatterns, setSelectedPatterns] = useState<string[]>([]);
-  const [selectedEntryZones, setSelectedEntryZones] = useState<string[]>([]);
-  const [selectedExitZones, setSelectedExitZones] = useState<string[]>([]);
-  const [selectedInteractions, setSelectedInteractions] = useState<string[]>([]);
+  const tags = useTags(s => s.tags);
+  const tradeTags = useTags(s => s.tradeTags);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  // A tag deleted meanwhile no longer filters.
+  const chosen = useMemo(() => tags.filter(t => selectedTags.includes(t.uid)), [tags, selectedTags]);
 
-  const [showNewEntryZoneInput, setShowNewEntryZoneInput] = useState(false);
-  const [newEntryZoneName, setNewEntryZoneName] = useState('');
-  const [showNewExitZoneInput, setShowNewExitZoneInput] = useState(false);
-  const [newExitZoneName, setNewExitZoneName] = useState('');
-  const [showNewPatternInput, setShowNewPatternInput] = useState(false);
-  const [newPatternName, setNewPatternName] = useState('');
-  const [showNewInteractionInput, setShowNewInteractionInput] = useState(false);
-  const [newInteractionName, setNewInteractionName] = useState('');
-
-  // Load all trades + playbooks when opened, and refresh the tag definitions so every tag the
-  // trades use can be filtered on (tags added on the server since page load included).
+  // Load the playbooks and tags when opened, those of the other window included.
   useEffect(() => {
     if (showStrategyBuilder) {
       loadPlaybooks();
-      useStore.getState().syncTagDefinitionsFromServer().catch(() => {});
+      void useTags.getState().load();
     }
   }, [showStrategyBuilder, loadPlaybooks]);
 
@@ -140,12 +130,11 @@ export default function StrategyBuilder() {
     if (showStrategyBuilder) void loadSavedTrades().then(setSaved);
   }, [showStrategyBuilder, connection]);
 
-  const toggleTag = useCallback((_list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
-    setList(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
+  const toggleTag = useCallback((uid: string) => {
+    setSelectedTags(prev => prev.includes(uid) ? prev.filter(t => t !== uid) : [...prev, uid]);
   }, []);
 
-  const hasAnyTagFilter = selectedPatterns.length > 0 || selectedEntryZones.length > 0
-    || selectedExitZones.length > 0 || selectedInteractions.length > 0;
+  const hasAnyTagFilter = chosen.length > 0;
   const hasPlaybookFilter = selectedPlaybook !== 'all';
   const hasSymbolFilter = selectedSymbol !== 'all';
   const hasAnyFilter = hasAnyTagFilter || hasPlaybookFilter || hasSymbolFilter;
@@ -160,14 +149,8 @@ export default function StrategyBuilder() {
     } else if (selectedPlaybook !== 'all') {
       base = base.filter(t => playbookOf(t, playbooks)?.uid === selectedPlaybook);
     }
-    if (!hasAnyTagFilter) return base;
-    return filterTradesByTags(base, {
-      patternTags: selectedPatterns.length > 0 ? selectedPatterns : undefined,
-      entryZoneTags: selectedEntryZones.length > 0 ? selectedEntryZones : undefined,
-      exitZoneTags: selectedExitZones.length > 0 ? selectedExitZones : undefined,
-      interactionTags: selectedInteractions.length > 0 ? selectedInteractions : undefined,
-    });
-  }, [allTrades, playbooks, selectedPlaybook, hasAnyTagFilter, selectedPatterns, selectedEntryZones, selectedExitZones, selectedInteractions]);
+    return filterByTags(base, tradeTags, chosen.map(t => t.uid));
+  }, [allTrades, playbooks, selectedPlaybook, tradeTags, chosen]);
 
   // Everything except the ticker breakdown works off the instrument-filtered set.
   const filteredTrades = useMemo(
@@ -180,9 +163,6 @@ export default function StrategyBuilder() {
   /** Instruments to offer in the picker — every one present in the data. */
   const availableSymbols = useMemo(() => symbolsIn(allTrades), [allTrades]);
 
-  /** Tags each filter group offers: every defined tag plus any tag the trades carry (see tagOptions.ts). */
-  const tagOptions = useMemo(() => buildTagFilterOptions(allTrades, tagDefinitions), [allTrades, tagDefinitions]);
-
   /** Per-instrument scoreboard for the current playbook/tag selection. */
   const bySymbol = useMemo(() => groupTradesBySymbol(tradesBeforeSymbol), [tradesBeforeSymbol]);
 
@@ -192,6 +172,11 @@ export default function StrategyBuilder() {
     if (closed.length === 0) return null;
     return calculatePlaybookStats('all', 'Strategy', filteredTrades);
   }, [filteredTrades]);
+
+  const breakdowns = useMemo(
+    () => (['entry', 'exit'] as const).map(side => ({ side, rows: breakdownByTag(filteredTrades, tradeTags, tags, side) })),
+    [filteredTrades, tradeTags, tags],
+  );
 
   // Entry-time breakdown in half-hour slots, bucketed in whichever zone the TZ picker is on.
   const slots = useMemo(
@@ -205,10 +190,7 @@ export default function StrategyBuilder() {
   const clearAll = () => {
     setSelectedPlaybook('all');
     setSelectedSymbol('all');
-    setSelectedPatterns([]);
-    setSelectedEntryZones([]);
-    setSelectedExitZones([]);
-    setSelectedInteractions([]);
+    setSelectedTags([]);
   };
 
   if (!showStrategyBuilder) return null;
@@ -293,193 +275,27 @@ export default function StrategyBuilder() {
 
           {/* Tag Selection */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 24 }}>
-            {/* Entry Zone Tags */}
-            <div style={{ background: C.inputBg, borderRadius: 6, padding: 12, border: `1px solid ${C.border}` }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: C.green }}>Entry Zone Tags</span>
-                <button onClick={() => setShowNewEntryZoneInput(!showNewEntryZoneInput)}
-                  style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 10, padding: 0 }}>
-                  {showNewEntryZoneInput ? 'done' : '+ new'}
-                </button>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {tagOptions.entryZone.map(tag => (
-                  <button key={tag.id}
-                    onClick={() => toggleTag(selectedEntryZones, setSelectedEntryZones, tag.id)}
-                    style={tagBtn(selectedEntryZones.includes(tag.id), tag.color)}>
-                    {tag.name}
-                  </button>
-                ))}
-                {tagOptions.entryZone.length === 0 && (
-                  <span style={{ fontSize: 11, color: C.muted, fontStyle: 'italic' }}>No zone tags defined</span>
-                )}
-              </div>
-              {showNewEntryZoneInput && (
-                <div style={{ display: 'flex', gap: 3, marginTop: 6 }}>
-                  <input type="text" value={newEntryZoneName} onChange={(e) => setNewEntryZoneName(e.target.value)}
-                    placeholder="e.g., Support, Resistance..."
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newEntryZoneName.trim()) {
-                        addTagDefinition(newEntryZoneName.trim(), 'zone', C.green);
-                        setNewEntryZoneName('');
-                        setShowNewEntryZoneInput(false);
-                      }
-                    }}
-                    style={{ background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 4, padding: '4px 8px', fontSize: 11, flex: 1 }} />
-                  <button onClick={() => {
-                    if (newEntryZoneName.trim()) {
-                      addTagDefinition(newEntryZoneName.trim(), 'zone', C.green);
-                      setNewEntryZoneName('');
-                      setShowNewEntryZoneInput(false);
-                    }
-                  }}
-                    style={{ background: C.green, color: '#000', border: 'none', borderRadius: 3, padding: '4px 10px', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
-                    Add
-                  </button>
+            {(['entry', 'exit'] as const).map(side => {
+              const offered = tags.filter(t => t.side === side);
+              const colour = side === 'entry' ? C.green : C.red;
+              const title = side === 'entry' ? 'Entry Tags' : 'Exit Tags';
+              return (
+                <div key={side} role="group" aria-label={title} style={{ background: C.inputBg, borderRadius: 6, padding: 12, border: `1px solid ${C.border}` }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: colour, marginBottom: 8 }}>{title}</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    {offered.map(tag => (
+                      <button key={tag.uid} onClick={() => toggleTag(tag.uid)} aria-pressed={selectedTags.includes(tag.uid)}
+                        style={tagBtn(selectedTags.includes(tag.uid), colour)}>
+                        {tag.name}
+                      </button>
+                    ))}
+                    {offered.length === 0 && (
+                      <span style={{ fontSize: 11, color: C.muted, fontStyle: 'italic' }}>No {side} tags yet</span>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-
-            {/* Exit Zone Tags */}
-            <div style={{ background: C.inputBg, borderRadius: 6, padding: 12, border: `1px solid ${C.border}` }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: C.red }}>Exit Zone Tags</span>
-                <button onClick={() => setShowNewExitZoneInput(!showNewExitZoneInput)}
-                  style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 10, padding: 0 }}>
-                  {showNewExitZoneInput ? 'done' : '+ new'}
-                </button>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {tagOptions.exitZone.map(tag => (
-                  <button key={tag.id}
-                    onClick={() => toggleTag(selectedExitZones, setSelectedExitZones, tag.id)}
-                    style={tagBtn(selectedExitZones.includes(tag.id), tag.color)}>
-                    {tag.name}
-                  </button>
-                ))}
-                {tagOptions.exitZone.length === 0 && (
-                  <span style={{ fontSize: 11, color: C.muted, fontStyle: 'italic' }}>No zone tags defined</span>
-                )}
-              </div>
-              {showNewExitZoneInput && (
-                <div style={{ display: 'flex', gap: 3, marginTop: 6 }}>
-                  <input type="text" value={newExitZoneName} onChange={(e) => setNewExitZoneName(e.target.value)}
-                    placeholder="e.g., Supply, Demand..."
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newExitZoneName.trim()) {
-                        addTagDefinition(newExitZoneName.trim(), 'zone', C.red);
-                        setNewExitZoneName('');
-                        setShowNewExitZoneInput(false);
-                      }
-                    }}
-                    style={{ background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 4, padding: '4px 8px', fontSize: 11, flex: 1 }} />
-                  <button onClick={() => {
-                    if (newExitZoneName.trim()) {
-                      addTagDefinition(newExitZoneName.trim(), 'zone', C.red);
-                      setNewExitZoneName('');
-                      setShowNewExitZoneInput(false);
-                    }
-                  }}
-                    style={{ background: C.red, color: '#fff', border: 'none', borderRadius: 3, padding: '4px 10px', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
-                    Add
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Pattern Tags */}
-            <div style={{ background: C.inputBg, borderRadius: 6, padding: 12, border: `1px solid ${C.border}` }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: C.blue }}>Pattern Tags</span>
-                <button onClick={() => setShowNewPatternInput(!showNewPatternInput)}
-                  style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 10, padding: 0 }}>
-                  {showNewPatternInput ? 'done' : '+ new'}
-                </button>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {tagOptions.pattern.map(tag => (
-                  <button key={tag.id}
-                    onClick={() => toggleTag(selectedPatterns, setSelectedPatterns, tag.id)}
-                    style={tagBtn(selectedPatterns.includes(tag.id), tag.color)}>
-                    {tag.name}
-                  </button>
-                ))}
-                {tagOptions.pattern.length === 0 && (
-                  <span style={{ fontSize: 11, color: C.muted, fontStyle: 'italic' }}>No pattern tags defined</span>
-                )}
-              </div>
-              {showNewPatternInput && (
-                <div style={{ display: 'flex', gap: 3, marginTop: 6 }}>
-                  <input type="text" value={newPatternName} onChange={(e) => setNewPatternName(e.target.value)}
-                    placeholder="e.g., Engulfing, BOS..."
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newPatternName.trim()) {
-                        addTagDefinition(newPatternName.trim(), 'pattern', C.blue);
-                        setNewPatternName('');
-                        setShowNewPatternInput(false);
-                      }
-                    }}
-                    style={{ background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 4, padding: '4px 8px', fontSize: 11, flex: 1 }} />
-                  <button onClick={() => {
-                    if (newPatternName.trim()) {
-                      addTagDefinition(newPatternName.trim(), 'pattern', C.blue);
-                      setNewPatternName('');
-                      setShowNewPatternInput(false);
-                    }
-                  }}
-                    style={{ background: C.blue, color: '#000', border: 'none', borderRadius: 3, padding: '4px 10px', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
-                    Add
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Interaction Tags */}
-            <div style={{ background: C.inputBg, borderRadius: 6, padding: 12, border: `1px solid ${C.border}` }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: C.pink }}>Interaction Tags</span>
-                <button onClick={() => setShowNewInteractionInput(!showNewInteractionInput)}
-                  style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 10, padding: 0 }}>
-                  {showNewInteractionInput ? 'done' : '+ new'}
-                </button>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {tagOptions.interaction.map(tag => (
-                  <button key={tag.id}
-                    onClick={() => toggleTag(selectedInteractions, setSelectedInteractions, tag.id)}
-                    style={tagBtn(selectedInteractions.includes(tag.id), tag.color)}>
-                    {tag.name}
-                  </button>
-                ))}
-                {tagOptions.interaction.length === 0 && (
-                  <span style={{ fontSize: 11, color: C.muted, fontStyle: 'italic' }}>No interaction tags defined</span>
-                )}
-              </div>
-              {showNewInteractionInput && (
-                <div style={{ display: 'flex', gap: 3, marginTop: 6 }}>
-                  <input type="text" value={newInteractionName} onChange={(e) => setNewInteractionName(e.target.value)}
-                    placeholder="e.g., 1st Touch, Q2..."
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newInteractionName.trim()) {
-                        addTagDefinition(newInteractionName.trim(), 'interaction', C.pink);
-                        setNewInteractionName('');
-                        setShowNewInteractionInput(false);
-                      }
-                    }}
-                    style={{ background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 4, padding: '4px 8px', fontSize: 11, flex: 1 }} />
-                  <button onClick={() => {
-                    if (newInteractionName.trim()) {
-                      addTagDefinition(newInteractionName.trim(), 'interaction', C.pink);
-                      setNewInteractionName('');
-                      setShowNewInteractionInput(false);
-                    }
-                  }}
-                    style={{ background: C.pink, color: '#000', border: 'none', borderRadius: 3, padding: '4px 10px', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
-                    Add
-                  </button>
-                </div>
-              )}
-            </div>
+              );
+            })}
           </div>
 
           {/* Match count */}
@@ -506,22 +322,11 @@ export default function StrategyBuilder() {
                     {selectedSymbol}
                   </span>
                 )}
-                {selectedEntryZones.map(id => {
-                  const tag = tagOptions.entryZone.find(t => t.id === id);
-                  return <span key={`ez-${id}`} style={{ padding: '2px 6px', fontSize: 9, background: tag?.color || C.green, color: '#000', borderRadius: 2, fontWeight: 600 }}>Entry: {tag?.name || id}</span>;
-                })}
-                {selectedExitZones.map(id => {
-                  const tag = tagOptions.exitZone.find(t => t.id === id);
-                  return <span key={`xz-${id}`} style={{ padding: '2px 6px', fontSize: 9, background: tag?.color || C.red, color: '#000', borderRadius: 2, fontWeight: 600 }}>Exit: {tag?.name || id}</span>;
-                })}
-                {selectedPatterns.map(id => {
-                  const tag = tagOptions.pattern.find(t => t.id === id);
-                  return <span key={`p-${id}`} style={{ padding: '2px 6px', fontSize: 9, background: C.blue, color: '#000', borderRadius: 2, fontWeight: 600 }}>{tag?.name || id}</span>;
-                })}
-                {selectedInteractions.map(id => {
-                  const tag = tagOptions.interaction.find(t => t.id === id);
-                  return <span key={`i-${id}`} style={{ padding: '2px 6px', fontSize: 9, background: C.pink, color: '#000', borderRadius: 2, fontWeight: 600 }}>{tag?.name || id}</span>;
-                })}
+                {chosen.map(tag => (
+                  <span key={tag.uid} style={{ padding: '2px 6px', fontSize: 9, background: tag.side === 'entry' ? C.green : C.red, color: '#000', borderRadius: 2, fontWeight: 600 }}>
+                    {tag.side === 'entry' ? 'Entry' : 'Exit'}: {tag.name}
+                  </span>
+                ))}
               </div>
             )}
           </div>
@@ -741,64 +546,39 @@ export default function StrategyBuilder() {
               )}
 
               {/* Tag Breakdown */}
-              {Object.keys(stats.tagBreakdown).length > 0 && (
+              {breakdowns.some(b => b.rows.length > 0) && (
                 <div style={{ background: C.inputBg, borderRadius: 6, padding: 14, border: `1px solid ${C.border}` }}>
                   <div style={{ fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 10 }}>Tag Breakdown</div>
-                  {Object.entries(stats.tagBreakdown).map(([groupKey, tags]) => {
-                    const entries = Object.entries(tags);
-                    if (entries.length === 0) return null;
-                    const groupLabel = groupKey === 'pattern' ? 'Patterns'
-                      : groupKey === 'entryZone' ? 'Entry Zones'
-                      : groupKey === 'exitZone' ? 'Exit Zones'
-                      : groupKey === 'interaction' ? 'Interactions'
-                      : groupKey;
-                    const groupColor = groupKey === 'pattern' ? C.blue
-                      : groupKey === 'entryZone' ? C.green
-                      : groupKey === 'exitZone' ? C.red
-                      : groupKey === 'interaction' ? C.pink
-                      : C.muted;
-
+                  {breakdowns.map(({ side, rows }) => {
+                    if (rows.length === 0) return null;
+                    const colour = side === 'entry' ? C.green : C.red;
+                    const head: CSSProperties = { padding: '3px 8px', color: C.muted, fontWeight: 600, borderBottom: `1px solid ${C.border}`, textAlign: 'right' };
+                    const cell: CSSProperties = { padding: '3px 8px', borderBottom: `1px solid ${C.border}`, textAlign: 'right' };
                     return (
-                      <div key={groupKey} style={{ marginBottom: 12 }}>
-                        <div style={{ fontSize: 11, fontWeight: 600, color: groupColor, marginBottom: 4 }}>{groupLabel}</div>
-                        <table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse' }}>
+                      <div key={side} style={{ marginBottom: 12 }}>
+                        <div style={{ fontSize: 11, fontWeight: 600, color: colour, marginBottom: 4 }}>{side === 'entry' ? 'Entry Tags' : 'Exit Tags'}</div>
+                        <table aria-label={`${side === 'entry' ? 'Entry' : 'Exit'} tag results`} style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse' }}>
                           <thead>
                             <tr>
-                              <th style={{ textAlign: 'left', padding: '3px 8px', color: C.muted, fontWeight: 600, borderBottom: `1px solid ${C.border}` }}>Tag</th>
-                              <th style={{ textAlign: 'right', padding: '3px 8px', color: C.muted, fontWeight: 600, borderBottom: `1px solid ${C.border}` }}>Count</th>
-                              <th style={{ textAlign: 'right', padding: '3px 8px', color: C.muted, fontWeight: 600, borderBottom: `1px solid ${C.border}` }}>Win Rate</th>
-                              <th style={{ textAlign: 'right', padding: '3px 8px', color: C.muted, fontWeight: 600, borderBottom: `1px solid ${C.border}` }}>Avg RR</th>
+                              <th style={{ ...head, textAlign: 'left' }}>Tag</th>
+                              <th style={head}>Count</th>
+                              <th style={head}>Win Rate</th>
+                              <th style={head}>Avg RR</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {entries.map(([tagId, data]) => {
-                              const tag = tagDefinitions.find(t => t.id === tagId);
-                              return (
-                                <tr key={tagId}>
-                                  <td style={{ padding: '3px 8px', borderBottom: `1px solid ${C.border}` }}>
-                                    <span style={{
-                                      padding: '1px 5px', fontSize: 9, fontWeight: 600,
-                                      background: tag?.color || groupColor, color: '#000', borderRadius: 2,
-                                    }}>
-                                      {tag?.name || tagId}
-                                    </span>
-                                  </td>
-                                  <td style={{ padding: '3px 8px', textAlign: 'right', borderBottom: `1px solid ${C.border}` }}>{data.count}</td>
-                                  <td style={{
-                                    padding: '3px 8px', textAlign: 'right', borderBottom: `1px solid ${C.border}`,
-                                    color: data.winRate >= 50 ? C.green : C.red,
-                                  }}>
-                                    {fmt(data.winRate, 1)}%
-                                  </td>
-                                  <td style={{
-                                    padding: '3px 8px', textAlign: 'right', borderBottom: `1px solid ${C.border}`,
-                                    color: data.avgRR >= 0 ? C.green : C.red,
-                                  }}>
-                                    {fmt(data.avgRR, 2)}R
-                                  </td>
-                                </tr>
-                              );
-                            })}
+                            {rows.map(data => (
+                              <tr key={data.tag.uid}>
+                                <td style={{ ...cell, textAlign: 'left' }}>
+                                  <span style={{ padding: '1px 5px', fontSize: 9, fontWeight: 600, background: colour, color: '#000', borderRadius: 2 }}>
+                                    {data.tag.name}
+                                  </span>
+                                </td>
+                                <td style={cell}>{data.count}</td>
+                                <td style={{ ...cell, color: data.winRate >= 50 ? C.green : C.red }}>{fmt(data.winRate, 1)}%</td>
+                                <td style={{ ...cell, color: data.avgRR >= 0 ? C.green : C.red }}>{fmt(data.avgRR, 2)}R</td>
+                              </tr>
+                            ))}
                           </tbody>
                         </table>
                       </div>

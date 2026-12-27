@@ -6,7 +6,7 @@
 // load tries again. Trades that belong to no backtest are left to looseTrades.ts.
 
 import type { Trade } from '../types';
-import { db, type TradeScreenshotsRecord } from '../db/database';
+import { withOldDatabase, type TradeScreenshotsRecord } from '../db/database';
 import { backUpBeforeRemoval, createRemoval } from './backups';
 import { whenBacktestSaved } from './backtestStore';
 import { serverPutOnce } from './serverStore';
@@ -27,7 +27,8 @@ function toServer(record: TradeScreenshotsRecord, backtestUid: string): ServerSc
  * Remove them, if there are any. `markScreenshotted` saves on a trade that it has screenshots, and
  * throws when it cannot. Callers at the same time share one pass.
  */
-export const removeBrowserCopies = createRemoval<[(trade: Trade) => Promise<void>]>('copiesError', async (onStart, markScreenshotted) => {
+export const removeBrowserCopies = createRemoval<[(trade: Trade) => Promise<void>]>('copiesError', (onStart, markScreenshotted) => withOldDatabase(async db => {
+  if (!db) return;
   const rows = await db.trades.toArray();
   const loose = new Set(rows.filter(t => !t.backtestUid).map(t => t.id));
   const here = rows.filter(t => t.backtestUid);
@@ -77,4 +78,4 @@ export const removeBrowserCopies = createRemoval<[(trade: Trade) => Promise<void
     const shotIds = (await db.tradeScreenshots.toArray()).filter(s => drawn.get(s.tradeId) === String(s.createdAt)).map(s => s.tradeId);
     await db.tradeScreenshots.bulkDelete(shotIds);
   });
-});
+}));

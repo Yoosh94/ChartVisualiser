@@ -6,7 +6,7 @@ import PlaybookManager from '../components/Playbook/PlaybookManager';
 import ServerNotice from '../components/ServerNotice';
 import StrategyBuilder from '../components/Strategy/StrategyBuilder';
 import TradeList from '../components/Trade/TradeList';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { makeBacktest } from '../test/backtests';
 import { FakeServer } from '../test/fakeServer';
 import type { Trade } from '../types';

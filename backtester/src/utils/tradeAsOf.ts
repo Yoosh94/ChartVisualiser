@@ -86,7 +86,6 @@ function rewound(trade: Trade, replayTime: number): Trade {
     maxFavorableExcursion: undefined,
     maxAdverseExcursion: undefined,
     unrealizedPnl: undefined,
-    metadata: trade.metadata && { ...trade.metadata, exitZoneTags: [] },
   });
   // It has no result yet, even where part of it was closed by then.
   return { ...view, pnl: undefined, pnlPercent: undefined, riskReward: undefined, rMultiple: undefined, weightedExitPrice: undefined };
@@ -106,8 +105,7 @@ export function asFilled(trade: Trade): Trade {
     ...withResults({
       ...trade, actions, closeReason: undefined, maxRR: 0, potentialMaxRR: undefined, hasScreenshots: false,
       maxFavorableExcursion: 0, maxAdverseExcursion: 0, unrealizedPnl: 0,
-      metadata: trade.metadata && { ...trade.metadata, exitZoneTags: [] },
-    }),
+      }),
   };
 }
 

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TradeList from '../components/Trade/TradeList';
 import TradePanel from '../components/Trade/TradePanel';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import { FakeServer } from '../test/fakeServer';
 import type { Trade } from '../types';

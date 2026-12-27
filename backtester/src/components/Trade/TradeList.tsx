@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
 import TradeParts from './TradeParts';
+import TradeTags from '../Tags/TradeTags';
 import { cannotBeSaved, COPY_AND_RELOAD } from '../../utils/backtestStore';
 import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore, type TradeShots } from '../../store/useStore';
 import { hasHappened, screenshotsEnd, tradesAsOf } from '../../utils/tradeAsOf';
 import { NOTE_PLACEHOLDERS, noteParts, noteText } from '../../utils/tradeNotes';
-import type { Trade, TradeMetadata } from '../../types';
+import type { Trade } from '../../types';
 import { formatInZone } from '../../utils/timezone';
 import { checkServer, useServerStatus } from '../../utils/serverStatus';
 
@@ -188,7 +189,7 @@ const detailLabel: React.CSSProperties = {
 // ============================================================
 
 function TradeExpandedRow({ trade }: { trade: Trade }) {
-  const { playbooks, zoneTags, patternTags, interactionTags, saveTradeNotes, loadTradeScreenshots, addTagDefinition, displayTimezoneZone: timezone } = useStore();
+  const { playbooks, saveTradeNotes, loadTradeScreenshots, displayTimezoneZone: timezone } = useStore();
   const { trades, candles, replayTime, selectedTicker } = useStore();
   // `trade` is what may be shown at the replay time. Screenshots and saves go by what is stored.
   const stored = trades.find(t => t.uid === trade.uid) ?? trade;
@@ -223,22 +224,6 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     }
     return () => { cancelled = true; };
   }, [trade.uid, trade.hasScreenshots, loadTradeScreenshots, connection]);
-  const [editPatternTags, setEditPatternTags] = useState<string[]>(
-    trade.metadata?.patternTags || []
-  );
-  const [editInteractionTags, setEditInteractionTags] = useState<string[]>(
-    trade.metadata?.interactionTags || []
-  );
-
-  const [showNewPatternInput, setShowNewPatternInput] = useState(false);
-  const [newPatternName, setNewPatternName] = useState('');
-  const [showNewInteractionInput, setShowNewInteractionInput] = useState(false);
-  const [newInteractionName, setNewInteractionName] = useState('');
-
-  const toggleTag = (_list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
-    setList(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
-  };
-
   /** Notes typed before replay went back past what they are about. They have no box until it is there again. */
   const hidden = Object.keys(typed).filter(at => !notes.some(p => String(p.at) === at));
 
@@ -247,18 +232,11 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     && replayTime < screenshotsEnd(shots, stored.exitTime, candles, selectedTicker?.years.at(-1));
 
   const handleSave = async () => {
-    const existingMeta = stored.metadata || { patternTags: [], entryZoneTags: [], exitZoneTags: [], interactionTags: [] };
-    const metadata: TradeMetadata = {
-      ...existingMeta,
-      patternTags: editPatternTags,
-      interactionTags: editInteractionTags,
-    };
-
     const changed = notes.flatMap(p => (typed[String(p.at)] === undefined ? [] : [{ at: p.at, text: typed[String(p.at)] }]));
     setProblem(null);
     setSaving(true);
     const uid = useStore.getState().openBacktest?.uid;
-    const saved = await saveTradeNotes(trade.uid, { metadata, playbookUid: editPlaybookUid }, changed);
+    const saved = await saveTradeNotes(trade.uid, { playbookUid: editPlaybookUid }, changed);
     setSaving(false);
     if (!saved) {
       setProblem(uid && cannotBeSaved(uid) ? 'refused' : 'failed');
@@ -275,8 +253,6 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
     setProblem(null);
     setLeftOut(false);
     setEditPlaybookUid(undefined);
-    setEditPatternTags(trade.metadata?.patternTags || []);
-    setEditInteractionTags(trade.metadata?.interactionTags || []);
     setIsEditing(false);
   };
 
@@ -354,6 +330,8 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
         </div>
       )}
 
+      <TradeTags trade={trade} />
+
       <div style={{ borderTop: '1px solid #333', marginTop: 8, paddingTop: 8 }}>
         {!isEditing ? (
           <>
@@ -368,51 +346,6 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
                 <span>{noteText(notes, side) || '—'}</span>
               </div>
             ))}
-            {/* Show metadata tags */}
-            {trade.metadata && (
-              <div style={{ marginBottom: 6 }}>
-                {(trade.metadata.entryZoneTags || []).length > 0 && (
-                  <div style={{ marginBottom: 3 }}>
-                    <span style={{ fontSize: 9, color: '#4ade80', fontWeight: 600 }}>Entry Zones: </span>
-                    {trade.metadata.entryZoneTags.map(id => {
-                      const tag = zoneTags.find(t => t.id === id);
-                      return <span key={id} style={{ padding: '1px 5px', fontSize: 9, background: tag?.color || '#4ade80', color: '#000', borderRadius: 2, fontWeight: 600, marginRight: 3 }}>{tag?.name || id}</span>;
-                    })}
-                  </div>
-                )}
-                {(trade.metadata.exitZoneTags || []).length > 0 && (
-                  <div style={{ marginBottom: 3 }}>
-                    <span style={{ fontSize: 9, color: '#f87171', fontWeight: 600 }}>Exit Zones: </span>
-                    {trade.metadata.exitZoneTags.map(id => {
-                      const tag = zoneTags.find(t => t.id === id);
-                      return <span key={id} style={{ padding: '1px 5px', fontSize: 9, background: tag?.color || '#f87171', color: '#000', borderRadius: 2, fontWeight: 600, marginRight: 3 }}>{tag?.name || id}</span>;
-                    })}
-                  </div>
-                )}
-                {(trade.metadata.patternTags || []).length > 0 && (
-                  <div style={{ marginBottom: 3 }}>
-                    <span style={{ fontSize: 9, color: '#4a9eff', fontWeight: 600 }}>Patterns: </span>
-                    {trade.metadata.patternTags.map(id => {
-                      const tag = patternTags.find(t => t.id === id);
-                      return <span key={id} style={{ padding: '1px 5px', fontSize: 9, background: tag?.color || '#4a9eff', color: '#000', borderRadius: 2, fontWeight: 600, marginRight: 3 }}>{tag?.name || id}</span>;
-                    })}
-                  </div>
-                )}
-                {(trade.metadata.interactionTags || []).length > 0 && (
-                  <div style={{ marginBottom: 3 }}>
-                    <span style={{ fontSize: 9, color: '#f472b6', fontWeight: 600 }}>Interactions: </span>
-                    {trade.metadata.interactionTags.map(id => {
-                      const tag = interactionTags.find(t => t.id === id);
-                      return <span key={id} style={{ padding: '1px 5px', fontSize: 9, background: tag?.color || '#f472b6', color: '#000', borderRadius: 2, fontWeight: 600, marginRight: 3 }}>{tag?.name || id}</span>;
-                    })}
-                  </div>
-                )}
-                <div style={{ fontSize: 9, color: '#a0a0a0', marginTop: 2 }}>
-                  Entry: {formatInZone(trade.entryTime, timezone)}
-                  {trade.exitTime && ` | Exit: ${formatInZone(trade.exitTime, timezone)}`}
-                </div>
-              </div>
-            )}
             <button onClick={() => setIsEditing(true)} style={{
               background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4,
               padding: '5px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
@@ -430,134 +363,6 @@ function TradeExpandedRow({ trade }: { trade: Trade }) {
                 onChange={setEditPlaybookUid} style={selectStyle}
               />
             </label>
-            {/* Pattern tags */}
-            <div style={{ marginBottom: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
-                <label style={{ fontSize: 11, color: '#4a9eff', fontWeight: 600 }}>Patterns</label>
-                <button onClick={() => setShowNewPatternInput(!showNewPatternInput)}
-                  style={{ background: 'none', border: 'none', color: '#a0a0a0', cursor: 'pointer', fontSize: 10, padding: 0 }}>
-                  {showNewPatternInput ? 'done' : '+ new'}
-                </button>
-              </div>
-              <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-                {patternTags.map(tag => {
-                  const sel = editPatternTags.includes(tag.id);
-                  return (
-                    <button key={tag.id} onClick={() => toggleTag(editPatternTags, setEditPatternTags, tag.id)}
-                      style={{
-                        padding: '2px 7px', fontSize: 10, fontWeight: sel ? 600 : 400,
-                        border: `1px solid ${sel ? (tag.color || '#4a9eff') : '#444'}`,
-                        borderRadius: 3, cursor: 'pointer',
-                        background: sel ? (tag.color || '#4a9eff') : 'transparent',
-                        color: sel ? '#000' : '#a0a0a0',
-                      }}>
-                      {tag.name}
-                    </button>
-                  );
-                })}
-              </div>
-              {showNewPatternInput && (
-                <div style={{ display: 'flex', gap: 3, marginTop: 4 }}>
-                  <input type="text" value={newPatternName} onChange={(e) => setNewPatternName(e.target.value)}
-                    placeholder="e.g., Engulfing, BOS..."
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newPatternName.trim()) {
-                        addTagDefinition(newPatternName.trim(), 'pattern', '#4a9eff');
-                        setNewPatternName('');
-                        setShowNewPatternInput(false);
-                      }
-                    }}
-                    style={{ ...selectStyle, fontSize: 10, padding: '3px 6px', flex: 1 }} />
-                  <button onClick={() => {
-                    if (newPatternName.trim()) {
-                      addTagDefinition(newPatternName.trim(), 'pattern', '#4a9eff');
-                      setNewPatternName('');
-                      setShowNewPatternInput(false);
-                    }
-                  }}
-                    style={{ background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 3, padding: '3px 8px', fontSize: 10, cursor: 'pointer' }}>
-                    Add
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Interaction tags */}
-            <div style={{ marginBottom: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
-                <label style={{ fontSize: 11, color: '#f472b6', fontWeight: 600 }}>Interactions</label>
-                <button onClick={() => setShowNewInteractionInput(!showNewInteractionInput)}
-                  style={{ background: 'none', border: 'none', color: '#a0a0a0', cursor: 'pointer', fontSize: 10, padding: 0 }}>
-                  {showNewInteractionInput ? 'done' : '+ new'}
-                </button>
-              </div>
-              <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-                {interactionTags.map(tag => {
-                  const sel = editInteractionTags.includes(tag.id);
-                  return (
-                    <button key={tag.id} onClick={() => toggleTag(editInteractionTags, setEditInteractionTags, tag.id)}
-                      style={{
-                        padding: '2px 7px', fontSize: 10, fontWeight: sel ? 600 : 400,
-                        border: `1px solid ${sel ? (tag.color || '#f472b6') : '#444'}`,
-                        borderRadius: 3, cursor: 'pointer',
-                        background: sel ? (tag.color || '#f472b6') : 'transparent',
-                        color: sel ? '#000' : '#a0a0a0',
-                      }}>
-                      {tag.name}
-                    </button>
-                  );
-                })}
-              </div>
-              {showNewInteractionInput && (
-                <div style={{ display: 'flex', gap: 3, marginTop: 4 }}>
-                  <input type="text" value={newInteractionName} onChange={(e) => setNewInteractionName(e.target.value)}
-                    placeholder="e.g., 1st Touch, Q2..."
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newInteractionName.trim()) {
-                        addTagDefinition(newInteractionName.trim(), 'interaction', '#f472b6');
-                        setNewInteractionName('');
-                        setShowNewInteractionInput(false);
-                      }
-                    }}
-                    style={{ ...selectStyle, fontSize: 10, padding: '3px 6px', flex: 1 }} />
-                  <button onClick={() => {
-                    if (newInteractionName.trim()) {
-                      addTagDefinition(newInteractionName.trim(), 'interaction', '#f472b6');
-                      setNewInteractionName('');
-                      setShowNewInteractionInput(false);
-                    }
-                  }}
-                    style={{ background: '#f472b6', color: '#fff', border: 'none', borderRadius: 3, padding: '3px 8px', fontSize: 10, cursor: 'pointer' }}>
-                    Add
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Auto-detected zones (read-only) */}
-            {trade.metadata && (
-              <div style={{ marginBottom: 8 }}>
-                {(trade.metadata.entryZoneTags || []).length > 0 && (
-                  <div style={{ marginBottom: 2 }}>
-                    <span style={{ fontSize: 9, color: '#4ade80', fontWeight: 600 }}>Entry Zones (auto): </span>
-                    {trade.metadata.entryZoneTags.map(id => {
-                      const tag = zoneTags.find(t => t.id === id);
-                      return <span key={id} style={{ padding: '1px 5px', fontSize: 9, background: tag?.color || '#4ade80', color: '#000', borderRadius: 2, fontWeight: 600, marginRight: 2 }}>{tag?.name || id}</span>;
-                    })}
-                  </div>
-                )}
-                {(trade.metadata.exitZoneTags || []).length > 0 && (
-                  <div>
-                    <span style={{ fontSize: 9, color: '#f87171', fontWeight: 600 }}>Exit Zones (auto): </span>
-                    {trade.metadata.exitZoneTags.map(id => {
-                      const tag = zoneTags.find(t => t.id === id);
-                      return <span key={id} style={{ padding: '1px 5px', fontSize: 9, background: tag?.color || '#f87171', color: '#000', borderRadius: 2, fontWeight: 600, marginRight: 2 }}>{tag?.name || id}</span>;
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* One box for the entry note, and one for each addition and exit */}
             {notes.map(p => {
               const label = p.kind === 'entry' ? 'Entry note' : p.kind === 'exit' ? 'Exit note'

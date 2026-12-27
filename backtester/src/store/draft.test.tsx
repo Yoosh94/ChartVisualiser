@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TradePanel from '../components/Trade/TradePanel';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { makeBacktest, makePlaybook } from '../test/backtests';
 import { FakeChart } from '../test/chart';
 import { yOf } from '../test/chartScale';
@@ -354,19 +354,16 @@ describe('what 1R is worth', () => {
 });
 
 describe('confirming', () => {
-  it('needs a playbook, then places from the box with the tags of the panel', async () => {
+  it('needs a playbook, then places from the box', async () => {
     await open();
-    useStore.setState({
-      showTradePanel: true, patternTags: [{ id: 'bos', name: 'BOS', type: 'pattern', color: '#fff' } as never],
-    });
+    useStore.setState({ showTradePanel: true });
     await showCharts();
     await draw();
     await click(cardButton('Buy now'));
     expect(card().querySelector('[role="alert"]')!.textContent).toContain('Choose a playbook');
-    await click([...page.querySelectorAll('button')].find(b => b.textContent === 'BOS')!);
     await choose();
     await click(cardButton('Buy now'));
-    expect(saved()).toMatchObject([{ status: 'active', metadata: { patternTags: ['bos'] } }]);
+    expect(saved()).toMatchObject([{ status: 'active' }]);
     expect(page.querySelector('[data-draft]')).toBeNull();
   });
 

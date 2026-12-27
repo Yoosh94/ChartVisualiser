@@ -1,7 +1,7 @@
 // The charts as the user left them, remembered in this browser so that a reload shows them again.
 
 import type { ChartShares, SplitViewConfig, Timeframe } from '../types';
-import { dbLoadSetting, dbSaveSetting } from '../db/database';
+import { loadPreference, savePreference } from './preferences';
 import { TIMEFRAMES } from './aggregation';
 import type { LayoutKey } from './chartSizes';
 
@@ -48,9 +48,9 @@ export function readChartLayout(saved: unknown): ChartLayout | null {
 
 /** The layout last saved in this browser, or null when there is none that can be read. */
 export const loadChartLayout = (): Promise<ChartLayout | null> =>
-  dbLoadSetting<unknown>(SETTING).then(readChartLayout).catch(() => null);
+  loadPreference<unknown>(SETTING).then(readChartLayout);
 
-/** Remember the layout. The charts stay as they are if the browser cannot store it. */
+/** Remember the layout. */
 export function saveChartLayout({ splitView, mainTimeframe }: ChartLayout): void {
-  dbSaveSetting(SETTING, { splitView, mainTimeframe }).catch(() => {});
+  savePreference(SETTING, { splitView, mainTimeframe });
 }

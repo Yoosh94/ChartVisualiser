@@ -6,7 +6,6 @@ import { TIMEFRAMES } from '../../utils/aggregation';
 import { clearAllQuestion, countDrawings, reached } from '../../utils/drawings';
 import { formatInZone } from '../../utils/timezone';
 import { SESSIONS } from '../../utils/sessions';
-import { RETIRED_TAG_IDS } from '../../utils/tradeCalculations';
 
 // ============================================================
 // Theme constants
@@ -154,12 +153,6 @@ function DrawingToolbar() {
   const rays = reached(allDrawings.rays, replayTime);
   const fibs = reached(allDrawings.fibs, replayTime);
   const clearAllDrawings = useStore((s) => s.clearAllDrawings);
-  const zoneTags = useStore((s) => s.zoneTags);
-  const offeredZoneTags = zoneTags.filter((t) => !RETIRED_TAG_IDS.includes(t.id));
-  const activeZoneTags = useStore((s) => s.activeZoneTags);
-  const toggleActiveZoneTag = useStore((s) => s.toggleActiveZoneTag);
-  const addTagDefinition = useStore((s) => s.addTagDefinition);
-  const updateBox = useStore((s) => s.updateBox);
   const removeBox = useStore((s) => s.removeBox);
   const removeLine = useStore((s) => s.removeLine);
   const removeRay = useStore((s) => s.removeRay);
@@ -177,15 +170,12 @@ function DrawingToolbar() {
   // Local state for line/ray-specific settings (not in store's drawingSettings)
   const [lineWidth, setLineWidth] = useState<number>(2);
   const [lineStyle, setLineStyle] = useState<'solid' | 'dashed' | 'dotted'>('solid');
-  const [showZoneTagPicker, setShowZoneTagPicker] = useState(false);
   const [showEMAPanel, setShowEMAPanel] = useState(false);
   const [newEMAPeriod, setNewEMAPeriod] = useState(9);
   const [newEMAColor, setNewEMAColor] = useState('#f0db4f');
   const [newEMALineWidth, setNewEMALineWidth] = useState<number>(1);
   const [newEMAIncludeExtended, setNewEMAIncludeExtended] = useState(() => showExtendedHours);
-  const [newZoneTagName, setNewZoneTagName] = useState('');
   const [showBoxManager, setShowBoxManager] = useState(false);
-  const [editingBoxId, setEditingBoxId] = useState<string | null>(null);
 
   if (!backtest.isActive) return null;
 
@@ -348,49 +338,6 @@ function DrawingToolbar() {
             style={{ width: 60, cursor: 'pointer', accentColor: colors.blue }}
             title={`Opacity: ${opacity.toFixed(2)}`}
           />
-
-          <span style={separatorStyle} />
-
-          {/* Zone Tags Selector */}
-          <span style={{ color: colors.muted }}>Zone:</span>
-          <div style={{ display: 'flex', gap: 2, flexWrap: 'nowrap', overflow: 'hidden', maxWidth: 300 }}>
-            {offeredZoneTags.slice(0, 8).map((tag) => {
-              const isActive = activeZoneTags.includes(tag.id);
-              return (
-                <button
-                  key={tag.id}
-                  onClick={() => toggleActiveZoneTag(tag.id)}
-                  style={{
-                    padding: '2px 5px',
-                    fontSize: 9,
-                    fontWeight: isActive ? 700 : 400,
-                    border: `1px solid ${isActive ? (tag.color || colors.blue) : colors.border}`,
-                    borderRadius: 3,
-                    background: isActive ? (tag.color || colors.blue) : 'transparent',
-                    color: isActive ? '#000' : colors.muted,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    lineHeight: '14px',
-                  }}
-                  title={tag.name}
-                >
-                  {tag.name}
-                </button>
-              );
-            })}
-          </div>
-          <button
-            onClick={() => setShowZoneTagPicker(!showZoneTagPicker)}
-            style={{
-              ...smallBtn,
-              padding: '2px 5px',
-              fontSize: 11,
-              fontWeight: 700,
-            }}
-            title="More zone tags"
-          >
-            {showZoneTagPicker ? '-' : '+'}
-          </button>
 
           <span style={separatorStyle} />
 
@@ -698,88 +645,6 @@ function DrawingToolbar() {
         })}
       </span>
 
-      {/* ===== Zone Tag Picker Dropdown ===== */}
-      {showZoneTagPicker && activeDrawingTool === 'box' && (
-        <div style={{
-          position: 'absolute',
-          top: 36,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          zIndex: 200,
-          background: '#111',
-          border: `1px solid ${colors.border}`,
-          borderRadius: 6,
-          padding: 10,
-          width: 400,
-          maxHeight: 300,
-          overflowY: 'auto',
-          boxShadow: '0 4px 20px rgba(0,0,0,0.6)',
-        }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: colors.text, marginBottom: 6 }}>
-            Zone Tags (applied to new boxes)
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginBottom: 8 }}>
-            {offeredZoneTags.map((tag) => {
-              const isActive = activeZoneTags.includes(tag.id);
-              return (
-                <button
-                  key={tag.id}
-                  onClick={() => toggleActiveZoneTag(tag.id)}
-                  style={{
-                    padding: '3px 8px',
-                    fontSize: 10,
-                    fontWeight: isActive ? 700 : 400,
-                    border: `1px solid ${isActive ? (tag.color || colors.blue) : colors.border}`,
-                    borderRadius: 3,
-                    background: isActive ? (tag.color || colors.blue) : 'transparent',
-                    color: isActive ? '#000' : colors.muted,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {tag.name}
-                </button>
-              );
-            })}
-          </div>
-          <div style={{ display: 'flex', gap: 4 }}>
-            <input
-              type="text"
-              value={newZoneTagName}
-              onChange={(e) => setNewZoneTagName(e.target.value)}
-              placeholder="New zone tag name..."
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && newZoneTagName.trim()) {
-                  addTagDefinition(newZoneTagName.trim(), 'zone');
-                  setNewZoneTagName('');
-                }
-              }}
-              style={{
-                flex: 1,
-                background: '#0a0a0a',
-                border: `1px solid ${colors.border}`,
-                borderRadius: 3,
-                color: colors.text,
-                padding: '3px 6px',
-                fontSize: 10,
-                outline: 'none',
-              }}
-            />
-            <button
-              onClick={() => {
-                if (newZoneTagName.trim()) {
-                  addTagDefinition(newZoneTagName.trim(), 'zone');
-                  setNewZoneTagName('');
-                }
-              }}
-              style={{ ...smallBtn, background: colors.blue, color: '#fff', borderColor: colors.blue, fontSize: 10 }}
-            >
-              Add
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* ===== Drawings Manager Panel ===== */}
       {showBoxManager && hasDrawings && (() => {
         const fmtTime = (t: number) => formatInZone(t, displayTimezoneZone, true);
@@ -850,76 +715,11 @@ function DrawingToolbar() {
           {/* ---- Boxes / Zones ---- */}
           {boxes.length > 0 && <div style={sectionHdr}>Zones ({boxes.length})</div>}
           {boxes.map((box) => (
-            <div key={box.id} style={{
-              padding: '4px 0',
-              borderBottom: `1px solid ${colors.border}`,
-              fontSize: 10,
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3, gap: 6 }}>
-                <span style={{ color: colors.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {box.label || `Zone ${box.id.slice(-4)}`} · {fmtTime(box.startTime)}
-                </span>
-                <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                  <button
-                    onClick={() => setEditingBoxId(editingBoxId === box.id ? null : box.id)}
-                    style={{ ...smallBtn, padding: '1px 5px', fontSize: 9 }}
-                  >
-                    {editingBoxId === box.id ? 'Done' : 'Tags'}
-                  </button>
-                  <button onClick={() => removeBox(box.id)} style={delBtn} title="Delete this zone">✕</button>
-                </div>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-                {(box.zoneTags || []).map((tagId) => {
-                  const tag = zoneTags.find(t => t.id === tagId);
-                  return (
-                    <span key={tagId} style={{
-                      padding: '1px 5px',
-                      fontSize: 9,
-                      background: tag?.color || colors.blue,
-                      color: '#000',
-                      borderRadius: 2,
-                      fontWeight: 600,
-                    }}>
-                      {tag?.name || tagId}
-                    </span>
-                  );
-                })}
-                {(!box.zoneTags || box.zoneTags.length === 0) && (
-                  <span style={{ color: colors.muted, fontSize: 9, fontStyle: 'italic' }}>No tags</span>
-                )}
-              </div>
-              {editingBoxId === box.id && (
-                <div style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-                  {offeredZoneTags.map((tag) => {
-                    const isOn = (box.zoneTags || []).includes(tag.id);
-                    return (
-                      <button
-                        key={tag.id}
-                        onClick={() => {
-                          const current = box.zoneTags || [];
-                          const updated = isOn
-                            ? current.filter(t => t !== tag.id)
-                            : [...current, tag.id];
-                          updateBox(box.id, { zoneTags: updated });
-                        }}
-                        style={{
-                          padding: '2px 5px',
-                          fontSize: 9,
-                          fontWeight: isOn ? 700 : 400,
-                          border: `1px solid ${isOn ? (tag.color || colors.blue) : colors.border}`,
-                          borderRadius: 2,
-                          background: isOn ? (tag.color || colors.blue) : 'transparent',
-                          color: isOn ? '#000' : colors.muted,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {tag.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+            <div key={box.id} style={row}>
+              <span style={{ color: colors.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {box.label || `Zone ${box.id.slice(-4)}`} · {fmtTime(box.startTime)}
+              </span>
+              <button onClick={() => removeBox(box.id)} style={delBtn} title="Delete this zone">✕</button>
             </div>
           ))}
         </div>

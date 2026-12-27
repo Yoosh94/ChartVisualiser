@@ -1,7 +1,7 @@
 // Removes the drawings from before each backtest kept its own. They were saved per instrument, on the
 // server and in each browser, and nothing saves there any more, so whatever is found there goes.
 
-import { db } from '../db/database';
+import { withOldDatabase } from '../db/database';
 import { backUpBeforeRemoval, createRemoval } from './backups';
 import { OLD_DRAWINGS, type OldDrawings, carryOverEmasIn } from './emaStore';
 import { checkServer } from './serverStatus';
@@ -14,10 +14,10 @@ async function listOnServer(): Promise<Record<string, OldDrawings>> {
 }
 
 /** Remove them from the server and this browser. Callers at the same time share one pass. */
-export const removeLooseDrawings = createRemoval('drawingRemovalError', async onStart => {
+export const removeLooseDrawings = createRemoval('drawingRemovalError', onStart => withOldDatabase(async db => {
   // An older server still saves drawings there. The user is told already.
   if (await checkServer() !== 'ok') return;
-  const [onServer, here] = [await listOnServer(), await db.drawings.toArray()];
+  const [onServer, here] = [await listOnServer(), db ? await db.drawings.toArray() : []];
   if (Object.keys(onServer).length === 0 && here.length === 0) return;
 
   await carryOverEmasIn(onServer, here);   // on every pass: an older tab can have saved some since the last
@@ -31,6 +31,7 @@ export const removeLooseDrawings = createRemoval('drawingRemovalError', async on
   for (const symbol of Object.keys(left)) {
     if (!(await serverDelete(OLD_DRAWINGS, symbol))) throw new Error('the server stopped answering part way');
   }
+  if (!db) return;
   await db.transaction('rw', db.drawings, async () => {
     for (const { symbol, data } of here) {
       const now = await db.drawings.get(symbol);
@@ -38,4 +39,4 @@ export const removeLooseDrawings = createRemoval('drawingRemovalError', async on
     }
   });
   if (await db.drawings.count() > 0) throw changed;
-});
+}));

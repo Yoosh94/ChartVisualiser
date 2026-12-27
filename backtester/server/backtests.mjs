@@ -8,7 +8,7 @@
 // Its drawings are a document of their own, backtest-drawings/<uid>.
 //
 // Deleting works the same way. Saving the backtest with `deletedAt` is the delete; its trades,
-// screenshots and drawings go after that, or when the server starts again. The marked file stays, so that
+// screenshots, tags and drawings go after that, or when the server starts again. The marked file stays, so that
 // a page which still has the backtest open cannot save it, or anything in it, back.
 
 import fsp from 'node:fs/promises';
@@ -17,6 +17,22 @@ import { safeName } from './docStore.mjs';
 import { TRADE_FORMAT } from './tradeResults.mjs';
 
 const AT_ONCE = 16;
+/** The records kept apart from a trade, under its uid. They go when it does. */
+const OF_A_TRADE = ['trade-screenshots', 'trade-tags', 'tag-notes'];
+
+const isTagList = (tags) => Array.isArray(tags) && tags.every((t) => typeof t?.tag === 'string'
+  && (t.by === 'hand' || t.by === 'ai') && (t.at === undefined || Number.isFinite(t.at))
+  && (t.from === undefined || (Array.isArray(t.from) && t.from.every((key) => typeof key === 'string'))));
+
+/**
+ * A save that knows of no tags yet, of a trade that only the tagger has tagged (an import does this): both
+ * are kept, so that tagging does not get it refused.
+ */
+function withTheTaggers(current, body) {
+  if (!current?.aiOnly || body.revision) return body;
+  const has = new Set([...body.tags.map((t) => t.tag), ...body.removed]);
+  return { ...body, revision: current.revision, tags: [...body.tags, ...current.tags.filter((t) => !has.has(t.tag))] };
+}
 
 /** The save holds something it may not. */
 export class InvalidSave extends Error {}
@@ -56,10 +72,12 @@ async function forEach(items, run) {
  *   fileOf: (collection: string, key: string) => string,
  *   store: ReturnType<typeof import('./docStore.mjs').createDocStore>,
  *   trades: ReturnType<typeof import('./docIndex.mjs').createDocIndex>,
+ *   clean?: (trade: object) => object,
  *   log?: Pick<Console, 'error'>,
- * }} options `dir` is the folder the backtests are in; `trades` is the in-memory copy of all trades
+ * }} options `dir` is the folder the backtests are in; `trades` is the in-memory copy of all trades;
+ *   `clean` takes off a trade what may no longer be saved (oldTags.mjs)
  */
-export function createBacktests({ dir, fileOf, store, trades, log = console }) {
+export function createBacktests({ dir, fileOf, store, trades, clean = (trade) => trade, log = console }) {
   const unfinished = new Map();   // uid -> the saved backtest, while its trades or its delete may need finishing
   let recovered = null;
 
@@ -71,7 +89,7 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
   }
 
   async function putTrade(trade) {
-    const saved = await store.put(fileOf('trades', trade.uid), trade);
+    const saved = await store.put(fileOf('trades', trade.uid), clean(trade));
     trades.set(safeName(trade.uid), saved.doc, saved.text);
   }
 
@@ -82,12 +100,14 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
     // Trades keep a marker too, like one deleted by itself.
     await forEach(trades.list().filter((t) => t.backtestUid === uid && !t.deletedAt),
       (trade) => putTrade({ ...trade, deletedAt, updatedAt: deletedAt }));
-    await forEach(await keysIn(path.dirname(fileOf('trade-screenshots', '_'))), async (key) => {
-      const file = fileOf('trade-screenshots', key);
-      // Screenshots can arrive although their trade never did. Those name the backtest themselves.
-      const owner = backtestOf.has(key) ? backtestOf.get(key) : await store.read(file, (doc) => doc?.backtestUid);
-      if (owner === uid) await store.remove(file);
-    });
+    for (const collection of OF_A_TRADE) {
+      await forEach(await keysIn(path.dirname(fileOf(collection, '_'))), async (key) => {
+        const file = fileOf(collection, key);
+        // Screenshots can arrive although their trade never did. Those name the backtest themselves.
+        const owner = backtestOf.has(key) ? backtestOf.get(key) : await store.read(file, (doc) => doc?.backtestUid);
+        if (owner === uid) await store.remove(file);
+      });
+    }
     await store.remove(fileOf('backtest-drawings', uid));
   }
 
@@ -101,7 +121,8 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
     } else {
       await forEach(backtest.tradeChanges ?? [], async (trade) => {
         await putTrade(trade);
-        if (trade.deletedAt) await store.remove(fileOf('trade-screenshots', trade.uid));
+        if (!trade.deletedAt) return;
+        for (const collection of OF_A_TRADE) await store.remove(fileOf(collection, trade.uid));
       });
     }
     unfinished.delete(uid);
@@ -152,6 +173,7 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
         if (!trade?.uid || trade.backtestUid !== uid) throw new InvalidSave('a trade does not belong to this backtest');
       }
       const { drawingsRevision, tradeFormat, ...backtest } = body;
+      if (backtest.tradeChanges) backtest.tradeChanges = backtest.tradeChanges.map(clean);
       // A page opened before trades kept their actions would save one without them. It is told that its
       // copy is out of date, which it shows as a message to reload.
       if (backtest.tradeChanges?.length && tradeFormat !== TRADE_FORMAT) return { refused: true, current: {} };
@@ -197,6 +219,50 @@ export function createBacktests({ dir, fileOf, store, trades, log = console }) {
       return store.read(fileOfBacktest(backtestUid), (backtest) => {
         refuseDeleted(backtest);
         return save();
+      });
+    },
+
+    /** Save the tags of a trade, which must be saved and not deleted. Resolves as a versioned `store.put`. */
+    async saveTradeTags(tradeUid, body) {
+      if (body?.uid !== tradeUid || !isTagList(body.tags) || !Array.isArray(body.removed)) {
+        throw new InvalidSave('not the tags of a trade');
+      }
+      await recover();
+      await loadTrades();
+      const find = () => trades.list().find((t) => t.uid === tradeUid);
+      const save = () => {
+        const trade = find();   // again here, because a delete can have had its turn first
+        if (!trade) throw new InvalidSave('there is no such trade');
+        if (trade.deletedAt) throw new BacktestDeleted(trade);
+        const record = { ...body, backtestUid: trade.backtestUid };
+        delete record.aiOnly;
+        return store.put(fileOf('trade-tags', tradeUid), record, { versioned: true, rebase: withTheTaggers });
+      };
+      const backtestUid = find()?.backtestUid;
+      if (!backtestUid) return save();
+      return store.read(fileOfBacktest(backtestUid), async (backtest) => {
+        refuseDeleted(backtest);
+        await finish(backtestUid);
+        return save();
+      });
+    },
+
+    /** Use a trade as it is saved now, while no save or delete of its backtest is under way. Resolves to
+     *  null, without using it, when it is gone. */
+    async withTrade(tradeUid, use) {
+      await recover();
+      await loadTrades();
+      const find = () => trades.list().find((t) => t.uid === tradeUid);
+      const run = () => {
+        const trade = find();
+        return trade && !trade.deletedAt ? use(trade) : null;
+      };
+      const backtestUid = find()?.backtestUid;
+      if (!backtestUid) return run();
+      return store.read(fileOfBacktest(backtestUid), async (backtest) => {
+        if (backtest?.deletedAt) return null;
+        await finish(backtestUid);
+        return run();
       });
     },
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { FakeServer } from '../test/fakeServer';
 import type { EMAConfig } from '../types';
 import { resetBacktestStore } from '../utils/backtestStore';

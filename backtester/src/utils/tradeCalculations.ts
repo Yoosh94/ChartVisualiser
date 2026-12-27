@@ -1,43 +1,5 @@
 import type { Trade, TradeAction, TradeLeg, Candle, PlaybookStats, TradeDirection } from '../types';
 import { MAX_RR_CAP, convertTrade, hasOwnStops, partsOf, riskOfEntry, withResults } from '../../server/tradeResults.mjs';
-import { SESSIONS, sessionsAt } from './sessions';
-import { toZoneTime } from './timezone';
-
-// ============================================================
-// Time-based zone tag auto-detection
-// ============================================================
-
-/** Every tag ID detectTimeBasedZoneTags can auto-apply (sessions + AM/PM). These are kept on
- *  drawings for Strategy-Builder filtering but excluded from auto-generated labels. */
-export const TIME_BASED_TAG_IDS: string[] = [...SESSIONS.map(s => s.tagId), 'am-session', 'pm-session'];
-
-/** Tags whose features were removed. Trades and drawings that carry them keep them, with their names
- *  and filters; new drawings are not offered them. */
-export const RETIRED_TAG_IDS: string[] = ['gap-context', 'swept-liquidity'];
-
-/**
- * Detect time-based zone tags (session + AM/PM) for a given unix timestamp.
- *
- * Sessions use their own local hours (sessions.ts).
- * AM/PM is determined from the **display timezone** so it matches what
- * the user sees on the chart.
- *
- * @param unixSeconds  The start time of the zone (leftmost edge)
- * @param ianaZone  Display timezone, e.g. 'Australia/Sydney'
- * @returns Array of tag IDs to auto-apply (e.g. ['asia-session', 'am-session'])
- */
-export function detectTimeBasedZoneTags(
-  unixSeconds: number,
-  ianaZone: string,
-): string[] {
-  const tags = sessionsAt(unixSeconds).map(s => s.tagId);
-
-  // AM/PM in display timezone
-  const displayHour = new Date(toZoneTime(unixSeconds, ianaZone) * 1000).getUTCHours();
-  tags.push(displayHour < 12 ? 'am-session' : 'pm-session');
-
-  return tags;
-}
 
 // ============================================================
 // Core calculations
@@ -403,7 +365,6 @@ export function calculatePlaybookStats(
       consecutiveWins: 0,
       consecutiveLosses: 0,
       totalPnl: 0,
-      tagBreakdown: {},
       maxRRDistribution: [],
       avgPotentialMaxRR: 0,
     };
@@ -438,40 +399,6 @@ export function calculatePlaybookStats(
   const avgRMultiple = closedTrades.reduce((sum, t) => sum + (t.rMultiple || 0), 0) / closedTrades.length;
   const allMaxRR = closedTrades.map(t => t.maxRR || 0);
 
-  // Build tag breakdown: { tagType: { tagId: { count, winRate, avgRR } } }
-  // Aggregate across all tag types: patterns, entryZone, exitZone, interaction
-  const tagBreakdown: Record<string, Record<string, { count: number; winRate: number; avgRR: number }>> = {};
-
-  const tagGroups: { key: string; extract: (t: Trade) => string[] }[] = [
-    { key: 'pattern', extract: (t) => t.metadata?.patternTags || [] },
-    { key: 'entryZone', extract: (t) => t.metadata?.entryZoneTags || [] },
-    { key: 'exitZone', extract: (t) => t.metadata?.exitZoneTags || [] },
-    { key: 'interaction', extract: (t) => t.metadata?.interactionTags || [] },
-  ];
-
-  for (const group of tagGroups) {
-    tagBreakdown[group.key] = {};
-    for (const t of closedTrades) {
-      const tags = group.extract(t);
-      for (const tagId of tags) {
-        if (!tagBreakdown[group.key][tagId]) {
-          tagBreakdown[group.key][tagId] = { count: 0, winRate: 0, avgRR: 0 };
-        }
-        tagBreakdown[group.key][tagId].count++;
-      }
-    }
-    // Second pass: calculate winRate and avgRR
-    for (const tagId of Object.keys(tagBreakdown[group.key])) {
-      const bucket = tagBreakdown[group.key][tagId];
-      const bucketTrades = closedTrades.filter(t => group.extract(t).includes(tagId));
-      const bucketWins = bucketTrades.filter(t => (t.pnl || 0) > 0);
-      bucket.winRate = bucket.count > 0 ? (bucketWins.length / bucket.count) * 100 : 0;
-      bucket.avgRR = bucket.count > 0
-        ? bucketTrades.reduce((sum, t) => sum + (t.riskReward || 0), 0) / bucket.count
-        : 0;
-    }
-  }
-
   return {
     playbookUid,
     playbookName,
@@ -493,7 +420,6 @@ export function calculatePlaybookStats(
     consecutiveWins: maxConsecWins,
     consecutiveLosses: maxConsecLosses,
     totalPnl,
-    tagBreakdown,
     maxRRDistribution: buildMaxRRDistribution(closedTrades),
     avgPotentialMaxRR: closedTrades.reduce((sum, t) => sum + (t.potentialMaxRR || t.maxRR || 0), 0) / closedTrades.length,
   };
@@ -572,51 +498,6 @@ export function calculatePotentialMaxRR(
   }
 
   return scanned ? Math.max(0, Math.min(total, MAX_RR_CAP)) : trade.maxRR || 0;
-}
-
-// ============================================================
-// Strategy filtering
-// ============================================================
-
-/**
- * Filter trades by selected tags. A trade matches if it has ALL of the
- * selected tags (AND logic within each tag type, OR logic between types).
- */
-export function filterTradesByTags(
-  trades: Trade[],
-  selectedTags: {
-    patternTags?: string[];
-    entryZoneTags?: string[];
-    exitZoneTags?: string[];
-    interactionTags?: string[];
-  }
-): Trade[] {
-  return trades.filter(t => {
-    const meta = t.metadata;
-    if (!meta) {
-      // If no metadata, only match if no tags are selected
-      return !selectedTags.patternTags?.length
-        && !selectedTags.entryZoneTags?.length
-        && !selectedTags.exitZoneTags?.length
-        && !selectedTags.interactionTags?.length;
-    }
-
-    // Each selected tag must be present in the trade's corresponding tag list
-    if (selectedTags.patternTags?.length) {
-      if (!selectedTags.patternTags.every(t => meta.patternTags.includes(t))) return false;
-    }
-    if (selectedTags.entryZoneTags?.length) {
-      if (!selectedTags.entryZoneTags.every(t => meta.entryZoneTags.includes(t))) return false;
-    }
-    if (selectedTags.exitZoneTags?.length) {
-      if (!selectedTags.exitZoneTags.every(t => meta.exitZoneTags.includes(t))) return false;
-    }
-    if (selectedTags.interactionTags?.length) {
-      if (!selectedTags.interactionTags.every(t => meta.interactionTags.includes(t))) return false;
-    }
-
-    return true;
-  });
 }
 
 // ============================================================

@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BacktestList from '../components/Backtest/BacktestList';
-import { db } from '../db/database';
+import { db } from '../test/oldDatabase';
 import { FakeServer } from '../test/fakeServer';
 import type { Backtest, Candle, Trade } from '../types';
 import type { BacktestForm } from '../utils/backtestForm';

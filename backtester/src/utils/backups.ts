@@ -24,12 +24,15 @@ export async function backUpBeforeRemoval(reason: string, browserRecords: Record
   throw new Error(`the backup failed (${error})`);
 }
 
+/** A removal failed with no way to know whether anything was deleted. */
+export class RemovalUnknown extends Error {}
+
 /**
  * A removal that callers at the same time share, and that reports what went wrong in `errorField`.
  * `remove` calls `onStart` once the backup is made, just before the first deletion.
  */
 export function createRemoval<A extends unknown[] = []>(
-  errorField: 'removalError' | 'drawingRemovalError' | 'copiesError',
+  errorField: 'removalError' | 'drawingRemovalError' | 'copiesError' | 'oldTagsError' | 'playbookMoveError' | 'databaseError',
   remove: (onStart: () => void, ...args: A) => Promise<void>,
 ): (...args: A) => Promise<void> {
   let removing: Promise<void> | null = null;
@@ -41,7 +44,9 @@ export function createRemoval<A extends unknown[] = []>(
         await remove(() => { started = true; }, ...args);
       } catch (e) {
         const why = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
-        error = started ? `${why}. The backup holds all of them.` : `${why}. Nothing was deleted.`;
+        if (started) error = `${why}. The backup holds all of them.`;
+        else if (e instanceof RemovalUnknown) error = `${why}. Some may have been removed, only after a backup.`;
+        else error = `${why}. Nothing was deleted.`;
       }
       useServerStatus.setState({ [errorField]: error });
     })().finally(() => { removing = null; });

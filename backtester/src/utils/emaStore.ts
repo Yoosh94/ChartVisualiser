@@ -5,7 +5,7 @@
 // are removed (looseDrawings.ts), so the EMAs in them must be on the server in their new place first.
 
 import type { EMAConfig } from '../types';
-import { db } from '../db/database';
+import { withOldDatabase } from '../db/database';
 import { serverListByKey, serverLoadVersioned, serverPutVersionedOnce, serverSaveVersioned, whenSaved } from './serverStore';
 
 const EMAS = 'emas';
@@ -45,7 +45,7 @@ function carryOverEmas(): Promise<void> {
   carrying ??= (async () => {
     const onServer = await serverListByKey<OldDrawings>(OLD_DRAWINGS);
     if (!onServer) throw new Error('The saved EMA settings could not be loaded.');
-    await carryOverEmasIn(onServer, await db.drawings.toArray());
+    await carryOverEmasIn(onServer, await withOldDatabase(async db => db ? db.drawings.toArray() : []));
   })().catch(e => {
     carrying = null;
     throw e;

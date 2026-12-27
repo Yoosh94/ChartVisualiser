@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      // The local Node server: saved data and AI (npm start runs it with the app).
+      // The local Node server: saved data and tags (npm start runs it with the app).
       '/api': {
         target: `http://localhost:${process.env.AI_PROXY_PORT || 8787}`,
         changeOrigin: true,

@@ -2,7 +2,7 @@
 
 # ChartVisualiser
 
-Personal trading backtester: replay 1-minute candles, place trades, review playbooks. The app is `backtester/` (React, TypeScript, Vite, Zustand, Dexie) with a local Node server in `backtester/server/`. It is being re-specified and replaced piece by piece inside the working app, not restarted. Planning docs go in `_bmad-output/`.
+Personal trading backtester: replay 1-minute candles, place trades, review playbooks. The app is `backtester/` (React, TypeScript, Vite, Zustand) with a local Node server in `backtester/server/`. It is being re-specified and replaced piece by piece inside the working app, not restarted. Planning docs go in `_bmad-output/`.
 
 ## Policy
 
@@ -15,10 +15,10 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 ## Where things are
 
 - App state and actions: `backtester/src/store/useStore.ts`. Chart: `backtester/src/components/Chart/ChartContainer.tsx`. Both are about 2,000 lines; search them, and put new logic in `src/utils/` with a test.
-- Changing saved data: read `src/db/database.ts` (browser), `src/utils/serverStore.ts` and the matching `src/utils/*Store.ts` or `*Sync.ts` first.
+- Changing saved data: read `src/utils/serverStore.ts` and the matching `src/utils/*Store.ts` or `*Sync.ts` first.
 - Changing time handling: use the helpers in `src/utils/timezone.ts`.
 - Downloading or updating prices: follow `.claude/commands/update-data.md`; instruments are registered in `tools/duka_download.py`.
-- Configuring the server or AI keys: see `backtester/.env.example`.
+- Configuring the server or tagging: see `backtester/.env.example`.
 - Ignore the root `*.md` guides other than this file; they describe a deleted N225 chart.
 
 ## Running and verifying
@@ -42,11 +42,14 @@ Personal trading backtester: replay 1-minute candles, place trades, review playb
 
 ## Known pitfalls
 
-- The app is used from two Chrome profiles, each with its own IndexedDB. Sync new user data through the server, not IndexedDB alone.
-- Never use Dexie `id` across browsers; it differs per profile. Match on `uid` (tag definitions use their slug `id`).
+- The app is used from two Chrome profiles. Save new user data on the server; the browser keeps only display choices, in `localStorage` (`src/utils/preferences.ts`).
+- Never write to IndexedDB. `src/db/database.ts` only reads what older versions left there: reach it with `withOldDatabase`, which creates nothing. `src/utils/removeBrowserDatabase.ts` removes it once nothing in it is unhandled. Tests fill it through `src/test/oldDatabase.ts`.
+- Never use a Dexie `id` of the old database across browsers; it differs per profile. Match on `uid`, tags included.
+- The shared tag list is `tags/<tag uid>`. A trade's tags are not on the trade: they are saved apart, in `trade-tags/<trade uid>` (`src/utils/tagStore.ts`).
 - Playbooks and backtests are saved only on the server, with a revision number: use `src/utils/playbookStore.ts` and `src/utils/backtestStore.ts`. A new kind of record saved this way goes in `VERSIONED` in `server/index.mjs` and uses the versioned calls in `src/utils/serverStore.ts`.
+- Notes go to a model only through `server/ollama.mjs`, which refuses cloud models and other computers. `tag-notes` and `tagging` records are written by the server alone. Test with `src/test/fakeOllama.mjs`.
 - `serverList` returns null when the server cannot be reached. Never treat that as an empty list, or stale copies get pushed over newer ones.
-- Every trade belongs to a backtest. Save the replay time and the trades that changed with it in one `saveBacktest` call, so they always match; the server refuses to change such a trade any other way. Trades and screenshots are kept on the server only: statistics and the Strategy Builder read them with `loadSavedTrades` (`src/utils/backtestStore.ts`), and nothing writes them to IndexedDB.
+- Every trade belongs to a backtest. Save the replay time and the trades that changed with it in one `saveBacktest` call, so they always match; the server refuses to change such a trade any other way. Trades and screenshots are kept on the server only: statistics and the Strategy Builder read them with `loadSavedTrades` (`src/utils/backtestStore.ts`).
 - A trade is its list of actions (`actions`); status, sizes, legs, R and profit follow from them in `server/tradeResults.mjs`, which browser and server share. Change what happened to a trade only by adding an action (`src/utils/tradeCalculations.ts`), never by setting a result. A change to the saved form needs a conversion in `server/conversion.mjs` after a backup, and a higher `TRADE_FORMAT`.
 - Delete a trade by saving it through `saveBacktest` with `deletedAt` set, never by removing its file. Re-created trades need a new `uid`.
 - A deleted backtest keeps its file, marked with `deletedAt`, so that the server can refuse late saves to it. Never remove that file. A new kind of record inside a backtest must be removed and refused in `server/backtests.mjs` too.

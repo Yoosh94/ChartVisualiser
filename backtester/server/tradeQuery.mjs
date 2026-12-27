@@ -12,14 +12,6 @@ export const SORT_KEYS = [
   'playbookName', 'closeReason',
 ];
 
-/** Query-string name of each tag filter group -> the TradeMetadata list it matches against. */
-export const TAG_GROUPS = {
-  pattern: 'patternTags',
-  entryZone: 'entryZoneTags',
-  exitZone: 'exitZoneTags',
-  interaction: 'interactionTags',
-};
-
 /** Must match playbookStore.ts normalizePlaybookName: trim + collapse whitespace + casefold. */
 export function normalizePlaybookName(name) {
   return String(name ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -42,12 +34,8 @@ export function isLiveTrade(t) {
   return t != null && typeof t === 'object' && !t.deletedAt;
 }
 
-/**
- * A query with every default filled in, from URL parameters (Express req.query) or from a partial
- * query object. Values may be strings or arrays of strings. Tag ids come either as top-level params
- * (`pattern=a&pattern=b`, or comma-separated — tag ids are slugs, [a-z0-9-], so a comma never occurs
- * inside one) or, from an object, under `tags`.
- */
+/** A query with every default filled in, from URL parameters (Express req.query) or from a partial
+ *  query object. Values may be strings or arrays of strings. */
 export function parseTradeQuery(params = {}) {
   const last = (k) => {
     const v = params[k];
@@ -62,11 +50,6 @@ export function parseTradeQuery(params = {}) {
     const n = Number.parseInt(String(last(k) ?? ''), 10);
     return Number.isFinite(n) ? n : dflt;
   };
-  const list = (k) => [...new Set([params[k] ?? params.tags?.[k]].flat()
-    .filter((v) => v != null)
-    .flatMap((v) => String(v).split(','))
-    .map((s) => s.trim())
-    .filter(Boolean))];
   // 'all' and 'none' are reserved; anything else is a playbook name.
   const playbook = str('playbook', 'all');
   const symbol = str('symbol', 'all');
@@ -79,7 +62,6 @@ export function parseTradeQuery(params = {}) {
     result: lower('result', 'all'),
     from: str('from', ''),
     to: str('to', ''),
-    tags: Object.fromEntries(Object.keys(TAG_GROUPS).map((g) => [g, list(g)])),
     sort: SORT_KEYS.includes(sort) ? sort : 'entryTime',
     dir: lower('dir', 'desc') === 'asc' ? 'asc' : 'desc',
     page: Math.max(1, int('page', 1)),
@@ -95,7 +77,6 @@ export function tradeQueryToParams(query) {
   for (const k of ['status', 'playbook', 'symbol', 'direction', 'result', 'from', 'to', 'sort', 'dir', 'page', 'pageSize']) {
     if (q[k] !== d[k]) p.set(k, String(q[k]));
   }
-  for (const g of Object.keys(TAG_GROUPS)) for (const id of q.tags[g]) p.append(g, id);
   return p;
 }
 
@@ -112,13 +93,6 @@ function matches(t, q, playbookKey) {
   if (q.result === 'loss' && !(num(t.pnl) < 0)) return false;
   if (q.from && !(t.backtestDate >= q.from)) return false;
   if (q.to && !(t.backtestDate <= q.to)) return false;
-  // Any of the selected ids within a group; every group that has a selection must match.
-  for (const [group, field] of Object.entries(TAG_GROUPS)) {
-    const wanted = q.tags[group];
-    if (!wanted.length) continue;
-    const have = t.metadata?.[field];
-    if (!Array.isArray(have) || !wanted.some((id) => have.includes(id))) return false;
-  }
   return true;
 }
 
