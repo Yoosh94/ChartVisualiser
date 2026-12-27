@@ -11,6 +11,10 @@ import { lastEnded } from '../../utils/replay';
 import { leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
 
 const HEIGHT = 22;
+/** A label of a narrow plot puts the exit price under the trade's name. */
+const CLOSING_HEIGHT = 40;
+/** A plot narrower than this has no room for the name and the exit price side by side. */
+const ONE_ROW = 280;
 /** Under the instrument's name, in the chart's top left corner. */
 const TOP = 26;
 /** A plot narrower than this has short buttons, so that a label still says which trade it is. */
@@ -51,6 +55,8 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
   const parted = open.findIndex(t => t.uid === partial && t.status === 'active');
   const FORM_HEIGHT = 270;
   const narrow = spot.width < NARROW;
+  // While an exit price is being asked, the labels stand over a draft's figures, so that the trade stays named.
+  const closingShown = open.some(t => t.uid === closing?.uid && t.status === 'active');
 
   const confirmClose = (trade: Trade) => {
     const state = useStore.getState();
@@ -62,11 +68,12 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
   };
 
   return (
-    <div style={{ position: 'absolute', left: 0, top: 0, width: spot.width, height: spot.plot, overflow: 'hidden', pointerEvents: 'none', zIndex: 10 }}>
+    <div style={{ position: 'absolute', left: 0, top: 0, width: spot.width, height: spot.plot, overflow: 'hidden', pointerEvents: 'none', zIndex: closingShown ? 13 : 10 }}>
       {open.map((trade, i) => {
         const pending = trade.status === 'pending';
         const color = trade.direction === 'long' ? '#4ade80' : '#f87171';
         const asking = closing?.uid === trade.uid && !pending;
+        const twoRows = asking && spot.width < ONE_ROW;
         const text = tradeLabel(trade, playbookNameOf(trade, playbooks), open.length > 1 ? i + 1 : undefined);
         const name = `${trade.direction} ${pending ? 'order' : 'trade'}`;
         return (
@@ -80,12 +87,17 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
             }}
             style={{
               ...box, maxWidth: spot.width - (asking ? 2 * box.left : GRAB), top: tops[i], pointerEvents, border: `1px ${pending ? 'dashed' : 'solid'} ${color}`,
+              // Held inside the plot, which its second row could otherwise run past.
+              ...(twoRows && {
+                flexWrap: 'wrap', height: CLOSING_HEIGHT - 2, alignContent: 'center', gap: '0 4px',
+                top: Math.max(0, Math.min(tops[i], spot.plot - CLOSING_HEIGHT)),
+              }),
               ...(open.length > 1 && trade.uid === chosenUid && { boxShadow: `0 0 0 1px ${color}` }),
               // The one being closed is over any it has grown onto.
               zIndex: asking ? 1 : 0,
             }}
           >
-            <span style={{ color, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }} title={text}>{text}</span>
+            <span style={{ color, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', ...(twoRows && { width: '100%' }) }} title={text}>{text}</span>
             {asking ? (
               <>
                 <input
@@ -96,7 +108,7 @@ export default function TradeLabels(refs: ChartRefs & { chartId?: string }) {
                     if (e.key === 'Enter') confirmClose(trade);
                     if (e.key === 'Escape') setClosing(null);
                   }}
-                  style={{ width: 86, flexShrink: 0, height: 14, background: '#0d0d0d', border: '1px solid #555', borderRadius: 3, color: '#e0e0e0', fontSize: 11 }}
+                  style={{ ...(twoRows ? { flex: '1 1 40px', width: 40, minWidth: 0 } : { width: 86, flexShrink: 0 }), height: 14, background: '#0d0d0d', border: '1px solid #555', borderRadius: 3, color: '#e0e0e0', fontSize: 11 }}
                 />
                 <button onClick={() => confirmClose(trade)} style={{ ...button, background: '#dc2626', color: '#fff' }}>
                   Confirm
