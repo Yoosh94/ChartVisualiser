@@ -29,7 +29,7 @@ export async function backUpBeforeRemoval(reason: string, browserRecords: Record
  * `remove` calls `onStart` once the backup is made, just before the first deletion.
  */
 export function createRemoval<A extends unknown[] = []>(
-  errorField: 'removalError' | 'drawingRemovalError' | 'copiesError',
+  errorField: 'removalError' | 'drawingRemovalError' | 'copiesError' | 'oldTagsError',
   remove: (onStart: () => void, ...args: A) => Promise<void>,
 ): (...args: A) => Promise<void> {
   let removing: Promise<void> | null = null;

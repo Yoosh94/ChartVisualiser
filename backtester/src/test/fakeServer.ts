@@ -18,6 +18,9 @@ export class FakeServer {
   holdAnswers: Promise<void> | null = null;
   outdated = false;
   backupFails = false;
+  /** The names sent with each request to remove the old tags, and how many extra backups there were then. */
+  readonly oldTagRemovals: { names: Record<string, string[]>; backups: number }[] = [];
+  oldTagsFail = false;
   /** Collections that cannot be listed. */
   readonly unreadable = new Set<string>();
   /** Runs before a request is handled, to hold it up. */
@@ -49,6 +52,7 @@ export class FakeServer {
     for (const trade of this.all('trades').filter(t => t.backtestUid === backtestUid)) {
       if (!trade.deletedAt) this.docs.set(`trades/${trade.uid}`, { ...trade, deletedAt, updatedAt: deletedAt });
       this.docs.delete(`trade-screenshots/${trade.uid}`);
+      this.docs.delete(`trade-tags/${trade.uid}`);
     }
     this.docs.delete(`backtest-drawings/${backtestUid}`);
   }
@@ -59,7 +63,12 @@ export class FakeServer {
     await this.delay?.(url, init);
     if (this.down) throw new TypeError('fetch failed');
     const reply = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => JSON.parse(JSON.stringify(body)) });
-    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 6 } : { ok: true, storeVersion: 9, backupError: null });
+    if (url === '/api/health') return reply(this.outdated ? { ok: true, storeVersion: 6 } : { ok: true, storeVersion: 10, backupError: null });
+    if (url === '/api/old-tags/remove') {
+      if (this.oldTagsFail) return reply({ error: 'the backup failed (no space)', started: false }, 500);
+      this.oldTagRemovals.push({ ...JSON.parse(String(init!.body)) as { names: Record<string, string[]> }, backups: this.backups.length });
+      return reply({ removed: false });
+    }
     if (url === '/api/backups') {
       if (this.outdated) return reply({}, 404);
       if (this.backupFails) return reply({ error: 'no space' }, 500);
@@ -88,6 +97,9 @@ export class FakeServer {
     const current = this.docs.get(id);
     if (collection === 'trades' && (current?.backtestUid || doc?.backtestUid)) return reply({ error: 'belongs to a backtest' }, 409);
     if (!doc && collection === 'backtests') return reply({}, 409);
+    if (doc && collection === 'trade-tags' && this.docs.get(`trades/${decodeURIComponent(key)}`)?.deletedAt) {
+      return reply({ error: 'deleted', current: this.docs.get(`trades/${decodeURIComponent(key)}`) }, 409);
+    }
     if (doc && collection === 'trade-screenshots' && this.docs.get(`trades/${decodeURIComponent(key)}`)?.deletedAt) {
       return reply({ error: 'deleted', current: this.docs.get(`trades/${decodeURIComponent(key)}`) }, 409);
     }
@@ -101,7 +113,7 @@ export class FakeServer {
       this.docs.delete(id);
       return reply({ ok: true });
     }
-    if (['playbooks', 'backtests', 'backtest-drawings', 'emas', 'reminders'].includes(collection)) {
+    if (['playbooks', 'backtests', 'backtest-drawings', 'emas', 'reminders', 'tags', 'trade-tags'].includes(collection)) {
       const revision = Number(current?.revision ?? 0);
       const follows = current?.saveId !== undefined && ((doc.after ?? []) as unknown[]).includes(current.saveId);
       if (current && Number(doc.revision ?? 0) !== revision && !follows) return reply({ error: 'outdated', current }, 409);
@@ -118,7 +130,10 @@ export class FakeServer {
     this.writes.push(id);
     for (const trade of (doc.tradeChanges ?? []) as Doc[]) {
       this.docs.set(`trades/${trade.uid}`, trade);
-      if (trade.deletedAt) this.docs.delete(`trade-screenshots/${trade.uid}`);
+      if (trade.deletedAt) {
+        this.docs.delete(`trade-screenshots/${trade.uid}`);
+        this.docs.delete(`trade-tags/${trade.uid}`);
+      }
     }
     if (collection === 'backtests' && doc.deletedAt) this.removeContents(decodeURIComponent(key), doc.deletedAt);
     if (!init.keepalive) await this.holdAnswers;

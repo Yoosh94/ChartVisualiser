@@ -15,8 +15,6 @@ export type SessionId = 'asia' | 'london' | 'newYork';
 export interface TradingSession {
   id: SessionId;
   name: string;
-  /** The tag a drawing gets when it starts in this session. */
-  tagId: string;
   color: string;
   ianaZone: string;
   /** Seconds after local midnight. The close is exclusive. */
@@ -26,9 +24,9 @@ export interface TradingSession {
 
 /** Each session keeps its own city's hours, Monday to Friday, so it follows that city's clock changes. */
 export const SESSIONS: readonly TradingSession[] = [
-  { id: 'asia', name: 'Asia', tagId: 'asia-session', color: '#38bdf8', ianaZone: 'Australia/Sydney', open: 8 * HOUR, close: 16 * HOUR },
-  { id: 'london', name: 'London', tagId: 'london-session', color: '#818cf8', ianaZone: 'Europe/London', open: 8 * HOUR, close: 16 * HOUR + 30 * MINUTE },
-  { id: 'newYork', name: 'New York', tagId: 'us-session', color: '#fb923c', ianaZone: 'America/New_York', open: 9 * HOUR + 30 * MINUTE, close: 16 * HOUR },
+  { id: 'asia', name: 'Asia', color: '#38bdf8', ianaZone: 'Australia/Sydney', open: 8 * HOUR, close: 16 * HOUR },
+  { id: 'london', name: 'London', color: '#818cf8', ianaZone: 'Europe/London', open: 8 * HOUR, close: 16 * HOUR + 30 * MINUTE },
+  { id: 'newYork', name: 'New York', color: '#fb923c', ianaZone: 'America/New_York', open: 9 * HOUR + 30 * MINUTE, close: 16 * HOUR },
 ];
 
 export type SessionSwitches = Record<SessionId, boolean>;

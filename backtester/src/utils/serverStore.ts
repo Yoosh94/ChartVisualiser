@@ -377,5 +377,5 @@ export function watchServer(onBack: () => void): () => void {
 export function resetServerStore(): void {
   slots.clear();
   revisions.clear();
-  useServerStatus.setState({ connection: 'unknown', backupError: null, conversionError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null, copiesError: null });
+  useServerStatus.setState({ connection: 'unknown', backupError: null, conversionError: null, unsaved: 0, refused: 0, deleted: 0, removalError: null, drawingRemovalError: null, copiesError: null, oldTagsError: null });
 }

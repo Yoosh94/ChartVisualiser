@@ -20,7 +20,7 @@ const candles = [
 const box = (over: Partial<ChartBox> = {}): ChartBox => ({
   id: 'b1', startTime: at('2025-01-06T09:55:00Z'), endTime: at('2025-01-06T10:30:00Z'),
   startPrice: 90, endPrice: 110, fillColor: '#fff', borderColor: '#fff', opacity: 0.1,
-  zoneTags: ['demand'], syncAcrossCharts: true, ...over,
+  syncAcrossCharts: true, ...over,
 });
 
 const initial = useStore.getState();
@@ -64,7 +64,7 @@ describe('the day shown', () => {
 });
 
 describe('trades', () => {
-  it('a manual close outside UTC takes no tags from a box and stores no local time labels', async () => {
+  it('a manual close outside UTC stores no tags and no local time labels', async () => {
     const s = useStore.getState();
     expect(s.displayTimezoneZone).toBe('Australia/Sydney');
     await s.goToDate('2025-01-06');
@@ -77,9 +77,7 @@ describe('trades', () => {
 
     const [trade] = useStore.getState().trades;
     expect(trade).toMatchObject({ entryTime: candles[0].time, exitTime: candles[1].time });
-    expect(trade.metadata!.entryZoneTags).toEqual([]);
-    expect(trade.metadata!.exitZoneTags).toEqual([]);
-    expect(Object.keys(trade.metadata!).filter((k) => /TimeOfDay|DayOfWeek/.test(k))).toEqual([]);
+    expect(Object.keys(trade).filter((k) => /tags|metadata|TimeOfDay|DayOfWeek/i.test(k))).toEqual([]);
   });
 });
 

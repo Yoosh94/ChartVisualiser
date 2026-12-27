@@ -2,21 +2,10 @@ import { create } from 'zustand';
 import type {
   Backtest, Candle, Trade, Playbook, TradeDirection,
   BacktestState, TradePlacement, PlaybookStats,
-  TagCategory, TagDefinition, TagDefinitionType,
   SplitViewConfig, ChartBox, ChartLine, ChartRay, ChartFib, ChartTool, BacktestDrawings, Timeframe,
   EMAConfig,
 } from '../types';
-import {
-  saveTagCategory as dbSaveTagCategory,
-  deleteTagCategory as dbDeleteTagCategory,
-  updateTagCategory as dbUpdateTagCategory,
-  getOrSeedTagCategories,
-  saveTagDefinition as dbSaveTagDefinition,
-  deleteTagDefinition as dbDeleteTagDefinition,
-  getOrSeedTagDefinitions,
-  dbSaveSetting, dbLoadSetting,
-  getAllTagDefinitions, getDeletedTagDefinitions, addDeletedTagDefinition, forgetDeletedTagDefinitions,
-} from '../db/database';
+import { dbSaveSetting, dbLoadSetting } from '../db/database';
 import { serverHasScreenshots, serverReadScreenshots, serverReadTrade } from '../utils/tradeSync';
 import { asFilled, potentialMaxRRAt, raisedPotentialMaxRR } from '../utils/tradeAsOf';
 import { extractTradingDates, getCandlesForDate } from '../utils/csvParser';
@@ -50,7 +39,7 @@ import {
 import { removeBrowserCopies } from '../utils/browserCopies';
 import { checkServer } from '../utils/serverStatus';
 import { deleteWithContents } from '../utils/deleteBacktest';
-import { NO_DRAWINGS, boxLabel, drawingsIn, newBox } from '../utils/drawings';
+import { NO_DRAWINGS, drawingsIn } from '../utils/drawings';
 import { loadEmas, saveEmas } from '../utils/emaStore';
 import { removeLooseDrawings } from '../utils/looseDrawings';
 import { formProblem, noPricesFrom, riskAmountProblem, type BacktestForm } from '../utils/backtestForm';
@@ -62,14 +51,13 @@ import {
   savePlaybook,
 } from '../utils/playbookStore';
 import { exportAllData, importAllData, type ExportFile, type ImportFile, type ImportResult } from '../utils/importExport';
-import { serverSaveTagDefinition, serverListTagDefinitions, tagSyncDirection } from '../utils/tagSync';
+import { removeOldTags } from '../utils/oldTags';
+import { useTags } from '../utils/tagStore';
 
 /** In-flight playbook sync, so concurrent callers share one pass instead of racing inserts. */
 let playbookSyncInFlight: Promise<void> | null = null;
 /** In-flight trade sync, for the same reason. */
 let tradeSyncInFlight: Promise<boolean> | null = null;
-/** In-flight tag-definition sync, for the same reason. */
-let tagSyncInFlight: Promise<void> | null = null;
 
 /** A trade's screenshots, with how far the prices in them go (see screenshotsEnd). */
 export type TradeShots = { chart1m?: string; chart3m?: string; chart15m?: string; exitTime?: number; endTime?: number };
@@ -230,8 +218,8 @@ interface AppStore {
   removeTrade: (uid: string) => Promise<void>;
   /** Edit a trade. Its backtest, instrument and playbook stay as they are. */
   editTrade: (uid: string, updates: Partial<Trade>) => Promise<void>;
-  /** Remove trades from before backtests, and this browser's copies of the others, and bring the tags
-   *  up to date. False when the server cannot be reached. */
+  /** Remove trades from before backtests, this browser's copies of the others and the old tags, and load
+   *  the shared tags. False when the server cannot be reached. */
   syncTradesFromServer: () => Promise<boolean>;
   /** A trade's screenshots from the server, or null when it has none to give. */
   loadTradeScreenshots: (trade: Trade) => Promise<TradeShots | null>;
@@ -256,30 +244,6 @@ interface AppStore {
   exportData: () => Promise<ExportFile>;
   /** Add an export file's contents, its backtests as new ones. Throws when the server cannot be reached. */
   importData: (file: ImportFile) => Promise<ImportResult>;
-
-  // ---- Tag Categories (legacy) ----
-  tagCategories: TagCategory[];
-  loadTagCategories: () => Promise<void>;
-  addTagCategory: (name: string, options: string[]) => Promise<void>;
-  removeTagCategory: (id: string) => Promise<void>;
-  updateTagCategory: (id: string, updates: Partial<TagCategory>) => Promise<void>;
-
-  // ---- Tag Definitions (new system) ----
-  tagDefinitions: TagDefinition[];
-  zoneTags: TagDefinition[];
-  patternTags: TagDefinition[];
-  interactionTags: TagDefinition[];
-  loadTagDefinitions: () => Promise<void>;
-  addTagDefinition: (name: string, type: TagDefinitionType, color?: string) => Promise<void>;
-  removeTagDefinition: (id: string) => Promise<void>;
-  /** Two-way reconcile of local tag definitions with the server (newest change wins, deletes
-   *  included). Fail-soft. Run by loadTagDefinitions. */
-  syncTagDefinitionsFromServer: () => Promise<void>;
-
-  // ---- Active Zone Tags (for drawing new boxes) ----
-  activeZoneTags: string[];
-  setActiveZoneTags: (tags: string[]) => void;
-  toggleActiveZoneTag: (tagId: string) => void;
 
   // ---- Strategy Builder ----
   showStrategyBuilder: boolean;
@@ -1004,12 +968,6 @@ export const useStore = create<AppStore>((set, get) => ({
       legs: [], // Entry leg created on fill
       status: filled ? 'active' : 'pending',
       ...inPlaybook(playbooks.find(p => p.uid === placement.playbookUid)!),
-      metadata: {
-        patternTags: placement.patternTags ?? [],
-        entryZoneTags: [],
-        exitZoneTags: [],
-        interactionTags: placement.interactionTags ?? [],
-      },
       backtestDate: backtest.currentDate,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -1246,10 +1204,8 @@ export const useStore = create<AppStore>((set, get) => ({
       await removeLooseTrades();
       await removeBrowserCopies(trade => markScreenshotted(get, trade.backtestUid!, [trade.uid]));
       if (await checkServer() === 'down') return false;
-      // Trades carry only tag ids; the names, types and colours live in the tag definitions. Tag sync
-      // otherwise runs once at page load, so trades that reached the server later would arrive with tags
-      // the pickers and filters can't show.
-      await get().syncTagDefinitionsFromServer().catch(() => {});
+      await removeOldTags();
+      await useTags.getState().load();
       return true;
     })().finally(() => { tradeSyncInFlight = null; });
     return tradeSyncInFlight;
@@ -1351,155 +1307,6 @@ export const useStore = create<AppStore>((set, get) => ({
     set({ playbookStats: stats, statsUnavailable: false });
   },
 
-  // ---- Tag Categories (legacy) ----
-  tagCategories: [],
-
-  loadTagCategories: async () => {
-    const categories = await getOrSeedTagCategories();
-    set({ tagCategories: categories });
-  },
-
-  addTagCategory: async (name, options) => {
-    const id = name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
-    const category: TagCategory = { id, name, options };
-    await dbSaveTagCategory(category);
-    set({ tagCategories: [...get().tagCategories, category] });
-  },
-
-  removeTagCategory: async (id) => {
-    await dbDeleteTagCategory(id);
-    set({ tagCategories: get().tagCategories.filter(c => c.id !== id) });
-  },
-
-  updateTagCategory: async (id, updates) => {
-    await dbUpdateTagCategory(id, updates);
-    set({
-      tagCategories: get().tagCategories.map(c =>
-        c.id === id ? { ...c, ...updates } : c
-      ),
-    });
-  },
-
-  // ---- Tag Definitions (new system) ----
-  tagDefinitions: [],
-  zoneTags: [],
-  patternTags: [],
-  interactionTags: [],
-
-  loadTagDefinitions: async () => {
-    // A failed seed must not skip the server pull below, or the tag lists stay short for the session.
-    const defs = await getOrSeedTagDefinitions().catch(() => getAllTagDefinitions());
-    set({
-      tagDefinitions: defs,
-      zoneTags: defs.filter(d => d.type === 'zone'),
-      patternTags: defs.filter(d => d.type === 'pattern'),
-      interactionTags: defs.filter(d => d.type === 'interaction'),
-    });
-    // Then pull tags defined in other browsers (and push local-only ones up). Only after seeding, so
-    // a first pull into an empty table cannot stop the defaults from being seeded. Fail-soft.
-    await get().syncTagDefinitionsFromServer().catch(() => {});
-  },
-
-  addTagDefinition: async (name, type, color?) => {
-    const id = name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
-    const tag: TagDefinition = { id, name, type, color, updatedAt: new Date() };
-    await dbSaveTagDefinition(tag);
-    // Re-creating a deleted tag gives it the same id, so its local delete record has to go too.
-    await forgetDeletedTagDefinitions([id]);
-    const newDefs = [...get().tagDefinitions, tag];
-    set({
-      tagDefinitions: newDefs,
-      zoneTags: newDefs.filter(d => d.type === 'zone'),
-      patternTags: newDefs.filter(d => d.type === 'pattern'),
-      interactionTags: newDefs.filter(d => d.type === 'interaction'),
-    });
-    serverSaveTagDefinition(tag);   // mirror the new tag to the server (fire-and-forget)
-  },
-
-  removeTagDefinition: async (id) => {
-    const tag = get().tagDefinitions.find(d => d.id === id);
-    await dbDeleteTagDefinition(id);
-    const newDefs = get().tagDefinitions.filter(d => d.id !== id);
-    set({
-      tagDefinitions: newDefs,
-      zoneTags: newDefs.filter(d => d.type === 'zone'),
-      patternTags: newDefs.filter(d => d.type === 'pattern'),
-      interactionTags: newDefs.filter(d => d.type === 'interaction'),
-    });
-    if (tag) {
-      // Remember the delete locally, so a sync while the server is down cannot undo it, and
-      // tombstone it on the server so other browsers drop their copy too.
-      const tombstone: TagDefinition = { ...tag, deletedAt: new Date() };
-      await addDeletedTagDefinition(tombstone);
-      serverSaveTagDefinition(tombstone);   // fire-and-forget
-    }
-  },
-
-  syncTagDefinitionsFromServer: async () => {
-    // Coalesce concurrent callers onto one pass, as syncPlaybooksFromServer does (React StrictMode
-    // mounts the app twice in dev).
-    if (tagSyncInFlight) return tagSyncInFlight;
-    tagSyncInFlight = (async () => {
-    // Newest change wins per tag id, deletes included — see tagSyncDirection().
-    const [local, deleted, server] = await Promise.all([
-      getAllTagDefinitions(), getDeletedTagDefinitions(), serverListTagDefinitions(),
-    ]);
-    if (!server) return;   // unreachable: there is no telling which side is newer
-    const localById = new Map(local.map(t => [t.id, t]));
-    const serverById = new Map<string, TagDefinition>();
-    // A live document without a name or type is not a usable definition — skip it rather than store
-    // a row the tag pickers cannot render.
-    for (const s of server) if (s?.id && (s.deletedAt || (s.name && s.type))) serverById.set(s.id, s);
-
-    const pushes: Promise<boolean>[] = [];
-    for (const id of new Set([...localById.keys(), ...deleted.keys(), ...serverById.keys()])) {
-      if (!id) continue;
-      const mine = localById.get(id) ?? deleted.get(id);
-      const theirs = serverById.get(id);
-      const direction = tagSyncDirection(mine, theirs);
-      if (direction === 'push' && mine) {
-        pushes.push(serverSaveTagDefinition(mine));
-      } else if (direction === 'pull' && theirs) {
-        if (theirs.deletedAt) {
-          // Deleted in another browser after this browser last changed it.
-          if (localById.has(id)) await dbDeleteTagDefinition(id);
-        } else {
-          // Keep the server's timestamp: stamping "now" would make the row look newer than the
-          // server copy, so the next sync would push it straight back up.
-          await dbSaveTagDefinition({
-            id, name: theirs.name, type: theirs.type, color: theirs.color,
-            updatedAt: theirs.updatedAt ? new Date(theirs.updatedAt) : undefined,
-          });
-          // Re-created elsewhere after this browser deleted it.
-          if (deleted.has(id)) await forgetDeletedTagDefinitions([id]);
-        }
-      }
-    }
-    await Promise.all(pushes);
-
-    const defs = await getAllTagDefinitions();
-    set({
-      tagDefinitions: defs,
-      zoneTags: defs.filter(d => d.type === 'zone'),
-      patternTags: defs.filter(d => d.type === 'pattern'),
-      interactionTags: defs.filter(d => d.type === 'interaction'),
-    });
-    })();
-    try { await tagSyncInFlight; } finally { tagSyncInFlight = null; }
-  },
-
-  // ---- Active Zone Tags (for drawing new boxes) ----
-  activeZoneTags: [],
-  setActiveZoneTags: (tags) => set({ activeZoneTags: tags }),
-  toggleActiveZoneTag: (tagId) => {
-    const current = get().activeZoneTags;
-    if (current.includes(tagId)) {
-      set({ activeZoneTags: current.filter(t => t !== tagId) });
-    } else {
-      set({ activeZoneTags: [...current, tagId] });
-    }
-  },
-
   // ---- Strategy Builder ----
   showStrategyBuilder: false,
   setShowStrategyBuilder: (show) => set({ showStrategyBuilder: show }),
@@ -1564,14 +1371,8 @@ export const useStore = create<AppStore>((set, get) => ({
   drawingMode: false,
   drawingSettings: { fillColor: '#4a9eff', borderColor: '#4a9eff', opacity: 0.15, syncAcrossCharts: true },
 
-  addBox: (box) => {
-    const { boxes, activeZoneTags, tagDefinitions, displayTimezoneZone } = get();
-    changeDrawings(get, set, { boxes: [...boxes, newBox(box, activeZoneTags, tagDefinitions, displayTimezoneZone)] });
-  },
-  updateBox: (id, updates) => {
-    const label = updates.zoneTags && { label: boxLabel(updates.zoneTags, get().tagDefinitions) };
-    changeDrawings(get, set, { boxes: withUpdate(get().boxes, id, { ...updates, ...label }) });
-  },
+  addBox: (box) => changeDrawings(get, set, { boxes: [...get().boxes, box] }),
+  updateBox: (id, updates) => changeDrawings(get, set, { boxes: withUpdate(get().boxes, id, updates) }),
   removeBox: (id) => changeDrawings(get, set, { boxes: without(get().boxes, id) }),
   setDrawingMode: (active) => set({ drawingMode: active }),
   setDrawingSettings: (settings) => set({

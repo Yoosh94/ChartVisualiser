@@ -2,6 +2,7 @@ import React, { Fragment, useState, useMemo, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import PlaybookSelect from '../Playbook/PlaybookSelect';
 import TradeParts from './TradeParts';
+import TradeTags from '../Tags/TradeTags';
 import EntryChoice from './EntryChoice';
 import PartialForm from './PartialForm';
 import { useTradeName } from './useTradeName';
@@ -11,10 +12,9 @@ import { playbookNameOf, playbookOf } from '../../utils/playbookStore';
 import { useStore } from '../../store/useStore';
 import { justClosed, openTrades, tradeLabel } from '../../utils/openTrades';
 import { noteParts, noteText } from '../../utils/tradeNotes';
-import type { Trade, TagDefinition } from '../../types';
+import type { Trade } from '../../types';
 import { lastEnded } from '../../utils/replay';
 import { tradeAsOf } from '../../utils/tradeAsOf';
-import { formatInZone } from '../../utils/timezone';
 
 // ============================================================
 // Theme constants
@@ -91,18 +91,6 @@ const smallButton: CSSProperties = {
   fontSize: 12,
 };
 
-const tagButton = (isSelected: boolean, tagColor?: string): CSSProperties => ({
-  padding: '3px 8px',
-  fontSize: 10,
-  fontWeight: isSelected ? 700 : 400,
-  border: `1px solid ${isSelected ? (tagColor || colors.blue) : colors.border}`,
-  borderRadius: 3,
-  cursor: 'pointer',
-  background: isSelected ? (tagColor || colors.blue) : 'transparent',
-  color: isSelected ? '#000' : colors.muted,
-  whiteSpace: 'nowrap',
-});
-
 // ============================================================
 // Sub-components
 // ============================================================
@@ -154,113 +142,25 @@ function Divider() {
   return <hr style={{ border: 'none', borderTop: `1px solid ${colors.border}`, margin: '12px 0' }} />;
 }
 
-/** Tag multi-select picker */
-function TagPicker({ label, labelColor, tags, selectedIds, onToggle, onAdd, addPlaceholder }: {
-  label: string;
-  labelColor: string;
-  tags: TagDefinition[];
-  selectedIds: string[];
-  onToggle: (id: string) => void;
-  onAdd?: (name: string) => void;
-  addPlaceholder?: string;
-}) {
-  const [showAdd, setShowAdd] = useState(false);
-  const [newName, setNewName] = useState('');
-
-  return (
-    <div style={{ marginBottom: 6 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-        <span style={{ fontSize: 10, color: labelColor, fontWeight: 600 }}>{label}</span>
-        {onAdd && (
-          <button onClick={() => setShowAdd(!showAdd)}
-            style={{ background: 'none', border: 'none', color: colors.muted, cursor: 'pointer', fontSize: 10, padding: '0 2px' }}>
-            {showAdd ? 'done' : '+ new'}
-          </button>
-        )}
-      </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
-        {tags.map((tag) => (
-          <button key={tag.id} onClick={() => onToggle(tag.id)}
-            style={tagButton(selectedIds.includes(tag.id), tag.color)}>
-            {tag.name}
-          </button>
-        ))}
-      </div>
-      {showAdd && onAdd && (
-        <div style={{ display: 'flex', gap: 3, marginTop: 4 }}>
-          <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)}
-            placeholder={addPlaceholder || 'New tag...'}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && newName.trim()) {
-                onAdd(newName.trim());
-                setNewName('');
-              }
-            }}
-            style={{ ...baseInput, fontSize: 10, padding: '3px 6px', flex: 1 }} />
-          <button onClick={() => { if (newName.trim()) { onAdd(newName.trim()); setNewName(''); } }}
-            style={{ ...smallButton, padding: '3px 6px', fontSize: 10, background: colors.blue, color: '#fff' }}>
-            Add
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Read-only tag display */
-function TagDisplay({ label, labelColor, tagIds, allTags }: {
-  label: string;
-  labelColor: string;
-  tagIds: string[];
-  allTags: TagDefinition[];
-}) {
-  if (tagIds.length === 0) return null;
-  return (
-    <div style={{ marginBottom: 4 }}>
-      <span style={{ fontSize: 9, color: labelColor, fontWeight: 600, display: 'block', marginBottom: 2 }}>{label}</span>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
-        {tagIds.map((id) => {
-          const tag = allTags.find(t => t.id === id);
-          return (
-            <span key={id} style={{
-              padding: '2px 6px', fontSize: 9, fontWeight: 600,
-              background: tag?.color || colors.blue, color: '#000', borderRadius: 2,
-            }}>
-              {tag?.name || id}
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 // ============================================================
 // Main component
 // ============================================================
 
 function TradePanel() {
-  const timezone = useStore((s) => s.displayTimezoneZone);
   const lastPrice = useStore((s) => lastEnded(s.candles, s.replayTime)?.close);
   const {
     placement, activeTrade, playbooks, visibleCandles, defaultRR, openBacktest,
-    showTradePanel, startPlacement, startMarketPlacement, updateDraft,
+    showTradePanel, startPlacement, startMarketPlacement,
     cancelPlacement, manualCloseTrade, setRiskAmount,
     startAddition, adjustActiveTradeLevels, editTrade,
     setDefaultRR, setShowTradePanel,
-    tagDefinitions, zoneTags, patternTags, interactionTags,
-    addTagDefinition, removeTagDefinition,
     trades, chooseTrade,
   } = useStore();
   const open = openTrades(trades);
   const nameOf = useTradeName();
 
-  // The tags of the draft are kept with it, to be saved when it is confirmed on a chart.
-  const selectedPatternTags = placement.patternTags ?? [];
-  const selectedInteractionTags = placement.interactionTags ?? [];
   /** 1R as being typed; null shows the saved amount. */
   const [riskDraft, setRiskDraft] = useState<string | null>(null);
-  const [showTagManager, setShowTagManager] = useState(false);
 
   // Close dialog
   const [showCloseDialog, setShowCloseDialog] = useState(false);
@@ -332,8 +232,6 @@ function TradePanel() {
     const elapsed = lastCandle.time - activeTrade.entryTime;
     return { unrealizedPnl: rawPnl, totalPnl, rMultiple, duration: elapsed };
   }, [activeTrade, lastCandle]);
-
-  const toggled = (list: string[], id: string) => (list.includes(id) ? list.filter(t => t !== id) : [...list, id]);
 
   const handleCloseTrade = () => {
     if (!lastCandle) return;
@@ -469,15 +367,7 @@ function TradePanel() {
               </button>
               {showParts && <TradeParts trade={closedTrade} />}
 
-              {/* Show trade tags on closed trade */}
-              {closedTrade.metadata && (
-                <div style={{ marginTop: 6 }}>
-                  <TagDisplay label="Entry Zones" labelColor={colors.green} tagIds={closedTrade.metadata.entryZoneTags || []} allTags={zoneTags} />
-                  <TagDisplay label="Exit Zones" labelColor={colors.red} tagIds={closedTrade.metadata.exitZoneTags || []} allTags={zoneTags} />
-                  <TagDisplay label="Patterns" labelColor={colors.blue} tagIds={closedTrade.metadata.patternTags || []} allTags={patternTags} />
-                  <TagDisplay label="Interactions" labelColor={colors.pink} tagIds={closedTrade.metadata.interactionTags || []} allTags={interactionTags} />
-                </div>
-              )}
+              <TradeTags trade={tradeAsOf(closedTrade, replayTime) ?? closedTrade} />
             </div>
           </div>
         ))}
@@ -664,21 +554,7 @@ function TradePanel() {
 
             {activeTradePlaybook}
 
-            {/* Metadata tags display */}
-            {activeTrade.metadata && (
-              <>
-                <Divider />
-                <TagDisplay label="Entry Zones (auto)" labelColor={colors.green}
-                  tagIds={activeTrade.metadata.entryZoneTags || []} allTags={zoneTags} />
-                <TagDisplay label="Patterns" labelColor={colors.blue}
-                  tagIds={activeTrade.metadata.patternTags || []} allTags={patternTags} />
-                <TagDisplay label="Interactions" labelColor={colors.pink}
-                  tagIds={activeTrade.metadata.interactionTags || []} allTags={interactionTags} />
-                <div style={{ fontSize: 10, color: colors.muted, marginTop: 2 }}>
-                  Entry: {formatInZone(activeTrade.entryTime, timezone)}
-                </div>
-              </>
-            )}
+            <TradeTags trade={activeTrade} />
 
             <Divider />
 
@@ -788,73 +664,6 @@ function TradePanel() {
                     ? 'Click a chart to set your entry price.'
                     : 'Drag the levels on any chart, then confirm beside the box.'}
                 </div>
-
-                {placement.step === 'draft' && (
-                  <>
-                    {/* An addition is tagged as its trade is. */}
-                    {!adding && (
-                    <>
-                    {/* ===== TAG SECTION ===== */}
-                    <div style={{
-                      marginBottom: 10, padding: 10, background: colors.inputBg,
-                      borderRadius: 6, border: `1px solid ${colors.border}`,
-                    }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: colors.text }}>Trade Tags</span>
-                        <button onClick={() => setShowTagManager(!showTagManager)}
-                          style={{ ...smallButton, background: 'transparent', color: colors.muted, padding: '1px 6px', fontSize: 10 }}>
-                          {showTagManager ? 'Done' : 'Manage'}
-                        </button>
-                      </div>
-
-                      {/* Pattern Tags */}
-                      <TagPicker
-                        label="Patterns"
-                        labelColor={colors.blue}
-                        tags={patternTags}
-                        selectedIds={selectedPatternTags}
-                        onToggle={(id) => updateDraft({ patternTags: toggled(selectedPatternTags, id) })}
-                        onAdd={showTagManager ? (name) => addTagDefinition(name, 'pattern', colors.blue) : undefined}
-                        addPlaceholder="e.g., Engulfing, BOS..."
-                      />
-
-                      {/* Interaction Tags */}
-                      <TagPicker
-                        label="Interactions"
-                        labelColor={colors.pink}
-                        tags={interactionTags}
-                        selectedIds={selectedInteractionTags}
-                        onToggle={(id) => updateDraft({ interactionTags: toggled(selectedInteractionTags, id) })}
-                        onAdd={showTagManager ? (name) => addTagDefinition(name, 'interaction', colors.pink) : undefined}
-                        addPlaceholder="e.g., 1st Touch, Q2..."
-                      />
-
-                      {/* Tag management: remove tags */}
-                      {showTagManager && (
-                        <div style={{ marginTop: 8, padding: 8, background: colors.bg, borderRadius: 4, border: `1px solid ${colors.border}` }}>
-                          <div style={{ fontSize: 10, color: colors.muted, marginBottom: 4 }}>Remove Tags (click to delete)</div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-                            {tagDefinitions.filter(t => t.type === 'pattern' || t.type === 'interaction').map(tag => (
-                              <button key={tag.id}
-                                onClick={() => removeTagDefinition(tag.id)}
-                                style={{
-                                  padding: '2px 6px', fontSize: 9,
-                                  background: 'transparent', border: `1px solid ${colors.red}`,
-                                  color: colors.red, borderRadius: 2, cursor: 'pointer',
-                                }}
-                                title={`Delete ${tag.name}`}>
-                                {tag.name} x
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    </>
-                    )}
-
-                  </>
-                )}
 
                 <div style={{ marginTop: 8 }}>
                   <button onClick={cancelPlacement}

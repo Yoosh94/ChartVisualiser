@@ -16,6 +16,8 @@ import { backupFolderFor, createBackups, createGate } from './backup.mjs';
 import { createConversion } from './conversion.mjs';
 import { createDocIndex } from './docIndex.mjs';
 import { createDocStore, safeName } from './docStore.mjs';
+import { RemovalFailed, createOldTags } from './oldTags.mjs';
+import { createTags } from './tags.mjs';
 import { parseTradeQuery, queryTrades } from './tradeQuery.mjs';
 import { CHARTS, createScreenshotStore, versionTag } from './screenshots.mjs';
 
@@ -31,7 +33,7 @@ const docPath = (collection, key) => path.join(DATA_DIR, safeName(collection), s
 
 // Collections whose only saved copy is here. Each document carries a revision number, and a save made
 // from an older revision is refused (409).
-const VERSIONED = new Set(['playbooks', 'backtests', 'backtest-drawings', 'emas', 'reminders']);
+const VERSIONED = new Set(['playbooks', 'backtests', 'backtest-drawings', 'emas', 'reminders', 'tags', 'trade-tags']);
 const store = createDocStore();
 /** Every change to saved data goes through `gate.write`, so that none is made during a backup. */
 const gate = createGate();
@@ -45,13 +47,20 @@ const backup = createBackups({
 });
 
 /** Raised when the app depends on something new here, so it can say that an older server is running. */
-const STORE_VERSION = 9;   // keep in step with src/utils/serverStatus.ts
+const STORE_VERSION = 10;   // keep in step with src/utils/serverStatus.ts
 
 // Trades are listed on every page load and paged through by the trade list, so that collection is
 // held in memory (docIndex.mjs). Every other collection is still read from disk per request.
 const tradesIndex = createDocIndex(path.join(DATA_DIR, 'trades'));
 const indexFor = (collection) => (safeName(collection) === 'trades' ? tradesIndex : null);
-const backtests = createBacktests({ dir: path.join(DATA_DIR, 'backtests'), fileOf: docPath, store, trades: tradesIndex });
+const backtests = createBacktests({
+  dir: path.join(DATA_DIR, 'backtests'), fileOf: docPath, store, trades: tradesIndex,
+  clean: (trade) => oldTags.trade(trade),
+});
+const oldTags = createOldTags({
+  fileOf: docPath, store, trades: tradesIndex, settle: () => backtests.settle(), backup, write: (run) => gate.write(run),
+});
+const tags = createTags({ fileOf: docPath, store });
 const screenshots = createScreenshotStore((uid) => docPath('trade-screenshots', uid));
 const conversion = createConversion({
   fileOf: docPath, store, trades: tradesIndex, backtests, backup, write: (run) => gate.write(run),
@@ -168,7 +177,7 @@ app.use('/api/backups', express.json({ limit: '512mb' }));   // may hold every s
 app.use(express.json({ limit: '32mb' }));   // trade screenshots (base64 PNGs, wide for long trades)
 
 // Until the saved trades are converted (conversion.mjs), none is given out or changed: these answer 503.
-const holdsTrades = (req) => /^\/api\/(trades|backtests\/|store\/trades(\/|$))/i.test(req.path)
+const holdsTrades = (req) => /^\/api\/(trades|backtests\/|old-tags\/|store\/trades(\/|$))/i.test(req.path)
   || (req.method !== 'GET' && /^\/api\/store\/backtests\//i.test(req.path));
 app.use(async (req, res, next) => {
   if (!holdsTrades(req)) return next();
@@ -224,6 +233,10 @@ app.post('/api/analyze', async (req, res) => {
 //      A trade that belongs to a backtest is only changed by saving that backtest (`tradeChanges`, see
 //      backtests.mjs); changing it here answers 409
 //      A backtest save with trades but without `tradeFormat` comes from an older page, and answers 409
+//      A tag (`tags/<uid>`) and the tags of a trade (`trade-tags/<trade uid>`) are versioned too. Tags
+//      are deleted by saving them with `deletedAt`; DELETE answers 409
+//      Once the old tags are removed (oldTags.mjs), saved trades and drawings have them taken off, and
+//      saves to the old tag list are dropped
 //      Anything saved to a deleted backtest answers 409 { error: 'deleted' }. A backtest is deleted by
 //      saving it with `deletedAt` (and `drawingsRevision`, see backtests.mjs); DELETE answers 409, because
 //      the marked file must stay
@@ -286,12 +299,13 @@ app.get('/api/store/:collection/:key', async (req, res) => {
 
 app.delete('/api/store/:collection/:key', async (req, res) => {
   const { collection, key } = req.params;
-  if (safeName(collection) === 'backtests') return res.status(409).json({ error: 'save it with deletedAt instead' });
+  if (['backtests', 'tags'].includes(safeName(collection))) return res.status(409).json({ error: 'save it with deletedAt instead' });
   try {
     await gate.write(async () => {
       if (isTrades(collection)) await store.read(docPath(collection, key), looseTradeOnly(req));
       await store.remove(docPath(collection, key));
       indexFor(collection)?.remove(safeName(key));
+      if (isTrades(collection)) await store.remove(docPath('trade-tags', key));
     });
     res.json({ ok: true });
   } catch (e) {
@@ -307,10 +321,17 @@ app.put('/api/store/:collection/:key', async (req, res) => {
     const versioned = VERSIONED.has(safeName(collection));
     const saved = await gate.write(async () => {
       if (safeName(collection) === 'backtests') return backtests.save(key, req.body);
-      if (safeName(collection) === 'backtest-drawings') return backtests.saveDrawings(key, req.body);
+      if (safeName(collection) === 'backtest-drawings') return backtests.saveDrawings(key, oldTags.drawings(req.body));
       if (safeName(collection) === 'trade-screenshots') return backtests.saveScreenshots(key, req.body);
+      if (safeName(collection) === 'trade-tags') return backtests.saveTradeTags(key, req.body);
+      if (safeName(collection) === 'tags') return tags.save(key, req.body);
+      // A page opened before the update still saves its old tag list. It is told all is well.
+      if (safeName(collection) === 'tag-definitions' && oldTags.isRemoved) return {};
       const before = isTrades(collection) ? looseTradeOnly(req) : undefined;
-      const result = await store.put(docPath(collection, key), req.body, { versioned, before });
+      let body = req.body;
+      if (isTrades(collection)) body = oldTags.trade(body);
+      if (safeName(collection) === 'drawings') body = oldTags.drawings(body);
+      const result = await store.put(docPath(collection, key), body, { versioned, before });
       // Only once it is on disk, so the in-memory copy never holds a write that failed.
       if (!result.refused) indexFor(collection)?.set(safeName(key), result.doc, result.text);
       return result;
@@ -345,6 +366,18 @@ app.get('/api/backtests/:uid', async (req, res) => {
   }
 });
 
+// POST /api/old-tags/remove { names } -> { removed, folder? }: take the old tags off everything saved here,
+//      after a backup. `names` are the old tags' names that the browser knows. On failure, 500
+//      { error, started }, where `started` says whether anything may have been removed
+app.post('/api/old-tags/remove', async (req, res) => {
+  try {
+    res.json(await oldTags.remove(req.body?.names));
+  } catch (e) {
+    console.error('[old tags] not removed:', e?.message || e);
+    res.status(500).json({ error: String(e?.message || e), started: e instanceof RemovalFailed && e.started });
+  }
+});
+
 app.post('/api/backups', async (req, res) => {
   try {
     const { reason, records } = req.body ?? {};
@@ -357,7 +390,7 @@ app.post('/api/backups', async (req, res) => {
 
 // ---- Trade list + screenshot routes --------------------------------------
 // GET /api/trades?status=&playbook=&symbol=&direction=&result=&from=&to=
-//                &pattern=&entryZone=&exitZone=&interaction=&sort=&dir=&page=&pageSize=
+//                &sort=&dir=&page=&pageSize=
 //   -> { total, page, pageSize, items, summary } over the live (non-tombstoned) trades. `playbook`
 //      is a playbook NAME (or 'none'): playbookId is per-browser. See tradeQuery.mjs.
 app.get('/api/trades', async (req, res) => {

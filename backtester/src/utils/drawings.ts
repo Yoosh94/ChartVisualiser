@@ -1,7 +1,6 @@
 // What a backtest's drawings are, and which of them may be seen. They are saved by backtestStore.ts.
 
-import type { BacktestDrawings, ChartBox, TagDefinition } from '../types';
-import { TIME_BASED_TAG_IDS, detectTimeBasedZoneTags } from './tradeCalculations';
+import type { BacktestDrawings } from '../types';
 
 export const NO_DRAWINGS: BacktestDrawings = { boxes: [], lines: [], rays: [], fibs: [] };
 
@@ -33,20 +32,4 @@ export function clearAllQuestion({ all, hidden }: { all: number; hidden: number 
   const what = all === 1 ? 'the 1 drawing' : `all ${all} drawings`;
   const unseen = hidden > 0 ? `, including ${hidden} hidden because replay has not reached ${hidden === 1 ? 'it' : 'them'}` : '';
   return `Delete ${what} in this backtest${unseen}?`;
-}
-
-/** A box's label: the names of its tags, without the session and AM/PM ones, which are only for filtering. */
-export function boxLabel(zoneTags: string[], tagDefinitions: TagDefinition[]): string | undefined {
-  const names = zoneTags
-    .filter(id => !TIME_BASED_TAG_IDS.includes(id))
-    .map(id => tagDefinitions.find(d => d.id === id)?.name || id);
-  return names.length > 0 ? names.join(', ') : undefined;
-}
-
-/** A box just drawn, with its own tags or else the ones picked in the toolbar, and those of the time it starts. */
-export function newBox(box: ChartBox, pickedTags: string[], tagDefinitions: TagDefinition[], ianaZone: string): ChartBox {
-  const manualTags = box.zoneTags?.length ? box.zoneTags : pickedTags;
-  const timeTags = detectTimeBasedZoneTags(Math.min(box.startTime, box.endTime), ianaZone);
-  const zoneTags = [...new Set([...manualTags, ...timeTags])];
-  return { ...box, zoneTags, label: box.label || boxLabel(zoneTags, tagDefinitions) };
 }

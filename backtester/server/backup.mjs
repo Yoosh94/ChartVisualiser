@@ -148,9 +148,10 @@ export function createBackups({ dataDir, backupDir, now = () => new Date(), log 
      * Make an extra backup now, before records are removed. `browserRecords` holds what the browser is
      * about to remove, as { collection: { key: record } }. A record the server does not have goes in with
      * the server's own, so a server started on the backup shows it. Resolves to the new folder, and
-     * throws when any of it could not be written.
+     * throws when any of it could not be written. `then` runs once the backup is whole, before any other
+     * save is let in.
      */
-    beforeRemoval(reason, browserRecords = {}) {
+    beforeRemoval(reason, browserRecords = {}, then) {
       return quietly(async () => {
         const folder = await newFolder(reason);
         const partial = `${folder}.partial`;
@@ -166,6 +167,7 @@ export function createBackups({ dataDir, backupDir, now = () => new Date(), log 
         }
         await renameWithRetry(partial, folder);
         log.log(`Backed up saved data to ${folder}`);
+        await then?.();
         return folder;
       });
     },

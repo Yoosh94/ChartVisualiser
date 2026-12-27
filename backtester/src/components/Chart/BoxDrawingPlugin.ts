@@ -28,7 +28,6 @@ export interface BoxData {
   borderColor: string;
   opacity: number;
   label?: string;
-  zoneTags?: string[];
 }
 
 export interface LineData {
@@ -277,8 +276,8 @@ class DrawingsPaneRenderer implements IPrimitivePaneRenderer {
         ctx.lineWidth = 1 * hr;
         ctx.strokeRect(x1, yTop, x2 - x1, yBottom - yTop);
 
-        // Show label or zone tag names
-        const displayLabel = box.label || (box.zoneTags && box.zoneTags.length > 0 ? box.zoneTags.join(', ') : '');
+        // Show the label
+        const displayLabel = box.label;
         if (displayLabel) {
           ctx.font = `${11 * vr}px sans-serif`;
           ctx.globalAlpha = 0.9;

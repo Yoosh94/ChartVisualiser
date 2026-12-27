@@ -134,11 +134,3 @@ it('removes nothing that was changed after the backup', async () => {
   expect(await localUids()).toEqual([]);
   expect((looseBackups()[1].records.trades['only-here'])).toMatchObject({ comment: 'late' });
 });
-
-it('brings the tags that trades use with them', async () => {
-  // The tag definitions can reach the server after the page loaded.
-  server.put('tag-definitions/pdl', { id: 'pdl', name: 'PDL', type: 'zone', color: '#2dd4bf', updatedAt: '2026-09-26T15:33:16.000Z' });
-  await openApp();
-  expect(store().zoneTags.map(t => t.name)).toContain('PDL');
-  expect((await db.tagDefinitions.get('pdl'))?.name).toBe('PDL');
-});

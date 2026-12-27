@@ -12,6 +12,8 @@ import SettingsModal from './Settings/SettingsModal';
 import DrawingToolbar from './Controls/DrawingToolbar';
 import AiPanel from './Ai/AiPanel';
 import ServerNotice from './ServerNotice';
+import TagManager from './Tags/TagManager';
+import { useTags } from '../utils/tagStore';
 import { useStore } from '../store/useStore';
 import { sharesFor } from '../utils/chartSizes';
 import { justClosed, openTrades } from '../utils/openTrades';
@@ -114,8 +116,6 @@ export default function App() {
   const nextDay = useStore((s) => s.nextDay);
   const cancelPlacement = useStore((s) => s.cancelPlacement);
   const startPlacement = useStore((s) => s.startPlacement);
-  const loadTagCategories = useStore((s) => s.loadTagCategories);
-  const loadTagDefinitions = useStore((s) => s.loadTagDefinitions);
   const showPlaybook = useStore((s) => s.showPlaybook);
   const setShowPlaybook = useStore((s) => s.setShowPlaybook);
   const showTradeList = useStore((s) => s.showTradeList);
@@ -137,8 +137,6 @@ export default function App() {
   // Load playbooks + manifest on mount
   useEffect(() => {
     useStore.getState().syncPlaybooksFromServer().catch(() => {});
-    loadTagCategories();
-    loadTagDefinitions();
     useStore.getState().loadTimePresets();
     // Load saved timezone preference (guard against the old { name, offsetHours } shape from
     // before zones became DST-aware — there's no reliable way to map a bare hour offset back to
@@ -147,7 +145,7 @@ export default function App() {
       if (tz?.ianaZone) useStore.getState().setDisplayTimezone(tz.name, tz.ianaZone);
     });
     useStore.getState().loadManifest();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Bring everything in step when the server comes back after being away.
   useEffect(() => watchServer(() => {
@@ -408,6 +406,7 @@ export default function App() {
     {isActive && <NotePopup />}
     <div style={styles.root} inert={askingForNote}>
       <ServerNotice />
+      <TagManager />
       {/* ===== TOOLBAR ===== */}
       <div style={styles.toolbar}>
         {/* -- Left section: start/stop, day nav -- */}
@@ -735,6 +734,13 @@ export default function App() {
             }}
           >
             Playbook
+          </button>
+          <button
+            onClick={() => useTags.getState().setManagerOpen(true)}
+            style={{ ...styles.tbBtn, color: C.muted }}
+            title="Entry and exit tags"
+          >
+            Tags
           </button>
           <button
             onClick={() => setShowTradeList(!showTradeList)}

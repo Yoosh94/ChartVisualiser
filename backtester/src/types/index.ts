@@ -22,42 +22,37 @@ export interface Dataset {
   candles?: Candle[];
 }
 
-/** Tag definition types */
-export type TagDefinitionType = 'zone' | 'pattern' | 'interaction';
+/** An entry tag describes how a trade was entered, an exit tag how it was left. */
+export type TagSide = 'entry' | 'exit';
 
-/** A user-defined tag (zone, pattern, or interaction) */
-export interface TagDefinition {
-  id: string;                  // Unique ID (slugified name)
-  name: string;                // Display name
-  type: TagDefinitionType;     // What kind of tag
-  color?: string;              // Optional color for display
-  /** When the tag was last added or changed, so server sync can tell whose copy is newer. Missing on
-   *  tags from before syncing (and on the seeded defaults) — they count as the oldest. */
-  updatedAt?: Date;
-  /** Set only on a tombstone: the tag was deleted. See utils/tagSync.ts. */
+/** One tag of the shared list, saved on the server as tags/<uid> (utils/tagStore.ts). */
+export interface Tag {
+  /** Made once and never reused. Trades carry it, so a rename shows on all of them. */
+  uid: string;
+  side: TagSide;
+  name: string;
+  createdAt: Date;
+  /** Set when it was deleted. The record stays, so that nothing saves it back. */
   deletedAt?: Date;
 }
 
-/** @deprecated Use TagDefinition instead */
-export interface TagCategory {
-  id: string;
-  name: string;
-  options: string[];
-  color?: string;
+/** One tag on one trade. Its side is the tag's own. */
+export interface TradeTag {
+  /** The tag's uid. */
+  tag: string;
+  by: 'hand' | 'ai';
+  /** The UTC time of the exit or addition it is about. It is hidden until replay gets there. */
+  at?: number;
 }
 
-/** Metadata tags attached to a trade */
-export interface TradeMetadata {
-  /** Pattern tags (user-applied): what patterns were observed, e.g. ["3-sisters", "bos"] */
-  patternTags: string[];
-  /** Entry zone tags (auto-captured): zone tags from boxes containing the entry point */
-  entryZoneTags: string[];
-  /** Exit zone tags (auto-captured): zone tags from boxes containing the exit point */
-  exitZoneTags: string[];
-  /** Interaction tags (user-applied): how trade interacted with zones, e.g. ["1st-touch", "q2"] */
-  interactionTags: string[];
-  /** Gap / swept-liquidity tags on older trades. Kept with the trade; no longer added. */
-  referenceTags?: string[];
+/** The tags of one trade, saved on the server as trade-tags/<trade uid>, apart from the trade. */
+export interface TradeTags {
+  /** The trade's uid. */
+  uid: string;
+  backtestUid?: string;
+  tags: TradeTag[];
+  /** Tags removed by hand, which nothing may put back by itself. */
+  removed: string[];
 }
 
 /** Trade direction */
@@ -182,8 +177,6 @@ export interface Trade {
   playbookUid?: string;
   /** The playbook's name when it was chosen. Show playbookNameOf(), which follows a rename. */
   playbookName?: string;
-  tags?: string[];           // Kept for backwards compatibility
-  metadata?: TradeMetadata;   // Rich metadata tags (pattern, entry/exit zone, interaction)
   /** Max RR the trade could have achieved if held (post-close calculation), capped at 20 */
   potentialMaxRR?: number;
   /** On older trades: the entry fell inside a gap or swept-liquidity zone. No longer set. */
@@ -263,7 +256,6 @@ export interface PlaybookStats {
   consecutiveWins: number;
   consecutiveLosses: number;
   totalPnl: number;
-  tagBreakdown: Record<string, Record<string, { count: number; winRate: number; avgRR: number }>>;
   /** Max RR distribution (count per RR bucket) for histogram analysis */
   maxRRDistribution: { bucket: string; count: number }[];
   /** Average potential max RR across trades */
@@ -304,8 +296,6 @@ export interface TradePlacement {
   playbookUid?: string;
   /** What is still missing, said when the user tried to confirm. */
   problem?: string;
-  patternTags?: string[];
-  interactionTags?: string[];
   /** The chart that shows the draft's controls: the one last clicked or dragged on. */
   chartId?: string;
 }
@@ -334,7 +324,6 @@ export interface ChartBox {
   borderColor: string;  // CSS color
   opacity: number;      // 0-1
   label?: string;
-  zoneTags: string[];   // Zone tag IDs applied to this box
   syncAcrossCharts: boolean; // Whether to show on both charts in split view
 }
 

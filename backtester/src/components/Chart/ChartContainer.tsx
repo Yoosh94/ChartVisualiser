@@ -1168,7 +1168,6 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         fillColor: drawingSettings.fillColor,
         borderColor: drawingSettings.borderColor,
         opacity: drawingSettings.opacity,
-        zoneTags: [], // Will be populated by store's addBox from activeZoneTags
         syncAcrossCharts: drawingSettings.syncAcrossCharts,
       };
       addBox(box);

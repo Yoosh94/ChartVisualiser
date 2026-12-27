@@ -28,8 +28,7 @@ export function gatherContext(): AnalyzeContext {
   const zones = reached(s.boxes, s.replayTime).map((b) => {
     const lo = Math.min(b.startPrice, b.endPrice).toFixed(0);
     const hi = Math.max(b.startPrice, b.endPrice).toFixed(0);
-    const tags = b.zoneTags?.length ? ` [${b.zoneTags.join(', ')}]` : '';
-    return `${b.label || 'zone'} ${lo}-${hi}${tags}, drawn from ${clock(b.startTime)}`;
+    return `${b.label || 'zone'} ${lo}-${hi}, drawn from ${clock(b.startTime)}`;
   });
 
   // Every open trade and waiting order.

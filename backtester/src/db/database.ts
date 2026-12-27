@@ -1,6 +1,26 @@
 import Dexie, { type Table } from 'dexie';
-import type { Trade, Playbook, TagCategory, TagDefinition, EMAConfig } from '../types';
-import { DELETED_TAGS_SETTING } from '../utils/tagSync';
+import type { Trade, Playbook, EMAConfig } from '../types';
+
+/** A tag as browsers stored it before the shared tag list. Only kept to be removed (utils/oldTags.ts). */
+export interface OldTagDefinition {
+  id: string;
+  name: string;
+  type: 'zone' | 'pattern' | 'interaction';
+  color?: string;
+  updatedAt?: Date;
+  deletedAt?: Date;
+}
+
+/** The same, from the version before that. */
+export interface OldTagCategory {
+  id: string;
+  name: string;
+  options: string[];
+  color?: string;
+}
+
+/** Where a browser recorded the tags deleted in it. */
+export const DELETED_TAGS_SETTING = 'deletedTagDefinitions';
 
 /** A trade as browsers stored it before the server held the only copy. */
 export type BrowserTrade = Omit<Trade, 'uid'> & { id?: number; uid?: string };
@@ -40,8 +60,10 @@ class BacktesterDB extends Dexie {
   trades!: Table<BrowserTrade>;
   /** Only what is still to be moved to the server; see movePlaybooksToServer(). */
   playbooks!: Table<BrowserPlaybook>;
-  tagCategories!: Table<TagCategory>;
-  tagDefinitions!: Table<TagDefinition>;
+  /** Only what is still to be removed; see removeOldTags(). */
+  tagCategories!: Table<OldTagCategory>;
+  /** The same. */
+  tagDefinitions!: Table<OldTagDefinition>;
   /** Only what is still to be removed; see removeLooseDrawings(). */
   drawings!: Table<DrawingsRecord>;
   settings!: Table<SettingsRecord>;
@@ -129,43 +151,8 @@ class BacktesterDB extends Dexie {
 
 export const db = new BacktesterDB();
 
-// ============================================================
-// Tag Category operations (legacy, kept for migration)
-// ============================================================
-
-const defaultTagCategories: TagCategory[] = [];
-
-export async function saveTagCategory(category: TagCategory): Promise<string> {
-  await db.tagCategories.put(category);
-  return category.id;
-}
-
-export async function deleteTagCategory(id: string): Promise<void> {
-  await db.tagCategories.delete(id);
-}
-
-export async function updateTagCategory(id: string, updates: Partial<TagCategory>): Promise<void> {
-  await db.tagCategories.update(id, updates);
-}
-
-export async function getAllTagCategories(): Promise<TagCategory[]> {
-  return db.tagCategories.toArray();
-}
-
-export async function getOrSeedTagCategories(): Promise<TagCategory[]> {
-  const existing = await db.tagCategories.toArray();
-  if (existing.length > 0) return existing;
-  if (defaultTagCategories.length > 0) {
-    await db.tagCategories.bulkAdd(defaultTagCategories);
-  }
-  return [...defaultTagCategories];
-}
-
-// ============================================================
-// Tag Definition operations (new system)
-// ============================================================
-
-const defaultTagDefinitions: TagDefinition[] = [
+/** The tags the app once started each browser with, whose names box labels may hold. */
+export const OLD_DEFAULT_TAGS: OldTagDefinition[] = [
   // Zone tags
   { id: '1m-supply', name: '1m Supply', type: 'zone', color: '#f87171' },
   { id: '1m-demand', name: '1m Demand', type: 'zone', color: '#4ade80' },
@@ -211,41 +198,6 @@ const defaultTagDefinitions: TagDefinition[] = [
   { id: 'break-retest', name: 'Break & Retest', type: 'interaction', color: '#f472b6' },
 ];
 
-export async function saveTagDefinition(tag: TagDefinition): Promise<string> {
-  await db.tagDefinitions.put(tag);
-  return tag.id;
-}
-
-export async function deleteTagDefinition(id: string): Promise<void> {
-  await db.tagDefinitions.delete(id);
-}
-
-export async function updateTagDefinition(id: string, updates: Partial<TagDefinition>): Promise<void> {
-  await db.tagDefinitions.update(id, updates);
-}
-
-export async function getAllTagDefinitions(): Promise<TagDefinition[]> {
-  return db.tagDefinitions.toArray();
-}
-
-export async function getTagDefinitionsByType(type: TagDefinition['type']): Promise<TagDefinition[]> {
-  return db.tagDefinitions.where({ type }).toArray();
-}
-
-/**
- * Load tag definitions from DB, seeding defaults on first use.
- */
-export async function getOrSeedTagDefinitions(): Promise<TagDefinition[]> {
-  const existing = await db.tagDefinitions.toArray();
-  if (existing.length > 0) return existing;
-
-  // First load — seed with defaults. bulkPut, not bulkAdd: React StrictMode mounts the app twice in
-  // dev, so two first loads can seed at once, and the second bulkAdd would throw a BulkError on
-  // keys the first had just written.
-  await db.tagDefinitions.bulkPut(defaultTagDefinitions);
-  return [...defaultTagDefinitions];
-}
-
 // ============================================================
 // Settings (generic key-value persistence)
 // ============================================================
@@ -258,26 +210,6 @@ export async function getDeletedPlaybookUids(): Promise<Set<string>> {
 
 export async function clearDeletedPlaybookUids(): Promise<void> {
   await db.settings.delete(DELETED_PLAYBOOKS_SETTING);
-}
-
-/** Tags deleted in this browser, keyed by id — each a tombstone carrying its `deletedAt`. */
-export async function getDeletedTagDefinitions(): Promise<Map<string, TagDefinition>> {
-  const stored = await dbLoadSetting<Record<string, TagDefinition>>(DELETED_TAGS_SETTING);
-  return new Map(Object.entries(stored ?? {}));
-}
-
-export async function addDeletedTagDefinition(tombstone: TagDefinition): Promise<void> {
-  const stored = (await dbLoadSetting<Record<string, TagDefinition>>(DELETED_TAGS_SETTING)) ?? {};
-  await dbSaveSetting(DELETED_TAGS_SETTING, { ...stored, [tombstone.id]: tombstone });
-}
-
-/** Drop the local delete record for tags that have since been re-created. */
-export async function forgetDeletedTagDefinitions(ids: string[]): Promise<void> {
-  const stored = await dbLoadSetting<Record<string, TagDefinition>>(DELETED_TAGS_SETTING);
-  if (!stored || !ids.some(id => id in stored)) return;
-  const rest = { ...stored };
-  for (const id of ids) delete rest[id];
-  await dbSaveSetting(DELETED_TAGS_SETTING, rest);
 }
 
 export async function dbSaveSetting(key: string, value: unknown): Promise<void> {

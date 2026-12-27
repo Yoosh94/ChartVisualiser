@@ -25,7 +25,7 @@ const ray = (id: string, from?: string, to?: string) => line(id, from, to) as Ch
 const fib = (id: string, from?: string, to?: string) => ({ ...line(id, from, to), levels: [0, 1] }) as ChartFib;
 const box = (id: string, from = '11:00', to = '12:00'): ChartBox => ({
   id, startTime: at(from), endTime: at(to), startPrice: 90, endPrice: 110, fillColor: '#fff', borderColor: '#fff', opacity: 0.1,
-  zoneTags: ['demand'], syncAcrossCharts: true,
+  syncAcrossCharts: true,
 });
 
 const initial = useStore.getState();
@@ -104,35 +104,35 @@ describe('a drawing belongs to the backtest it was made in', () => {
     expect(ids(s())).toEqual([]);
   });
 
-  it('keeps its changes and deletions, with a box named after its tags', async () => {
+  it('keeps its changes and deletions', async () => {
     await open('one');
     s().addBox(box('b'));
     s().addLine(line('l'));
-    s().updateBox('b', { zoneTags: ['demand', 'london-session'], endPrice: 120 });
+    s().updateBox('b', { endPrice: 120 });
     s().updateLine('l', { endPrice: 130 });
     s().addRay(ray('r'));
     s().removeRay('r');
     await reload();
     await open('one');
     expect(ids(s())).toEqual(['b', 'l']);
-    expect(s().boxes[0]).toMatchObject({ label: 'demand', zoneTags: ['demand', 'london-session'], endPrice: 120, startTime: at('11:00') });
+    expect(s().boxes[0]).toMatchObject({ endPrice: 120, startTime: at('11:00') });
     expect(s().lines[0].endPrice).toBe(130);
     s().removeLine('l');   // a change to what was loaded is not an outdated one
     await settle();
     expect([saved('one'), status().refused]).toEqual([['b'], 0]);
   });
 
-  it('gives no tag to a trade placed and closed inside it, and is not cleared from another backtest', async () => {
+  it('is not cleared from another backtest, also with a trade inside it', async () => {
     await open('one');
     s().addBox(box('b', '12:00', '14:00'));
     const trade = async () => {
       await placeTrade({ stop: 95 });
       await s().manualCloseTrade(100, s().visibleCandles.at(-1)!.time);
-      return s().trades.at(-1)!.metadata!;
+      return s().trades.at(-1)!;
     };
-    expect(await trade()).toMatchObject({ entryZoneTags: [], exitZoneTags: [] });
+    expect(await trade()).not.toHaveProperty('metadata');
     await open('two');
-    expect(await trade()).toMatchObject({ entryZoneTags: [], exitZoneTags: [] });
+    expect(await trade()).not.toHaveProperty('metadata');
     s().addBox(box('mine'));
     s().clearAllDrawings();
     await settle();
