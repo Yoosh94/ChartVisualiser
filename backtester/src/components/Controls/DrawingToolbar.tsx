@@ -489,7 +489,7 @@ function DrawingToolbar() {
       {showEMAPanel && (
         <div style={{
           position: 'absolute',
-          top: 36,
+          top: '100%', // below the bar, however many lines it takes
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 200,
@@ -498,7 +498,7 @@ function DrawingToolbar() {
           borderRadius: 6,
           padding: 12,
           width: 420,
-          maxHeight: 340,
+          maxHeight: 'min(340px, calc(100dvh - 260px))',
           overflowY: 'auto',
           boxShadow: '0 4px 20px rgba(0,0,0,0.6)',
         }}>
@@ -659,7 +659,7 @@ function DrawingToolbar() {
         return (
         <div style={{
           position: 'absolute',
-          top: 36,
+          top: '100%', // below the bar, however many lines it takes
           right: 10,
           zIndex: 200,
           background: '#111',
@@ -667,7 +667,7 @@ function DrawingToolbar() {
           borderRadius: 6,
           padding: 10,
           width: 360,
-          maxHeight: 360,
+          maxHeight: 'min(360px, calc(100dvh - 260px))',
           overflowY: 'auto',
           boxShadow: '0 4px 20px rgba(0,0,0,0.6)',
         }}>

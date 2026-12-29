@@ -569,6 +569,8 @@ const TradeList: React.FC = () => {
       style={{
         ...panelStyle,
         height: panelHeight,
+        // A height dragged in a taller window must not put the heading above this one.
+        maxHeight: '100dvh',
         position: 'fixed',
         bottom: 0,
         left: 0,

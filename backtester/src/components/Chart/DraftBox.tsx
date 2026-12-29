@@ -53,7 +53,7 @@ function NumberField({ label, value, onValue, step }: {
 
 const field: CSSProperties = {
   width: '100%', boxSizing: 'border-box', background: '#0d0d0d', border: '1px solid #333', borderRadius: 3,
-  color: '#e0e0e0', padding: '2px 4px', fontSize: 12,
+  color: '#e0e0e0', padding: '2px 1px', fontSize: 12,
 };
 const button: CSSProperties = {
   flex: 1, border: 'none', borderRadius: 4, padding: '5px 6px', fontSize: 12, fontWeight: 700, cursor: 'pointer',

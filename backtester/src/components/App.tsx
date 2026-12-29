@@ -1017,7 +1017,8 @@ const styles: Record<string, CSSProperties> = {
   // ---- Shortcuts ----
   shortcutsPanel: {
     position: 'absolute' as const,
-    top: 40,
+    // At the bottom, so that it never covers the "?" button on a top bar of several lines.
+    bottom: 12,
     right: 12,
     zIndex: 950,
     background: C.toolbar,
