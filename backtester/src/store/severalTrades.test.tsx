@@ -208,8 +208,10 @@ describe('a level typed in the side panel', () => {
     await type(input, '85');
     const target = by === 'label' ? label('main', b) : chart('main').querySelector<HTMLElement>(`[data-trade="${b}"]`)!;
     await step(() => {
-      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      // A label takes a mouse press, a line a pointer's, which a finger makes too.
+      if (by === 'label') target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      else target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
     });
     expect([s().activeTrade!.uid, trade(a).stopLoss, trade(b).stopLoss]).toEqual([b, 85, 91]);
   });

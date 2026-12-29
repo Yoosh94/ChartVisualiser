@@ -1,0 +1,76 @@
+/* Everything on a phone, not only the chart's own screen, is big enough for a finger. Text in a box is
+ * 16px, or the phone zooms in on the page when the box is tapped. */
+.app-phone button, .app-phone select,
+.app-phone input:not([type='checkbox'], [type='radio'], [type='color'], [type='range']) { min-height: 36px; min-width: 32px; }
+.app-phone input:not([type='color'], [type='range']), .app-phone select, .app-phone textarea { font-size: 16px !important; }
+
+/* A tick box and its line are one target. */
+.app-phone input[type='checkbox'] { width: 20px; height: 20px; vertical-align: middle; }
+.app-phone fieldset label { padding: 8px 0; }
+
+/* The list of backtests: one under another, so that Open is never off the side. */
+.app-phone .backtest-list { padding: 12px !important; }
+.app-phone .backtest-fields { grid-template-columns: 1fr !important; }
+.app-phone .backtest-list thead { display: none; }
+.app-phone .backtest-list :is(table, tbody) { display: block; }
+.app-phone .backtest-list tr { display: flex; flex-wrap: wrap; border-bottom: 1px solid #2a2a2a; padding: 8px 0; }
+.app-phone .backtest-list td { display: block; border: none !important; padding: 2px 8px 2px 0 !important; }
+.app-phone .backtest-list td:last-child { width: 100%; text-align: left !important; padding-top: 6px !important; }
+
+/* The list of trades takes the whole screen, and its totals wrap. */
+.app-phone .trade-list { height: 100% !important; }
+.app-phone .trade-list-summary { flex-wrap: wrap; }
+.app-phone .playbook-add { grid-template-columns: 1fr !important; }
+
+/* A label on the chart only names its trade: adding, closing and cancelling are below the chart. */
+.app-phone [data-label] button { display: none; }
+
+/* The note's buttons stay in view when the keyboard leaves little room and the pop-up scrolls. */
+.app-phone .note-buttons { position: sticky; bottom: -16px; padding: 8px 0; background: #161616; }
+
+/* The phone layout shows one chart, chosen at the top: the menu has no split controls. */
+.app-phone .split-controls { display: none !important; }
+
+/* The folded draft controls leave room to drag the levels beside them. */
+.app-phone [data-folded] { max-width: 150px; }
+/* The unfolded controls stay inside the chart, at its left so that the levels can be dragged at its right,
+ * and their buttons stay in view while the rest scrolls. */
+.app-phone [aria-label='Draft trade']:not([data-folded]) { top: 4px !important; left: 4px !important; max-height: calc(100% - 36px) !important; }
+.app-phone [aria-label='Draft trade']:not([data-folded]) > div:last-child { position: sticky; bottom: -8px; padding: 4px 0 8px; margin-bottom: -8px; background: #0e0e0e; }
+.app-phone [aria-label='Draft trade']:not([data-folded]) > [role='alert'] { position: sticky; bottom: 40px; background: #0e0e0e; }
+
+.phone { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.phone button, .phone-top select {
+  min-height: 40px; padding: 0 10px; border: none; border-radius: 8px;
+  background: #222; color: #ddd; font: inherit; cursor: pointer;
+}
+.phone button:disabled { opacity: 0.4; }
+.phone-top { display: flex; align-items: center; gap: 6px; padding: 6px; }
+.phone-clock { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-align: center; color: #888; font-size: 12px; }
+.phone-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.phone-chart { flex: 1; min-height: 0; min-width: 0; position: relative; }
+.phone-controls { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+.phone-row { display: flex; align-items: center; gap: 6px; }
+.phone-row button { min-width: 0; }
+.phone-row[role='group'] button { flex: 1; padding: 0; }
+.phone-row button.big { flex: 1; min-height: 46px; font-size: 16px; font-weight: 700; }
+.phone-row button.next { flex: 2; }
+.phone button.on, .phone button.next { background: #4a9eff; color: #fff; }
+.phone button.buy { background: #4ade80; color: #000; }
+.phone button.sell { background: #f87171; color: #000; }
+.phone-label { display: block; color: #888; font-size: 12px; }
+.phone-grow { flex: 1; min-width: 0; overflow: hidden; }
+.phone-trade { background: #1a1a2e; border-radius: 8px; padding: 4px 8px; }
+.phone-trade b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone-trade .up { color: #4ade80; }
+.phone-trade .down { color: #f87171; }
+.phone-sheet { position: fixed; inset: 0; z-index: 900; overflow-y: auto; background: #0a0a0a; display: flex; flex-direction: column; }
+.phone-sheet .phone-back { flex-shrink: 0; margin: 6px; }
+.phone-panel { flex: 1; min-height: 0; }
+.phone-part { padding: 6px 12px; color: #bbb; }
+
+/* Held sideways, the controls stand beside the chart. */
+@media (orientation: landscape) {
+  .phone-main { flex-direction: row; }
+  .phone-controls { width: 320px; flex-shrink: 0; overflow-y: auto; }
+}

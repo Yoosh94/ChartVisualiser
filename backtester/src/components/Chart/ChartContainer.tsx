@@ -845,14 +845,16 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       wickDownColor: COLORS.down,
     });
 
-    // Volume histogram, overlaid in the bottom ~30% of the pane (own overlay price scale).
+    // Volume histogram, in a strip of its own at the foot of the pane (own overlay price scale). The candles
+    // stop above it.
+    series.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.16 } });
     const volumeSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
       priceFormat: { type: 'volume' },
       priceScaleId: 'volume',
       priceLineVisible: false,
       lastValueVisible: false,
     });
-    volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.70, bottom: 0 } });
+    volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.88, bottom: 0 } });
     volumeSeriesRef.current = volumeSeries;
 
     // Create and attach box drawing primitive
@@ -1349,7 +1351,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       allCandles.map((c) => ({
         time: c.time as unknown as Time,
         value: c.volume ?? 0,
-        color: c.close >= c.open ? 'rgba(74,222,128,0.45)' : 'rgba(248,113,113,0.45)',
+        color: c.close >= c.open ? 'rgba(74,222,128,0.3)' : 'rgba(248,113,113,0.3)',
       })),
     );
 

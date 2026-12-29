@@ -1,4 +1,4 @@
-// The grab strips over the price lines of the open trades and waiting orders, on every chart. A dragged
+// The grab strips (for a finger, tabs) over the price lines of the open trades and waiting orders, on every chart. A dragged
 // level is only drawn until it is released, so that replay keeps checking the one before.
 
 import { useMemo, useState } from 'react';
@@ -7,6 +7,8 @@ import { openTrades } from '../../utils/openTrades';
 import { stopLevels } from '../../utils/tradeEntries';
 import { roundPrice } from '../../utils/tradeDraft';
 import type { TradeLevels } from '../../utils/tradeLevels';
+import { coarsePointer, grabReach, TAB_WIDTH } from '../../utils/screen';
+import LevelTab from './LevelTab';
 import { dragPrice, leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
 
 const LEVELS = [
@@ -43,33 +45,40 @@ export default function TradeHandles(refs: ChartRefs) {
   const spot = useSpot(refs, shown.map(level => level.price));
   // A drawing tool, or a click that places a new trade, has the pointer, so that it does not move a trade.
   if (drawingMode || picking || !spot || !shown.length) return null;
+  const tab = coarsePointer();
+  const width = tab ? Math.min(TAB_WIDTH, spot.width) : spot.width;
 
   return (
     // Cut off at the scales, as the price lines are, so that the price scale can still be dragged.
     <div style={{ position: 'absolute', left: 0, top: 0, width: spot.width, height: spot.plot, overflow: 'hidden', pointerEvents: 'none', zIndex: 9 }}>
-      {shown.map(({ key, name, level, color, uid, entry, id }, i) => (
+      {shown.map(({ key, name, level, color, price: held, uid, entry, id }, i) => (
         <div
           key={id} data-level={level} data-trade={uid} data-entry={entry} title={`Drag to move the ${name}`}
-          onMouseDown={event => {
+          onPointerDown={event => {
             let levels: TradeLevels | null = null;
             if (event.button === 0) {
               setDragged(id);
               leaveTypedBox(event.currentTarget);
               chooseTrade(uid);
             }
-            dragPrice(event, refs, price => {
-              levels = { [key]: roundPrice(price, symbol) };
+            dragPrice(event, refs, (price, from) => {
+              levels = { [key]: roundPrice(held + price - from, symbol) };
               previewTradeLevels(levels, uid, entry);
             }, () => {
               setDragged(null);
               if (levels) void adjustActiveTradeLevels(levels, uid, entry);
+            }, () => {
+              setDragged(null);
+              useStore.setState({ levelPreview: null });
             });
           }}
           style={{
-            position: 'absolute', left: 0, width: spot.width, top: spot.ys[i] - 4, height: 8,
+            position: 'absolute', left: spot.width - width, width, top: spot.ys[i] - grabReach(), height: 2 * grabReach(), touchAction: 'none',
             cursor: 'ns-resize', pointerEvents: 'auto', background: dragged === id ? `${color}33` : 'transparent',
           }}
-        />
+        >
+          {tab && <LevelTab name={entry === undefined ? level : `${level} ${entry + 1}`} color={color} />}
+        </div>
       ))}
     </div>
   );

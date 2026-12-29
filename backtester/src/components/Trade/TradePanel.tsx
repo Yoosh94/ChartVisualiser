@@ -118,7 +118,7 @@ function PriceRow({ label, value, color, editable, onChange }: {
           onChange={(e) => setLocalValue(e.target.value)}
           onBlur={handleBlur}
           onKeyDown={(e) => { if (e.key === 'Enter') handleBlur(); }}
-          style={{ ...baseInput, width: 120, textAlign: 'right', color: color ?? colors.text }}
+          style={{ ...baseInput, width: 120, minWidth: 0, textAlign: 'right', color: color ?? colors.text }}
         />
       ) : (
         <span style={{ fontSize: 14, fontWeight: 600, color: color ?? colors.text, fontVariantNumeric: 'tabular-nums' }}>
@@ -284,7 +284,7 @@ function TradePanel() {
       }
     `}</style>
     <div style={{
-      width: 350, minWidth: 350, maxWidth: 350, height: '100%',
+      width: '100%', minWidth: 0, height: '100%',
       background: colors.bg, borderLeft: `1px solid ${colors.border}`,
       display: 'flex', flexDirection: 'column', color: colors.text,
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -631,13 +631,13 @@ function TradePanel() {
                 </div>
 
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <label style={{ flex: 1, fontSize: 12, color: colors.muted }}>
+                  <label style={{ flex: 1, minWidth: 0, fontSize: 12, color: colors.muted }}>
                     Default R:R
                     <input type="number" step="0.1" min="0.1" value={defaultRR}
                       onChange={(e) => { const val = parseFloat(e.target.value); if (!isNaN(val) && val > 0) setDefaultRR(val); }}
                       style={{ ...baseInput, marginTop: 4 }} />
                   </label>
-                  <label style={{ flex: 1, fontSize: 12, color: colors.muted }}>
+                  <label style={{ flex: 1, minWidth: 0, fontSize: 12, color: colors.muted }}>
                     1R (US dollars)
                     <input type="number" step="any" min="0" value={riskDraft ?? riskAmount ?? ''} placeholder="Not set"
                       onChange={(e) => setRiskDraft(e.target.value)}

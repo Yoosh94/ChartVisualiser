@@ -16,6 +16,13 @@
   --blue: #4a9eff;
 }
 
+/* Buttons big enough for a finger. */
+@media (pointer: coarse) {
+  :root {
+    --draft-button-padding: 7px 4px;
+  }
+}
+
 /* ---- Reset ---- */
 *,
 *::before,
@@ -34,10 +41,12 @@ body {
   line-height: 1.5;
   overflow: hidden;
   height: 100vh;
+  height: 100dvh;
 }
 
 #root {
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }

@@ -43,7 +43,10 @@ function runServer() {
 
 runServer();
 // A fixed port: browser data belongs to one address, so on another port trades would seem to be missing.
-run(['node_modules/vite/bin/vite.js', '--strictPort', ...process.argv.slice(2)], (code) => {
+const args = process.argv.slice(2);
+// Open to the home network, so that a phone can use the app. It has no password.
+if (!args.some((arg) => arg.startsWith('--host'))) args.push('--host');
+run(['node_modules/vite/bin/vite.js', '--strictPort', ...args], (code) => {
   console.error('The app stopped, so the server is stopping too.');
   stop(code || 1);
 });

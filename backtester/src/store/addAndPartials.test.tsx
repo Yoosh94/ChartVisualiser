@@ -85,9 +85,12 @@ async function add(uid: string, price: number, stop: number, over: { size?: numb
 }
 const open = (uid: string) => openEntries(trade(uid)).map(e => [e.open, e.stop]);
 const drag = (element: Element, to: number) => act(async () => {
-  element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientY: yOf(to) }));
-  window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientY: yOf(to) }));
-  window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientY: yOf(to) }));
+  // Pressed on the middle of the strip, which is where its level is.
+  const strip = (element as HTMLElement).style;
+  const on = parseFloat(strip.top) + parseFloat(strip.height) / 2;
+  element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientY: on }));
+  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientY: yOf(to) }));
+  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientY: yOf(to) }));
   await settle();
 });
 const strip = (id: string, uid: string, entry: number) =>

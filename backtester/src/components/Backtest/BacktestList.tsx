@@ -62,7 +62,7 @@ export default function BacktestList() {
   const cursor = busy ? 'wait' : 'pointer';
 
   return (
-    <div style={page}>
+    <div className="backtest-list" style={page}>
       <div style={panel}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
           <h2 style={{ fontSize: 18 }}>Backtests</h2>
@@ -73,7 +73,7 @@ export default function BacktestList() {
 
         {showForm && (
           <form onSubmit={submit} noValidate style={{ border: '1px solid #2a2a2a', borderRadius: 6, padding: 16, marginBottom: 16 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
+            <div className="backtest-fields" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
               <label style={field}>Name<input style={input} value={form.name} onChange={set('name')} autoFocus /></label>
               <label style={field}>Instrument
                 <select style={input} value={form.symbol} onChange={set('symbol')}>

@@ -35,10 +35,12 @@ const barStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
-  height: 36,
+  flexWrap: 'wrap',
+  minHeight: 36,
+  flexShrink: 0,
   background: colors.bg,
   borderBottom: `1px solid ${colors.border}`,
-  padding: '0 10px',
+  padding: '4px 10px',
   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   fontSize: 11,
   color: colors.text,
@@ -228,57 +230,60 @@ function DrawingToolbar() {
         </span>
       )}
 
-      {/* ---- Split View: one chart, two side by side, or three (one side split top/bottom) ---- */}
-      <span style={{ color: colors.muted }}>Split:</span>
-      <div style={segmentedGroup}>
-        {SPLIT_CHOICES.map((c, idx) => (
-          <button
-            key={c.panes}
-            onClick={() => setSplitPanes(c.panes)}
-            title={c.title}
-            style={{
-              ...segmentBtn(activePanes === c.panes),
-              ...(idx === SPLIT_CHOICES.length - 1 ? { borderRight: 'none' } : {}),
-            }}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-
-      {/* ---- Timeframe Selectors (labelled by pane position) ---- */}
-      {splitView.enabled ? (
-        <>
-          <span style={separatorStyle} />
-          {tfSelect(stackLeft ? 'L-top:' : 'Left:', splitView.leftTimeframe, setLeftTimeframe)}
-          {stackLeft && tfSelect('L-bottom:', splitView.stackedTimeframe, setStackedTimeframe)}
-          {tfSelect(stackRight ? 'R-top:' : 'Right:', splitView.rightTimeframe, setRightTimeframe)}
-          {stackRight && tfSelect('R-bottom:', splitView.stackedTimeframe, setStackedTimeframe)}
-          {activePanes === 3 && (
+      {/* The phone layout shows one chart, so it has no use for these. */}
+      <span className="split-controls" style={{ display: 'contents' }}>
+        {/* ---- Split View: one chart, two side by side, or three (one side split top/bottom) ---- */}
+        <span style={{ color: colors.muted }}>Split:</span>
+        <div style={segmentedGroup}>
+          {SPLIT_CHOICES.map((c, idx) => (
             <button
-              onClick={() => setStackedSide(stackLeft ? 'right' : 'left')}
-              style={smallBtn}
-              title={`Stack the ${stackLeft ? 'right' : 'left'} side instead`}
+              key={c.panes}
+              onClick={() => setSplitPanes(c.panes)}
+              title={c.title}
+              style={{
+                ...segmentBtn(activePanes === c.panes),
+                ...(idx === SPLIT_CHOICES.length - 1 ? { borderRight: 'none' } : {}),
+              }}
             >
-              ⇄
+              {c.label}
             </button>
-          )}
-        </>
-      ) : (
-        <>
-          <span style={separatorStyle} />
-          <span style={{ color: colors.muted }}>TF:</span>
-          <select
-            value={mainTimeframe}
-            onChange={(e) => setMainTimeframe(e.target.value as Timeframe)}
-            style={selectStyle}
-          >
-            {TIMEFRAMES.map((tf) => (
-              <option key={tf} value={tf}>{tf}</option>
-            ))}
-          </select>
-        </>
-      )}
+          ))}
+        </div>
+
+        {/* ---- Timeframe Selectors (labelled by pane position) ---- */}
+        {splitView.enabled ? (
+          <>
+            <span style={separatorStyle} />
+            {tfSelect(stackLeft ? 'L-top:' : 'Left:', splitView.leftTimeframe, setLeftTimeframe)}
+            {stackLeft && tfSelect('L-bottom:', splitView.stackedTimeframe, setStackedTimeframe)}
+            {tfSelect(stackRight ? 'R-top:' : 'Right:', splitView.rightTimeframe, setRightTimeframe)}
+            {stackRight && tfSelect('R-bottom:', splitView.stackedTimeframe, setStackedTimeframe)}
+            {activePanes === 3 && (
+              <button
+                onClick={() => setStackedSide(stackLeft ? 'right' : 'left')}
+                style={smallBtn}
+                title={`Stack the ${stackLeft ? 'right' : 'left'} side instead`}
+              >
+                ⇄
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <span style={separatorStyle} />
+            <span style={{ color: colors.muted }}>TF:</span>
+            <select
+              value={mainTimeframe}
+              onChange={(e) => setMainTimeframe(e.target.value as Timeframe)}
+              style={selectStyle}
+            >
+              {TIMEFRAMES.map((tf) => (
+                <option key={tf} value={tf}>{tf}</option>
+              ))}
+            </select>
+          </>
+        )}
+      </span>
 
       {/* ---- Separator ---- */}
       <span style={separatorStyle} />
@@ -487,7 +492,7 @@ function DrawingToolbar() {
       {showEMAPanel && (
         <div style={{
           position: 'absolute',
-          top: 36,
+          top: '100%', // below the bar, however many lines it takes
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 200,
@@ -496,7 +501,7 @@ function DrawingToolbar() {
           borderRadius: 6,
           padding: 12,
           width: 420,
-          maxHeight: 340,
+          maxHeight: 'min(340px, calc(100dvh - 260px))',
           overflowY: 'auto',
           boxShadow: '0 4px 20px rgba(0,0,0,0.6)',
         }}>
@@ -657,7 +662,7 @@ function DrawingToolbar() {
         return (
         <div style={{
           position: 'absolute',
-          top: 36,
+          top: '100%', // below the bar, however many lines it takes
           right: 10,
           zIndex: 200,
           background: '#111',
@@ -665,7 +670,7 @@ function DrawingToolbar() {
           borderRadius: 6,
           padding: 10,
           width: 360,
-          maxHeight: 360,
+          maxHeight: 'min(360px, calc(100dvh - 260px))',
           overflowY: 'auto',
           boxShadow: '0 4px 20px rgba(0,0,0,0.6)',
         }}>
