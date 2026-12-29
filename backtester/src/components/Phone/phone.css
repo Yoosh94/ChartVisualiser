@@ -28,6 +28,16 @@
 /* The note's buttons stay in view when the keyboard leaves little room and the pop-up scrolls. */
 .app-phone .note-buttons { position: sticky; bottom: -16px; padding: 8px 0; background: #161616; }
 
+/* While looking at later candles the note is under the chart, or held sideways beside it, over the controls. */
+.app-phone .note-look { width: calc(100% - 16px) !important; max-width: calc(100% - 16px) !important; }
+.app-phone .note-docked { left: 8px; bottom: 8px; }
+/* Its three buttons stay on one row, or two rows would cover the note with the keyboard up. */
+.app-phone .note-look .note-buttons button { padding: 6px 8px !important; }
+@media (orientation: landscape) {
+  .app-phone .note-look { width: 320px !important; }
+  .app-phone .note-docked { left: auto; right: 4px; bottom: 4px; }
+}
+
 /* The phone layout shows one chart, chosen at the top: the menu has no split controls. */
 .app-phone .split-controls { display: none !important; }
 
