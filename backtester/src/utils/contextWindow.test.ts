@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { completeFirstCandle, DEFAULT_CONTEXT_DAYS, MAX_CONTEXT_DAYS, lastTradingDays, mergeContextDays, splitViewTimeframes } from './contextWindow';
+import { completeFirstCandle, DEFAULT_CONTEXT_DAYS, MAX_CONTEXT_DAYS, lastTradingDays, mergeContextDays, splitViewTimeframes, zoomRange } from './contextWindow';
+import { chartAxis } from './chartAxis';
 import type { SplitViewConfig } from '../types';
 
 const split: SplitViewConfig = {
@@ -59,5 +60,45 @@ describe('completeFirstCandle', () => {
 
   it('adds nothing when the history already starts with a candle', () => {
     expect(completeFirstCandle(sinceSydneyMidnight, all, '1h', 17)).toBe(sinceSydneyMidnight);
+  });
+});
+
+describe('zoomRange', () => {
+  const utc = (iso: string) => Date.parse(`${iso}Z`) / 1000;
+  // January: the trading day starts at 17:00 New York, 22:00 UTC. London is UTC.
+  const times = [
+    '2026-01-07T12:00', // Wednesday
+    '2026-01-08T12:00', // Thursday
+    '2026-01-08T22:00', // Friday's trading day starts
+    '2026-01-09T21:00',
+    '2026-01-11T22:00', // Sunday evening, part of Monday
+    '2026-01-12T09:00',
+  ];
+  const zoom = (tf: '1m' | '1h' | '4h', utcTimes: string[], zone = 'Europe/London') => {
+    const axis = chartAxis(zone, tf, 17);
+    return zoomRange(utcTimes.map((t) => ({ time: axis.toAxis(utc(t)) })), tf, 1, axis, 17);
+  };
+
+  it('starts at the first candle of the previous trading day, Sunday evening counting as Monday', () => {
+    expect(zoom('1m', times)).toEqual({ from: 1.5, to: 8 });
+    expect(zoom('1h', times)).toEqual({ from: 1.5, to: 8 });
+  });
+
+  it('cuts the days the same in another display time zone', () => {
+    expect(zoom('1m', times, 'Asia/Tokyo')).toEqual({ from: 1.5, to: 8 });
+  });
+
+  it('counts a day that has only just started as the current one', () => {
+    expect(zoom('1m', times.slice(0, 3))).toEqual({ from: 0.5, to: 5 });
+  });
+
+  it('shows every candle when there is no previous trading day', () => {
+    expect(zoom('1m', times.slice(4))).toEqual({ from: -0.5, to: 4 });
+    expect(zoom('1m', [])).toEqual({ from: -0.5, to: 2 });
+  });
+
+  it('leaves larger timeframes on their days of context', () => {
+    // One day is 6 four-hour candles.
+    expect(zoom('4h', [...times, '2026-01-12T13:00', '2026-01-12T17:00'])).toEqual({ from: 1, to: 10 });
   });
 });
