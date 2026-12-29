@@ -20,6 +20,7 @@ import { loadManifest as fetchManifest, loadYearData, loadDatesIndex } from '../
 import type { TickerInfo, Manifest } from '../utils/dataLoader';
 import { lowerBoundByTime } from '../utils/reveal';
 import { changedLevels, levelMoveProblem, type TradeLevels } from '../utils/tradeLevels';
+import { isPhoneLayout } from '../utils/screen';
 import { candleEnd, countEnded, firstEndingFrom, lastEnded, previousClose, skipTarget } from '../utils/replay';
 import { gaveUp, passMinutes } from '../utils/tradeStep';
 import { canLookFrom, LOOK_CANDLES, lookEnd, lookUntilOf, type Look } from '../utils/lookAhead';
@@ -407,7 +408,8 @@ function contextDaysNeeded(state: {
   contextDaysByTimeframe: Record<Timeframe, number>;
 }): number {
   const d = (tf: Timeframe) => state.contextDaysByTimeframe[tf] ?? DEFAULT_CONTEXT_DAYS[tf];
-  const days = state.splitView.enabled
+  // A phone shows one chart, whatever split view is saved.
+  const days = state.splitView.enabled && !isPhoneLayout()
     ? Math.max(...splitViewTimeframes(state.splitView).map(d))
     : d(state.mainTimeframe);
   return clampContextDays(days);

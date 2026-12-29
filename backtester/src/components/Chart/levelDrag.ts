@@ -1,6 +1,6 @@
 // Price levels drawn over one chart: where they are on screen, and dragging them.
 
-import { useEffect, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { useEffect, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
 export interface ChartRefs {
@@ -95,16 +95,26 @@ export function leaveTypedBox(pressed: Element): void {
   if (focused instanceof HTMLElement && !pressed.contains(focused)) focused.blur();
 }
 
-/** Drag from a mouse press: the chart holds still, `move` is told the price under the pointer and the one
- *  pressed, and `release` is called when the button is let go. */
+/** How far a finger must go, mainly up or down, before it drags anything. */
+const SLOP = 8;
+
+/**
+ * Drag from a press of the mouse or a finger: the chart holds still, `move` is told the price under the pointer
+ * and the one pressed, and `release` is called when the button is let go. A level is moved by the difference, so
+ * that it does not jump to a pointer beside it. A finger moves nothing until it has gone `SLOP` pixels, mainly
+ * up or down. `revert` is called instead of `release` when the browser takes the pointer over, or a second
+ * finger comes down: what was moved must then be put back.
+ */
 export function dragPrice(
-  event: ReactMouseEvent, { chartRef, seriesRef, containerRef }: ChartRefs,
-  move: (price: number, from: number) => void, release?: () => void,
+  event: ReactPointerEvent, { chartRef, seriesRef, containerRef }: ChartRefs,
+  move: (price: number, from: number) => void, release?: () => void, revert?: () => void,
 ): void {
   const chart = chartRef.current;
   const series = seriesRef.current;
   const container = containerRef.current;
-  if (!chart || !series || !container || event.button !== 0) return;
+  const touch = event.pointerType === 'touch';
+  // A finger that is not the first one down is part of a pinch.
+  if (!chart || !series || !container || event.button !== 0 || (touch && !event.isPrimary)) return;
   event.preventDefault();
   event.stopPropagation();
   const { top } = container.getBoundingClientRect();
@@ -112,17 +122,40 @@ export function dragPrice(
   if (from === null) return;
   chart.applyOptions({ handleScroll: false, handleScale: false });
   setDragging(true);
-  const onMove = (e: MouseEvent) => {
+  let moving = !touch;
+  const end = (finish?: () => void) => {
+    window.removeEventListener('pointerdown', onOther, true);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    chart.applyOptions({ handleScroll: true, handleScale: true });
+    setDragging(false);
+    finish?.();
+  };
+  const onOther = (e: PointerEvent) => {
+    if (e.pointerId !== event.pointerId) end(revert);
+  };
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerId !== event.pointerId) return;
+    if (!moving) {
+      const across = Math.abs(e.clientX - event.clientX);
+      const along = Math.abs(e.clientY - event.clientY);
+      if (Math.max(across, along) < SLOP) return;
+      // Sideways is a pan that happened to start here.
+      if (along <= across) return end(revert);
+      moving = true;
+    }
     const price = series.coordinateToPrice(e.clientY - top);
     if (price !== null) move(price, from);
   };
-  const onUp = () => {
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
-    chart.applyOptions({ handleScroll: true, handleScale: true });
-    setDragging(false);
-    release?.();
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId === event.pointerId) end(release);
   };
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
+  const onCancel = (e: PointerEvent) => {
+    if (e.pointerId === event.pointerId) end(revert);
+  };
+  window.addEventListener('pointerdown', onOther, true);
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
 }

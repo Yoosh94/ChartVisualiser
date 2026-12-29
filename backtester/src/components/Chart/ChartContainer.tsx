@@ -56,6 +56,8 @@ interface ChartContainerProps {
 // Stable empty array — returning a fresh [] from a Zustand selector makes
 // useSyncExternalStore see a new reference every render and loop infinitely.
 const EMPTY_CANDLES: Candle[] = [];
+/** The least width of a candle, with the space beside it, while later ones are looked at. */
+const LOOK_BAR_PIXELS = 5;
 
 // ---------------------------------------------------------------------------
 // Theme constants
@@ -78,6 +80,7 @@ const COLORS = {
   laterDown: 'rgba(248,113,113,0.35)',
   replayMark: '#facc15',
   laterEdge: '#9ca3af',
+  laterVolume: 'rgba(156,163,175,0.3)',
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -890,14 +893,16 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       wickDownColor: COLORS.down,
     });
 
-    // Volume histogram, overlaid in the bottom ~30% of the pane (own overlay price scale).
+    // Volume histogram, in a strip of its own at the foot of the pane (own overlay price scale). The candles
+    // stop above it.
+    series.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.16 } });
     const volumeSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
       priceFormat: { type: 'volume' },
       priceScaleId: 'volume',
       priceLineVisible: false,
       lastValueVisible: false,
     });
-    volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.70, bottom: 0 } });
+    volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.88, bottom: 0 } });
     volumeSeriesRef.current = volumeSeries;
 
     // Create and attach box drawing primitive
@@ -1409,8 +1414,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       allCandles.map((c, i) => ({
         time: c.time as unknown as Time,
         value: c.volume ?? 0,
-        color: i >= firstLater ? (c.close >= c.open ? COLORS.laterUp : COLORS.laterDown)
-          : c.close >= c.open ? 'rgba(74,222,128,0.45)' : 'rgba(248,113,113,0.45)',
+        color: i >= firstLater ? COLORS.laterVolume
+          : c.close >= c.open ? 'rgba(74,222,128,0.3)' : 'rgba(248,113,113,0.3)',
       })),
     );
 
@@ -1428,7 +1433,9 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     if (!before) return;
     if (firstLater < allCandles.length) {
       // The newest candles at the right, and room enough for all the later ones beside those before them.
-      const width = Math.max(before.time.to - before.time.from, (allCandles.length - firstLater) * 2 + 10);
+      // Zoomed in where candles would be too thin to read, as on a phone.
+      const readable = Math.min(before.time.to - before.time.from, timeScale.width() / LOOK_BAR_PIXELS);
+      const width = Math.max(readable, (allCandles.length - firstLater) * 2 + 10);
       // Clear of the price scale, with room for the replay mark's label.
       const to = allCandles.length - 1 + Math.max(3, width * 0.12);
       timeScale.setVisibleLogicalRange({ from: to - width, to });

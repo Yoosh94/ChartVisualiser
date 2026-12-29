@@ -566,9 +566,12 @@ const TradeList: React.FC = () => {
 
   return (
     <div
+      className="trade-list"
       style={{
         ...panelStyle,
         height: panelHeight,
+        // A height dragged in a taller window must not put the heading above this one.
+        maxHeight: '100dvh',
         position: 'fixed',
         bottom: 0,
         left: 0,
@@ -594,7 +597,7 @@ const TradeList: React.FC = () => {
       </div>
 
       {/* Summary row */}
-      <div style={summaryStyle}>
+      <div className="trade-list-summary" style={summaryStyle}>
         <div style={summaryItem}>
           <span style={summaryLabel}>Total:</span>
           <span style={{ fontWeight: 600 }}>{summary.total}</span>

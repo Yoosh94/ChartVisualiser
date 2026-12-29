@@ -11,6 +11,9 @@ import StrategyBuilder from './Strategy/StrategyBuilder';
 import SettingsModal from './Settings/SettingsModal';
 import DrawingToolbar from './Controls/DrawingToolbar';
 import ServerNotice from './ServerNotice';
+import PhoneLayout from './Phone/PhoneLayout';
+import { usePhoneLayout } from '../utils/screen';
+import { STEP_OPTIONS } from '../utils/steps';
 import TagManager from './Tags/TagManager';
 import { useTags } from '../utils/tagStore';
 import { watchTagging } from '../utils/tagging';
@@ -24,17 +27,6 @@ import { TIMEZONE_OPTIONS, formatInZone, formatUtcOffset } from '../utils/timezo
 // ============================================================
 // Constants
 // ============================================================
-
-// Reveal step for Next / auto-play: each press reveals up to the close of the next candle of this
-// many minutes, so the candles on every pane close cleanly.
-const STEP_OPTIONS: { minutes: number; label: string }[] = [
-  { minutes: 1, label: '1m' },
-  { minutes: 5, label: '5m' },
-  { minutes: 15, label: '15m' },
-  { minutes: 30, label: '30m' },
-  { minutes: 60, label: '1h' },
-  { minutes: 240, label: '4h' },
-];
 
 const SHORTCUT_HELP = [
   { keys: ['→', 'Space'], action: 'Reveal next candle' },
@@ -69,9 +61,17 @@ const C = {
 
 export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const phone = usePhoneLayout();
+  // The history to load depends on the charts shown, and the phone layout shows one.
+  const wasPhone = useRef(phone);
+  useEffect(() => {
+    if (wasPhone.current === phone) return;
+    wasPhone.current = phone;
+    useStore.getState().syncContextWindow();
+  }, [phone]);
 
   // ---- Resizable trade panel ----
-  const [panelWidth, setPanelWidth] = useState(320);
+  const [panelWidth, setPanelWidth] = useState(340);
   const [isDragging, setIsDragging] = useState(false);
   const isDraggingRef = useRef(false);
 
@@ -123,6 +123,8 @@ export default function App() {
   const showStrategyBuilder = useStore((s) => s.showStrategyBuilder);
   const setShowStrategyBuilder = useStore((s) => s.setShowStrategyBuilder);
   const setShowSettings = useStore((s) => s.setShowSettings);
+  const showTradePanel = useStore((s) => s.showTradePanel);
+  const setShowTradePanel = useStore((s) => s.setShowTradePanel);
   const trades = useStore((s) => s.trades);
   const splitView = useStore((s) => s.splitView);
   const setChartShare = useStore((s) => s.setChartShare);
@@ -170,7 +172,9 @@ export default function App() {
       if (useStore.getState().notePrompts.length) return;
 
       if (e.key === 'Escape') {
-        cancelPlacement();
+        // The help over the charts is closed first, and a draft under it is kept.
+        if (showShortcuts) setShowShortcuts(false);
+        else cancelPlacement();
         return;
       }
 
@@ -230,6 +234,7 @@ export default function App() {
       setAutoPlay,
       cancelPlacement,
       startPlacement,
+      showShortcuts,
     ]
   );
 
@@ -267,7 +272,7 @@ export default function App() {
     const handleMouseMove = (ev: MouseEvent) => {
       if (!isDraggingRef.current) return;
       const newWidth = window.innerWidth - ev.clientX;
-      const clamped = Math.min(600, Math.max(250, newWidth));
+      const clamped = Math.min(600, Math.max(300, newWidth));
       setPanelWidth(clamped);
     };
 
@@ -402,14 +407,36 @@ export default function App() {
   // Render
   // ============================================================
 
-  return (
-    <>
-    {/* The pop-up is beside the page, which is inert meanwhile so that the keyboard cannot reach it. */}
-    {isActive && <NotePopup />}
-    <div style={styles.root} inert={askingForNote}>
-      <ServerNotice />
-      <TagManager />
-      {/* ===== TOOLBAR ===== */}
+  const notice = notification?.visible && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 8,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 50,
+                  padding: '8px 20px',
+                  borderRadius: 6,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: '#fff',
+                  background: notification.type === 'win' ? C.green : notification.type === 'loss' ? C.red : C.blue,
+                  boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
+                  // One line for each of several closes, and wrapped where the chart is narrower.
+                  whiteSpace: 'pre-line',
+                  width: 'max-content',
+                  maxWidth: 'calc(100% - 16px)',
+                  boxSizing: 'border-box',
+                  textAlign: 'center',
+                  pointerEvents: 'none',
+                  animation: 'fadeIn 0.2s ease-out',
+                }}
+              >
+                {notification.message}
+              </div>
+            );
+
+  const toolbar = (
       <div style={styles.toolbar}>
         {/* -- Left section: start/stop, day nav -- */}
         <div style={styles.tbSection}>
@@ -748,6 +775,21 @@ export default function App() {
           >
             Trades
           </button>
+          {/* A phone has "Trade details" in its menu. */}
+          {isActive && !phone && (
+            <button
+              onClick={() => setShowTradePanel(!showTradePanel)}
+              aria-pressed={showTradePanel}
+              style={{
+                ...styles.tbBtn,
+                color: showTradePanel ? C.blue : C.muted,
+                borderBottom: showTradePanel ? `2px solid ${C.blue}` : '2px solid transparent',
+                borderRadius: 0,
+              }}
+            >
+              Trade panel
+            </button>
+          )}
           <button
             onClick={() => setShowSettings(true)}
             style={{
@@ -773,8 +815,23 @@ export default function App() {
           </button>
         </div>
       </div>
+  );
 
-      <DrawingToolbar />
+  return (
+    <>
+    {/* The pop-up is beside the page, which is inert meanwhile so that the keyboard cannot reach it. */}
+    {isActive && <NotePopup />}
+    <div className={phone ? 'app-phone' : undefined} style={styles.root} inert={askingForNote}>
+      <ServerNotice />
+      <TagManager />
+      {phone && isActive ? (
+        <PhoneLayout notice={notice} toolbars={<>{toolbar}<DrawingToolbar /></>} />
+      ) : (
+        <>
+          {toolbar}
+          {!(phone && !isActive) && <DrawingToolbar />}
+        </>
+      )}
 
       {/* ===== SHORTCUTS OVERLAY ===== */}
       {showShortcuts && (
@@ -796,39 +853,12 @@ export default function App() {
       {/* ===== MAIN CONTENT ===== */}
       {!isActive && <BacktestList />}
 
-      {isActive && (
+      {isActive && !phone && (
         <div style={styles.mainRow}>
           {/* Charts area */}
           <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
             {/* Trade close notification */}
-            {notification?.visible && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 8,
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  zIndex: 50,
-                  padding: '8px 20px',
-                  borderRadius: 6,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  color: '#fff',
-                  background: notification.type === 'win' ? C.green : notification.type === 'loss' ? C.red : C.blue,
-                  boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
-                  // One line for each of several closes, and wrapped where the chart is narrower.
-                  whiteSpace: 'pre-line',
-                  width: 'max-content',
-                  maxWidth: 'calc(100% - 16px)',
-                  boxSizing: 'border-box',
-                  textAlign: 'center',
-                  pointerEvents: 'none',
-                  animation: 'fadeIn 0.2s ease-out',
-                }}
-              >
-                {notification.message}
-              </div>
-            )}
+            {notice}
             {splitView.enabled ? (
               // The left column and the right, each of which holds two stacked charts when it is the stacked side.
               // The trade chart is on the right, at the top of it when that side is stacked.
@@ -857,21 +887,25 @@ export default function App() {
               <ChartContainer chartId="main" timeframe={mainTimeframe} showTradeOverlay={true} />
             )}
           </div>
-          {/* Drag handle */}
-          <div
-            onMouseDown={handleDragStart}
-            style={{
-              width: 4,
-              cursor: 'col-resize',
-              background: isDragging ? C.blue : C.border,
-              flexShrink: 0,
-              transition: isDragging ? 'none' : 'background 0.15s',
-            }}
-          />
-          {/* Trade panel with dynamic width */}
-          <div style={{ width: panelWidth, flexShrink: 0, borderLeft: `1px solid ${C.border}`, overflow: 'auto' }}>
-            <TradePanel />
-          </div>
+          {showTradePanel && (
+            <>
+              {/* Drag handle */}
+              <div
+                onMouseDown={handleDragStart}
+                style={{
+                  width: 4,
+                  cursor: 'col-resize',
+                  background: isDragging ? C.blue : C.border,
+                  flexShrink: 0,
+                  transition: isDragging ? 'none' : 'background 0.15s',
+                }}
+              />
+              {/* Trade panel with dynamic width */}
+              <div style={{ width: panelWidth, maxWidth: '50%', flexShrink: 0, borderLeft: `1px solid ${C.border}`, overflow: 'auto' }}>
+                <TradePanel />
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -903,7 +937,7 @@ const styles: Record<string, CSSProperties> = {
   root: {
     display: 'flex',
     flexDirection: 'column',
-    height: '100vh',
+    height: '100dvh',
     overflow: 'hidden',
     background: C.bg,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -914,23 +948,22 @@ const styles: Record<string, CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 36,
+    flexWrap: 'wrap',
     minHeight: 36,
-    maxHeight: 36,
-    padding: '0 8px',
+    padding: '4px 8px',
     background: C.toolbar,
     borderBottom: `1px solid ${C.border}`,
     flexShrink: 0,
     gap: 4,
     fontSize: 11,
     color: C.text,
-    overflow: 'hidden',
   },
   tbSection: {
     display: 'flex',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 4,
-    flexShrink: 0,
+    minWidth: 0,
   },
   tbDivider: {
     width: 1,
@@ -1015,9 +1048,10 @@ const styles: Record<string, CSSProperties> = {
   // ---- Shortcuts ----
   shortcutsPanel: {
     position: 'absolute' as const,
-    top: 40,
+    // At the bottom, so that it never covers the "?" button on a top bar of several lines.
+    bottom: 12,
     right: 12,
-    zIndex: 100,
+    zIndex: 950,
     background: C.toolbar,
     border: `1px solid ${C.border}`,
     borderRadius: 6,

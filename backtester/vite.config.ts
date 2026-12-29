@@ -6,6 +6,8 @@ import process from 'node:process'
 export default defineConfig({
   plugins: [react()],
   server: {
+    // Another computer or phone on the home network can use this machine's `.local` name.
+    allowedHosts: ['.local'],
     proxy: {
       // The local Node server: saved data and tags (npm start runs it with the app).
       '/api': {
