@@ -204,7 +204,7 @@ export default function DraftBox(props: Props) {
 
       {hasControls && folded && (
         <div
-          role="group" aria-label="Draft trade"
+          role="group" aria-label="Draft trade" data-folded
           onKeyDown={e => { if (e.key === 'Escape') cancelPlacement(); }}
           style={{
             ...panel, left: cardLeft, bottom: foot, width: beside, padding: 4,

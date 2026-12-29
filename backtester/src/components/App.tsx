@@ -794,7 +794,7 @@ export default function App() {
     <>
     {/* The pop-up is beside the page, which is inert meanwhile so that the keyboard cannot reach it. */}
     {isActive && <NotePopup />}
-    <div style={styles.root} inert={askingForNote}>
+    <div className={phone ? 'app-phone' : undefined} style={styles.root} inert={askingForNote}>
       <ServerNotice />
       <TagManager />
       {phone && isActive ? (

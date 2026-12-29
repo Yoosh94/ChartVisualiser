@@ -316,7 +316,7 @@ const PlaybookManager: React.FC = () => {
 
           {/* ---- Add playbook form ---- */}
           <div style={sectionTitle}>Add Playbook</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 2fr auto', gap: 8, alignItems: 'end', marginBottom: 20 }}>
+          <div className="playbook-add" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 2fr auto', gap: 8, alignItems: 'end', marginBottom: 20 }}>
             <div>
               <label style={{ display: 'block', fontSize: 11, color: '#a0a0a0', marginBottom: 3 }}>Name *</label>
               <input style={inputStyle} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Morning Breakout" />

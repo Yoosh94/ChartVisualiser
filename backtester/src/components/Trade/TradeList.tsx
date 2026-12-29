@@ -566,6 +566,7 @@ const TradeList: React.FC = () => {
 
   return (
     <div
+      className="trade-list"
       style={{
         ...panelStyle,
         height: panelHeight,
@@ -596,7 +597,7 @@ const TradeList: React.FC = () => {
       </div>
 
       {/* Summary row */}
-      <div style={summaryStyle}>
+      <div className="trade-list-summary" style={summaryStyle}>
         <div style={summaryItem}>
           <span style={summaryLabel}>Total:</span>
           <span style={{ fontWeight: 600 }}>{summary.total}</span>

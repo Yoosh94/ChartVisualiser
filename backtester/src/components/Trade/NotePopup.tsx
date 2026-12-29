@@ -156,7 +156,7 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
   };
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,0.2)' }}>
+    <div className={phone ? 'app-phone' : undefined} style={{ position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,0.2)' }}>
       <div
         ref={box} role="dialog" aria-modal="true" aria-label={`${TITLES[prompt.kind]}: ${name}`}
         onKeyDown={e => {
@@ -193,7 +193,7 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
             {state === 'refused' ? COPY_AND_RELOAD : 'The note could not be saved. Your text is still here: try again.'}
           </div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+        <div className="note-buttons" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
           <button style={button} onClick={dismiss}>Close</button>
           <button style={{ ...button, background: '#4a9eff', borderColor: '#4a9eff', color: '#fff' }}
             disabled={state === 'saving'} onClick={() => void save()}>
