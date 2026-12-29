@@ -69,9 +69,9 @@ const showCharts = () => act(async () => {
 /** Press on a part of one chart's box and move the pointer from one price to another. */
 async function drag(id: string, part: string, from: number, to: number) {
   await act(async () => {
-    chart(id).querySelector(`[data-draft="${part}"]`)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: yOf(from) }));
-    window.dispatchEvent(new MouseEvent('mousemove', { clientY: yOf(to) }));
-    window.dispatchEvent(new MouseEvent('mouseup'));
+    chart(id).querySelector(`[data-draft="${part}"]`)!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientY: yOf(from) }));
+    window.dispatchEvent(new PointerEvent('pointermove', { clientY: yOf(to) }));
+    window.dispatchEvent(new PointerEvent('pointerup'));
   });
 }
 /** The levels as each chart draws them: the middle of each level's grab strip, as a price. */
@@ -170,12 +170,12 @@ describe('the draft on every chart', () => {
     await showCharts();
     await draw();
     await act(async () => {
-      chart('left').querySelector('[data-draft="target"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: yOf(120) }));
-      window.dispatchEvent(new MouseEvent('mousemove', { clientY: yOf(130) }));
+      chart('left').querySelector('[data-draft="target"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientY: yOf(120) }));
+      window.dispatchEvent(new PointerEvent('pointermove', { clientY: yOf(130) }));
     });
     // Still held: 10 points risked, 30 to the target.
     for (const id of charts) expect(chart(id).textContent).toContain('Risk 10.00 pts · Target 30.00 pts · R:R 3.00 · 1.00R · 0.10 lots');
-    await act(async () => { window.dispatchEvent(new MouseEvent('mouseup')); });
+    await act(async () => { window.dispatchEvent(new PointerEvent('pointerup')); });
   });
 });
 
@@ -464,10 +464,10 @@ const levelsDrawn = () => charts.map(id => ['entry', 'stop', 'target'].map(level
 const onEveryChart = (...levels: (number | null)[]) => charts.map(() => levels);
 /** Press on a level of one chart and move the pointer to a price, without letting go. */
 const hold = (id: string, level: string, from: number, to: number) => act(async () => {
-  strip(id, level)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: yOf(from) }));
-  window.dispatchEvent(new MouseEvent('mousemove', { clientY: yOf(to) }));
+  strip(id, level)!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientY: yOf(from) }));
+  window.dispatchEvent(new PointerEvent('pointermove', { clientY: yOf(to) }));
 });
-const release = () => step(() => { window.dispatchEvent(new MouseEvent('mouseup')); });
+const release = () => step(() => { window.dispatchEvent(new PointerEvent('pointerup')); });
 async function move(id: string, level: string, from: number, to: number) {
   await hold(id, level, from, to);
   await release();
@@ -618,7 +618,7 @@ describe('a trade on every chart', () => {
     await showCharts();
     await long();
     const press = (button: number) => act(async () => {
-      strip('left', 'stop')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button, clientY: yOf(95) }));
+      strip('left', 'stop')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button, clientY: yOf(95) }));
     });
     await press(2);
     expect(strip('left', 'stop')!.style.background).toBe('transparent');

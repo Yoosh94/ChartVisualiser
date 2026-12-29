@@ -7,7 +7,8 @@ import { openTrades } from '../../utils/openTrades';
 import { stopLevels } from '../../utils/tradeEntries';
 import { roundPrice } from '../../utils/tradeDraft';
 import type { TradeLevels } from '../../utils/tradeLevels';
-import { dragPrice, grabReach, leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
+import { grabReach } from '../../utils/screen';
+import { dragPrice, leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
 
 const LEVELS = [
   { key: 'takeProfit', name: 'target', color: '#22c55e' },

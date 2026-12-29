@@ -95,10 +95,6 @@ export function leaveTypedBox(pressed: Element): void {
   if (focused instanceof HTMLElement && !pressed.contains(focused)) focused.blur();
 }
 
-/** How far each side of a level it can be grabbed: more for a finger than for a mouse. */
-export const grabReach = (): number =>
-  (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches ? 12 : 4);
-
 /** Drag from a press of the mouse or a finger: the chart holds still, `move` is told the price under the pointer and the one
  *  pressed, and `release` is called when the button is let go. */
 export function dragPrice(

@@ -11,7 +11,8 @@ import PlaybookSelect from '../Playbook/PlaybookSelect';
 import EntryChoice from '../Trade/EntryChoice';
 import { useTradeName } from '../Trade/useTradeName';
 import { addCandidates } from '../../utils/tradeEntries';
-import { dragPrice, grabReach, useSpot, type ChartRefs } from './levelDrag';
+import { grabReach } from '../../utils/screen';
+import { dragPrice, useSpot, type ChartRefs } from './levelDrag';
 
 const GREEN = '#4ade80';
 const RED = '#f87171';

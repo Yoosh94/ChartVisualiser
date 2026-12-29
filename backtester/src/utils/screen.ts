@@ -17,3 +17,7 @@ export function usePhoneLayout(): boolean {
     () => query()?.matches ?? false,
   );
 }
+
+/** How far each side of a price level it can be grabbed: more for a finger than for a mouse. */
+export const grabReach = (): number =>
+  (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches ? 12 : 4);

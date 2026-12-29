@@ -4,7 +4,8 @@
 import { useState, type ReactNode } from 'react';
 import { openR } from '../../../server/tradeResults.mjs';
 import { useStore } from '../../store/useStore';
-import { TIMEFRAMES, type Timeframe } from '../../utils/aggregation';
+import { TIMEFRAMES } from '../../utils/aggregation';
+import type { Timeframe } from '../../types';
 import { openTrades, tradeLabel } from '../../utils/openTrades';
 import { playbookNameOf } from '../../utils/playbookStore';
 import { STEP_OPTIONS } from '../../utils/steps';
@@ -136,7 +137,7 @@ function TradeRows({ onDetails }: { onDetails: () => void }) {
               </b>
               <span className="phone-label">
                 {r === null ? 'Waiting order' : `${r >= 0 ? '+' : ''}${r.toFixed(2)}R`}
-                {` · Stop ${trade.stopLoss.toFixed(2)} · Target ${trade.takeProfit.toFixed(2)}`}
+                {` · Stop ${trade.stopLoss.toFixed(2)} · Target ${trade.takeProfit?.toFixed(2) ?? 'none'}`}
               </span>
             </span>
             {open.length > 1 && (
