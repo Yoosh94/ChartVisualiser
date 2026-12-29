@@ -8,6 +8,7 @@ import type {
   Time,
   CandlestickData,
   LogicalRange,
+  IRange,
 } from 'lightweight-charts';
 import { useStore } from '../../store/useStore';
 import DraftBox from './DraftBox';
@@ -600,7 +601,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   const emaSeriesRef = useRef<Map<string, ISeriesApi<'Line'>>>(new Map());
   // Track previous candle count to only auto-scroll on first load
   const prevCandleCountRef = useRef(0);
-  const viewBeforeLookRef = useRef<LogicalRange | null>(null);
+  const viewBeforeLookRef = useRef<{ time: LogicalRange; autoScale: boolean; prices: IRange<number> | null } | null>(null);
   // Ref for allCandles to use in mouse handlers without stale closures
   const allCandlesRef = useRef<Candle[]>([]);
 
@@ -1387,7 +1388,13 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
 
     // The view from before a look, to go back to when it ends.
     const timeScale = chart.timeScale();
-    if (firstLater < allCandles.length) viewBeforeLookRef.current ??= timeScale.getVisibleLogicalRange();
+    const priceScale = series.priceScale();
+    if (firstLater < allCandles.length && !viewBeforeLookRef.current) {
+      const time = timeScale.getVisibleLogicalRange();
+      if (time) {
+        viewBeforeLookRef.current = { time, autoScale: priceScale.options().autoScale, prices: priceScale.getVisibleRange() };
+      }
+    }
 
     const data = allCandles.map((c, i) => {
       if (i < firstLater) return toCandlestickData(c);
@@ -1421,12 +1428,19 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     if (!before) return;
     if (firstLater < allCandles.length) {
       // The newest candles at the right, and room enough for all the later ones beside those before them.
-      const width = Math.max(before.to - before.from, (allCandles.length - firstLater) * 2 + 10);
+      const width = Math.max(before.time.to - before.time.from, (allCandles.length - firstLater) * 2 + 10);
       // Clear of the price scale, with room for the replay mark's label.
       const to = allCandles.length - 1 + Math.max(3, width * 0.12);
       timeScale.setVisibleLogicalRange({ from: to - width, to });
+      // A price scale set by hand could leave the later candles off it, and the chart cannot be moved
+      // while the note is up.
+      priceScale.setAutoScale(true);
     } else {
-      timeScale.setVisibleLogicalRange(before);
+      timeScale.setVisibleLogicalRange(before.time);
+      if (!before.autoScale && before.prices) {
+        priceScale.setAutoScale(false);
+        priceScale.setVisibleRange(before.prices);
+      }
       viewBeforeLookRef.current = null;
     }
   }, [allCandles, firstLater, fitToContext]);
