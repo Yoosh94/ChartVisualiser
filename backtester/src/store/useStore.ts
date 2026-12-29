@@ -141,8 +141,8 @@ interface AppStore {
   setAutoPlayInterval: (ms: number) => void;
   previousDayCount: number;
   setPreviousDayCount: (count: number) => void;
-  /** How many trading days of history to load AND show, per timeframe. Configured in Settings,
-   *  persisted per browser. A 15m chart shows more calendar days than a 1m chart (its own value). */
+  /** How many trading days of history to load, per timeframe. Configured in Settings,
+   *  persisted per browser. A 15m chart loads more days than a 1m chart (its own value). */
   contextDaysByTimeframe: Record<Timeframe, number>;
   setContextDaysForTimeframe: (tf: Timeframe, days: number) => void;
   resetContextDays: () => void;
@@ -395,7 +395,7 @@ const MARK_RETRY_MS = 5_000;
 
 // The context window = how many trading days of history to LOAD. It must satisfy the largest
 // timeframe currently on screen (in split view, the largest of the panes) so every pane can
-// show its configured span. Per-timeframe day counts are user-configurable (Settings) + persisted.
+// has its configured history. Per-timeframe day counts are user-configurable (Settings) + persisted.
 function contextDaysNeeded(state: {
   splitView: SplitViewConfig;
   mainTimeframe: Timeframe;
@@ -569,7 +569,7 @@ export const useStore = create<AppStore>((set, get) => ({
     set({ previousDaysCandles: getPreviousDaysCandles(candles, backtest.availableDates, backtest.currentDateIndex, count, displayTimezoneZone) });
   },
 
-  // Set how many days of history a given timeframe loads & shows. Persisted; re-slices if active.
+  // Set how many days of history a given timeframe loads. Persisted; re-slices if active.
   setContextDaysForTimeframe: (tf, days) => {
     const next = { ...get().contextDaysByTimeframe, [tf]: clampContextDays(days) };
     set({ contextDaysByTimeframe: next });

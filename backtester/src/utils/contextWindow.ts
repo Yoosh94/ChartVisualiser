@@ -1,7 +1,9 @@
 import type { Candle, SplitViewConfig, Timeframe } from '../types';
 import { candleSpan, TIMEFRAME_SECONDS } from './aggregation';
+import type { ChartAxis } from './chartAxis';
 import { lowerBoundByTime } from './reveal';
 import { toZoneTime } from './timezone';
+import { tradingDaySpan } from './tradingDay';
 
 // ~1-min bars in a CFD trading day (~22h including the daily break). Used to convert a number of
 // trading days into a bar count for a given timeframe.
@@ -11,9 +13,9 @@ export const CTX_BARS_PER_DAY = 1320;
 // reasonably ask for months; 1-min raw for ~a year is ~330k bars, which the app already handles.
 export const MAX_CONTEXT_DAYS = 250;
 
-// How many trading days of history to load AND show per timeframe. Higher timeframes default to
-// more days so each shows a useful span (15m ≈ 2 weeks, 1m ≈ 2 days). Fully configurable in the
-// Settings modal and persisted per browser.
+// How many trading days of history to load per timeframe. Higher timeframes default to more days.
+// Charts up to 1h open on two of them (zoomRange); larger ones open on all. Fully configurable in
+// the Settings modal and persisted per browser.
 export const DEFAULT_CONTEXT_DAYS: Record<Timeframe, number> = {
   '1m': 2,
   '2m': 3,
@@ -71,10 +73,30 @@ export function clampContextDays(days: number): number {
   return Math.max(1, Math.min(MAX_CONTEXT_DAYS, Math.round(days)));
 }
 
-// Number of `tf` bars that span `days` trading days — used to size a chart's initial viewport.
+// About how many `tf` bars span `days` trading days.
 export function barsForDays(days: number, tf: Timeframe): number {
   const tfMin = TIMEFRAME_SECONDS[tf] / 60;
   return Math.max(1, Math.ceil((days * CTX_BARS_PER_DAY) / tfMin));
+}
+
+/**
+ * What a chart is zoomed to when it opens, changes timeframe or starts a new day, as candle indexes.
+ * Up to 1h it runs from the start of the trading day before the newest candle's, or from the first
+ * candle when there is none. Larger timeframes show their `days` of context.
+ */
+export function zoomRange(
+  candles: readonly { time: number }[], tf: Timeframe, days: number, axis: ChartAxis, dayStartHour: number,
+): { from: number; to: number } {
+  const to = candles.length + 2;
+  if (TIMEFRAME_SECONDS[tf] > 3600) {
+    return { from: Math.max(0, candles.length - barsForDays(days, tf)) - 1, to };
+  }
+  const firstOfDay = (i: number) =>
+    lowerBoundByTime(candles, axis.toAxis(tradingDaySpan(axis.toUtc(candles[i].time), dayStartHour).start));
+  const today = candles.length ? firstOfDay(candles.length - 1) : 0;
+  const start = today > 0 ? firstOfDay(today - 1) : 0;
+  // Candles sit on whole indexes: half a candle before the first one shows all of it and no more.
+  return { from: start - 0.5, to };
 }
 
 // Merge a persisted (possibly partial / stale) map with defaults, so newly-added timeframes always

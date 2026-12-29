@@ -104,7 +104,8 @@ export default function SettingsModal() {
             Context window — days of history per timeframe
           </div>
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 14, lineHeight: 1.5 }}>
-            How many trading days each timeframe loads and shows on the chart. In split view, the
+            How many trading days of history each timeframe loads. 1m to 1h charts open on the last two
+            trading days, and you can scroll left for the rest. In split view, the
             larger of the two panes' timeframes decides how much data is loaded. Range 1–{MAX_CONTEXT_DAYS} days.
           </div>
 

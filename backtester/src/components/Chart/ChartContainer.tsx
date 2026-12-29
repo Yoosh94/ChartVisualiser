@@ -26,7 +26,7 @@ import { htfProgress, formatRemaining, formatCloseClock } from '../../utils/htfC
 import { measureMove, formatPips, formatPoints, formatSpan, priceFormatFor, type Measurement } from '../../utils/pips';
 import { calculateEMA } from '../../utils/tradeCalculations';
 import { reached } from '../../utils/drawings';
-import { barsForDays, completeFirstCandle, DEFAULT_CONTEXT_DAYS, lastTradingDays } from '../../utils/contextWindow';
+import { completeFirstCandle, DEFAULT_CONTEXT_DAYS, lastTradingDays, zoomRange } from '../../utils/contextWindow';
 import { isNyseRegularHours, convertSpan, formatInZone } from '../../utils/timezone';
 import { dayStartHourFor } from '../../utils/tradingDay';
 import { BoxDrawingPrimitive, timeToPixel } from './BoxDrawingPlugin';
@@ -624,7 +624,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   const priceFormat = useMemo(() => priceFormatFor(paneSymbol), [paneSymbol]);
   const loadedPreviousDays = useStore((s) => s.previousDaysCandles);
   const splitViewEnabled = useStore((s) => s.splitView.enabled);
-  // How many trading days THIS pane should show (its own timeframe's configured span).
+  // How many trading days of history THIS pane keeps (its own timeframe's configured span).
   const contextDays = useStore((s) => s.contextDaysByTimeframe[timeframe] ?? DEFAULT_CONTEXT_DAYS[timeframe]);
   const placement = useStore((s) => s.placement);
   const trades = useStore((s) => s.trades);
@@ -794,20 +794,15 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     return toChartCandles(filterSessionHours([...previousDaysCandles, ...visibleCandles], altIncludeExtended));
   }, [needsAltExtendedVariant, timeframe, ctxDisplayAlt, visibleCandles, previousDaysCandles, toChartCandles, filterSessionHours, altIncludeExtended]);
 
-  // Reset the viewport to show this pane's configured number of trading days, anchored to the live
-  // edge. Used on first load and whenever the timeframe / configured days change (setData otherwise
-  // preserves the old logical range, leaving freshly-loaded context scrolled off to the left).
+  // Reset the viewport, anchored to the newest candle (see zoomRange). Used on first load and
+  // whenever the timeframe, day or configured days change (setData otherwise preserves the old
+  // logical range, leaving freshly-loaded context scrolled off to the left).
   const fitToContext = useCallback(() => {
     const chart = chartRef.current;
-    if (!chart) return;
-    const len = allCandlesRef.current.length;
-    if (len === 0) return;
-    const barsToShow = barsForDays(contextDays, timeframe);
-    chart.timeScale().setVisibleLogicalRange({
-      from: Math.max(0, len - barsToShow) - 1,
-      to: len + 2,
-    });
-  }, [contextDays, timeframe]);
+    const candles = allCandlesRef.current;
+    if (!chart || candles.length === 0) return;
+    chart.timeScale().setVisibleLogicalRange(zoomRange(candles, timeframe, contextDays, axis, dayStartHour));
+  }, [contextDays, timeframe, axis, dayStartHour]);
 
   // --------------------------------------------------------------------------
   // Chart creation / teardown
@@ -836,6 +831,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         borderColor: COLORS.grid,
         timeVisible: true,
         secondsVisible: false,
+        // The default 0.5 px would cut two days of 1-minute candles short on a small chart.
+        minBarSpacing: 0.05,
       },
     });
 
