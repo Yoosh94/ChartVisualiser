@@ -3,6 +3,7 @@
 // its heading to see the chart underneath.
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { usePhoneLayout } from '../../utils/screen';
 import { useStore } from '../../store/useStore';
 import { cannotBeSaved, COPY_AND_RELOAD } from '../../utils/backtestStore';
 import { playbookNameOf } from '../../utils/playbookStore';
@@ -125,6 +126,7 @@ function Reminders({ typed, setTyped }: { typed: string | null; setTyped: (typed
 }
 
 function Ask({ prompt }: { prompt: NotePrompt }) {
+  const phone = usePhoneLayout();
   const trade = useStore(s => s.trades.find(t => t.uid === prompt.uid));
   const playbooks = useStore(s => s.playbooks);
   const zone = useStore(s => s.displayTimezoneZone);
@@ -163,8 +165,8 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
           else if (e.key === 'Escape' && !text && list === null) dismiss();
         }}
         style={{
-          position: 'absolute', top: at?.y ?? '18%', left: at?.x ?? '50%', transform: at ? undefined : 'translateX(-50%)',
-          width: forEntry ? 560 : 420, maxWidth: 'calc(100% - 32px)', maxHeight: '70%', overflowY: 'auto', boxSizing: 'border-box', padding: 16,
+          position: 'absolute', top: at?.y ?? (phone ? 8 : '18%'), left: at?.x ?? '50%', transform: at ? undefined : 'translateX(-50%)',
+          width: forEntry ? 560 : 420, maxWidth: 'calc(100% - 32px)', maxHeight: phone ? 'calc(100% - 16px)' : '70%', overflowY: 'auto', boxSizing: 'border-box', padding: 16,
           background: '#161616', border: '1px solid #444', borderRadius: 8, color: '#e0e0e0',
           boxShadow: '0 8px 32px rgba(0,0,0,0.6)',
         }}
@@ -180,10 +182,10 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
             {action && <span style={{ color: '#888' }}> · {action.price?.toFixed(2)} at {formatInZone(action.time, zone, true)}</span>}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-          <textarea aria-label={TITLES[prompt.kind]} autoFocus rows={7} value={text} readOnly={state === 'saving'}
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: phone ? 'wrap' : 'nowrap' }}>
+          <textarea aria-label={TITLES[prompt.kind]} autoFocus rows={phone ? 4 : 7} value={text} readOnly={state === 'saving'}
             placeholder={NOTE_PLACEHOLDERS[prompt.kind]}
-            onChange={e => setText(e.target.value)} style={{ ...field, flex: 1, minWidth: 0 }} />
+            onChange={e => setText(e.target.value)} style={{ ...field, flex: 1, minWidth: phone ? '100%' : 0 }} />
           {forEntry && <Reminders typed={list} setTyped={setList} />}
         </div>
         {(state === 'failed' || state === 'refused') && (

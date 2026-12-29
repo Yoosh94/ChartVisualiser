@@ -2,7 +2,7 @@
 // and on one chart the controls that confirm it. Every chart draws the same draft from the store.
 // The box holds levels only, so it shows no price past the replay time.
 
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { moneyOf, useStore } from '../../store/useStore';
 import { pricePrecision } from '../../utils/pips';
 import { lastEnded } from '../../utils/replay';
@@ -11,7 +11,7 @@ import PlaybookSelect from '../Playbook/PlaybookSelect';
 import EntryChoice from '../Trade/EntryChoice';
 import { useTradeName } from '../Trade/useTradeName';
 import { addCandidates } from '../../utils/tradeEntries';
-import { dragPrice, useSpot, type ChartRefs } from './levelDrag';
+import { dragPrice, grabReach, useSpot, type ChartRefs } from './levelDrag';
 
 const GREEN = '#4ade80';
 const RED = '#f87171';
@@ -58,7 +58,7 @@ const button: CSSProperties = {
   flex: 1, border: 'none', borderRadius: 4, padding: '5px 6px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
 };
 const small: CSSProperties = {
-  border: 'none', borderRadius: 4, padding: '2px 4px', fontSize: 11, fontWeight: 700, cursor: 'pointer', flexShrink: 0,
+  border: 'none', borderRadius: 4, padding: 'var(--draft-button-padding, 2px 4px)', fontSize: 11, fontWeight: 700, cursor: 'pointer', flexShrink: 0,
 };
 const panel: CSSProperties = {
   position: 'absolute', background: 'rgba(14,14,14,0.96)', border: '1px solid #333', borderRadius: 6,
@@ -119,7 +119,7 @@ export default function DraftBox(props: Props) {
   // A drawing tool goes through the box and its levels to the chart. The controls still take the pointer.
   const pointerEvents = drawingMode ? 'none' : 'auto';
 
-  const drag = (event: ReactMouseEvent, move: (price: number, from: number) => void) => {
+  const drag = (event: ReactPointerEvent, move: (price: number, from: number) => void) => {
     if (event.button === 0) updateDraft({ chartId });
     dragPrice(event, props, move);
   };
@@ -128,22 +128,22 @@ export default function DraftBox(props: Props) {
   const zone = (from: number, to: number, color: string, name: string) => (
     <div
       data-draft={name} title="Drag to move the whole trade"
-      onMouseDown={e => drag(e, (price, start) => {
+      onPointerDown={e => drag(e, (price, start) => {
         const moved = shiftLevels(levels, price - start, symbol);
         // An addition's target is the whole trade's, so dragging the addition leaves it.
         updateDraft(adding ? { ...moved, takeProfit } : moved);
       })}
       style={{
         position: 'absolute', left, width: BOX_WIDTH, top: Math.min(from, to), height: Math.abs(to - from),
-        background: color, cursor: 'move', pointerEvents,
+        background: color, cursor: 'move', pointerEvents, touchAction: 'none',
       }}
     />
   );
   const handle = (key: 'entryPrice' | 'stopLoss' | 'takeProfit', y: number, name: string) => (
     <div
       data-draft={name} title={`Drag to move the ${name}`}
-      onMouseDown={e => drag(e, price => updateDraft({ [key]: roundPrice(price, symbol) }))}
-      style={{ position: 'absolute', left: 0, width: spot.width, top: y - 4, height: 8, cursor: 'ns-resize', pointerEvents }}
+      onPointerDown={e => drag(e, price => updateDraft({ [key]: roundPrice(price, symbol) }))}
+      style={{ position: 'absolute', left: 0, width: spot.width, top: y - grabReach(), height: 2 * grabReach(), cursor: 'ns-resize', pointerEvents, touchAction: 'none' }}
     />
   );
 

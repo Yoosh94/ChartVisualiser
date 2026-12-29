@@ -1,6 +1,6 @@
 // Price levels drawn over one chart: where they are on screen, and dragging them.
 
-import { useEffect, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { useEffect, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
 export interface ChartRefs {
@@ -95,10 +95,14 @@ export function leaveTypedBox(pressed: Element): void {
   if (focused instanceof HTMLElement && !pressed.contains(focused)) focused.blur();
 }
 
-/** Drag from a mouse press: the chart holds still, `move` is told the price under the pointer and the one
+/** How far each side of a level it can be grabbed: more for a finger than for a mouse. */
+export const grabReach = (): number =>
+  (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches ? 12 : 4);
+
+/** Drag from a press of the mouse or a finger: the chart holds still, `move` is told the price under the pointer and the one
  *  pressed, and `release` is called when the button is let go. */
 export function dragPrice(
-  event: ReactMouseEvent, { chartRef, seriesRef, containerRef }: ChartRefs,
+  event: ReactPointerEvent, { chartRef, seriesRef, containerRef }: ChartRefs,
   move: (price: number, from: number) => void, release?: () => void,
 ): void {
   const chart = chartRef.current;
@@ -112,17 +116,21 @@ export function dragPrice(
   if (from === null) return;
   chart.applyOptions({ handleScroll: false, handleScale: false });
   setDragging(true);
-  const onMove = (e: MouseEvent) => {
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerId !== event.pointerId) return;
     const price = series.coordinateToPrice(e.clientY - top);
     if (price !== null) move(price, from);
   };
-  const onUp = () => {
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId !== event.pointerId) return;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
     chart.applyOptions({ handleScroll: true, handleScale: true });
     setDragging(false);
     release?.();
   };
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
 }

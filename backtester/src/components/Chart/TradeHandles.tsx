@@ -7,7 +7,7 @@ import { openTrades } from '../../utils/openTrades';
 import { stopLevels } from '../../utils/tradeEntries';
 import { roundPrice } from '../../utils/tradeDraft';
 import type { TradeLevels } from '../../utils/tradeLevels';
-import { dragPrice, leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
+import { dragPrice, grabReach, leaveTypedBox, useSpot, type ChartRefs } from './levelDrag';
 
 const LEVELS = [
   { key: 'takeProfit', name: 'target', color: '#22c55e' },
@@ -50,7 +50,7 @@ export default function TradeHandles(refs: ChartRefs) {
       {shown.map(({ key, name, level, color, uid, entry, id }, i) => (
         <div
           key={id} data-level={level} data-trade={uid} data-entry={entry} title={`Drag to move the ${name}`}
-          onMouseDown={event => {
+          onPointerDown={event => {
             let levels: TradeLevels | null = null;
             if (event.button === 0) {
               setDragged(id);
@@ -66,7 +66,7 @@ export default function TradeHandles(refs: ChartRefs) {
             });
           }}
           style={{
-            position: 'absolute', left: 0, width: spot.width, top: spot.ys[i] - 4, height: 8,
+            position: 'absolute', left: 0, width: spot.width, top: spot.ys[i] - grabReach(), height: 2 * grabReach(), touchAction: 'none',
             cursor: 'ns-resize', pointerEvents: 'auto', background: dragged === id ? `${color}33` : 'transparent',
           }}
         />

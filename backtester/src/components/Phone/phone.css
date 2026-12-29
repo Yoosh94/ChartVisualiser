@@ -1,0 +1,34 @@
+.phone { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.phone button, .phone-top select {
+  min-height: 40px; padding: 0 10px; border: none; border-radius: 8px;
+  background: #222; color: #ddd; font: inherit; cursor: pointer;
+}
+.phone button:disabled { opacity: 0.4; }
+.phone-top { display: flex; align-items: center; gap: 6px; padding: 6px; }
+.phone-clock { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-align: center; color: #888; font-size: 12px; }
+.phone-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.phone-chart { flex: 1; min-height: 0; min-width: 0; position: relative; }
+.phone-controls { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+.phone-row { display: flex; align-items: center; gap: 6px; }
+.phone-row button { min-width: 0; }
+.phone-row[role='group'] button { flex: 1; padding: 0; }
+.phone-row button.big { flex: 1; min-height: 46px; font-size: 16px; font-weight: 700; }
+.phone-row button.next { flex: 2; }
+.phone button.on, .phone button.next { background: #4a9eff; color: #fff; }
+.phone button.buy { background: #4ade80; color: #000; }
+.phone button.sell { background: #f87171; color: #000; }
+.phone-label { display: block; color: #888; font-size: 12px; }
+.phone-grow { flex: 1; min-width: 0; overflow: hidden; }
+.phone-trade { background: #1a1a2e; border-radius: 8px; padding: 4px 8px; }
+.phone-trade b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone-trade .up { color: #4ade80; }
+.phone-trade .down { color: #f87171; }
+.phone-sheet { position: fixed; inset: 0; z-index: 900; overflow-y: auto; background: #0a0a0a; display: flex; flex-direction: column; }
+.phone-sheet .phone-back { flex-shrink: 0; margin: 6px; }
+.phone-panel { flex: 1; min-height: 0; }
+
+/* Held sideways, the controls stand beside the chart. */
+@media (orientation: landscape) {
+  .phone-main { flex-direction: row; }
+  .phone-controls { width: 320px; flex-shrink: 0; overflow-y: auto; }
+}
