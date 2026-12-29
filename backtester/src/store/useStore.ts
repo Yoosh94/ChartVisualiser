@@ -22,6 +22,7 @@ import { lowerBoundByTime } from '../utils/reveal';
 import { changedLevels, levelMoveProblem, type TradeLevels } from '../utils/tradeLevels';
 import { candleEnd, countEnded, firstEndingFrom, lastEnded, previousClose, skipTarget } from '../utils/replay';
 import { gaveUp, passMinutes } from '../utils/tradeStep';
+import { canLookFrom, LOOK_CANDLES, lookEnd, lookUntilOf, type Look } from '../utils/lookAhead';
 import { noteParts, notesDue, withNote, type NotePrompt } from '../utils/tradeNotes';
 import { addCandidates, additionLevels, additionProblem, openEntries, partialProblem } from '../utils/tradeEntries';
 import { chosenTrade, isOpen, openTrades } from '../utils/openTrades';
@@ -166,6 +167,10 @@ interface AppStore {
   // ---- Notes ----
   /** The notes to ask for, the one asked for now first. */
   notePrompts: NotePrompt[];
+  /** A look at later candles from the note asked for. Never saved; read it with `lookUntilOf`. */
+  look: Look | null;
+  /** Show more of what came after, on the charts only. False if the later prices could not be loaded. */
+  showNextCandles: () => Promise<boolean>;
   /** Trades that closed in the minute they filled, as they really are. `trades` has them as they were at
    *  the fill until their entry note has been asked for. They are already saved as they are here. */
   heldResults: Trade[];
@@ -990,6 +995,37 @@ export const useStore = create<AppStore>((set, get) => ({
 
   // ---- Notes ----
   notePrompts: [],
+  look: null,
+
+  showNextCandles: async () => {
+    const prompt = get().notePrompts[0];
+    if (!prompt || !canLookFrom(prompt.kind)) return true;
+    // Gone if the note is, or its backtest: the look then ends with it.
+    const asked = () => get().notePrompts[0]?.id === prompt.id;
+    const from = lookUntilOf(get()) ?? get().replayTime;
+    const { splitView, mainTimeframe, symbol, selectedTicker } = get();
+    const step = TIMEFRAME_SECONDS[splitView.enabled ? splitView.leftTimeframe : mainTimeframe];
+    const dayStartHour = dayStartHourFor(symbol);
+    const lastYear = Math.max(...(selectedTicker?.years ?? []), -Infinity);
+    try {
+      // Years in order, as findAhead loads them, so that no candle beyond a missing year is counted.
+      for (let year = utcYear(get().replayTime); ; year++) {
+        await get().ensureYearLoaded(year);
+        if (!asked()) return true;
+        const state = get();
+        const found = lookEnd(state.candles, from, LOOK_CANDLES, t => candleSpan(t, step, dayStartHour).start,
+          c => isOnChart(state, c), year < lastYear ? Date.UTC(year + 1, 0, 1) / 1000 : Infinity);
+        if (found.complete || year >= lastYear) {
+          if (found.until > from) set({ look: { promptId: prompt.id, until: found.until } });
+          return true;
+        }
+      }
+    } catch (e) {
+      console.error('[look] later prices could not be loaded', e);
+      set({ isLoadingData: false });
+      return false;
+    }
+  },
   heldResults: [],
 
   saveNote: (promptId, text) => {

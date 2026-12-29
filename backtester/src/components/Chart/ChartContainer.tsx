@@ -7,12 +7,16 @@ import type {
   MouseEventParams,
   Time,
   CandlestickData,
+  LogicalRange,
 } from 'lightweight-charts';
 import { useStore } from '../../store/useStore';
 import DraftBox from './DraftBox';
 import TradeHandles from './TradeHandles';
 import TradeLabels from './TradeLabels';
 import { openTrades } from '../../utils/openTrades';
+import { lookLevels, lookUntilOf } from '../../utils/lookAhead';
+import { countEnded } from '../../utils/replay';
+import { lowerBoundByTime } from '../../utils/reveal';
 import { stopLevels } from '../../utils/tradeEntries';
 import { tradeFills } from '../../utils/tradeMarkers';
 import { TradeDiamonds } from '../../utils/tradeDiamonds';
@@ -68,6 +72,11 @@ const COLORS = {
   takeProfit: '#22c55e',
   separator: '#ffffff33',
   placementGuide: 'rgba(255,255,255,0.75)',
+  // Candles after the replay time, during a look, and the line where it is.
+  laterUp: 'rgba(74,222,128,0.35)',
+  laterDown: 'rgba(248,113,113,0.35)',
+  replayMark: '#facc15',
+  laterEdge: '#9ca3af',
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -591,6 +600,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   const emaSeriesRef = useRef<Map<string, ISeriesApi<'Line'>>>(new Map());
   // Track previous candle count to only auto-scroll on first load
   const prevCandleCountRef = useRef(0);
+  const viewBeforeLookRef = useRef<LogicalRange | null>(null);
   // Ref for allCandles to use in mouse handlers without stale closures
   const allCandlesRef = useRef<Candle[]>([]);
 
@@ -637,6 +647,10 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     [open, levelPreview],
   );
   const isActive = useStore((s) => s.backtest.isActive);
+  // A look at later candles, from an exit's note. The trade is the one the note is about.
+  const lookUntil = useStore(lookUntilOf);
+  const lookedAt = useStore((s) => (lookUntilOf(s) === null ? undefined : s.trades.find((t) => t.uid === s.notePrompts[0].uid)));
+  const lookedLevels = useMemo(() => lookedAt && lookLevels(lookedAt), [lookedAt]);
 
   const placeDraft = useStore((s) => s.placeDraft);
 
@@ -702,11 +716,25 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     [splitViewEnabled, loadedPreviousDays, contextDays, displayTimezoneZone, loadedCandles, timeframe, dayStartHour],
   );
 
+  // During a look, the candles after the replay time follow those shown. Only this chart's drawing
+  // reads them.
+  const laterCandles = useMemo(
+    () => (lookUntil === null ? EMPTY_CANDLES
+      : loadedCandles.slice(countEnded(loadedCandles, replayTime), countEnded(loadedCandles, lookUntil))),
+    [lookUntil, loadedCandles, replayTime],
+  );
+  const shownCandles = useMemo(
+    () => (laterCandles.length ? [...visibleCandles, ...laterCandles] : visibleCandles),
+    [visibleCandles, laterCandles],
+  );
+
   // How far through the higher-timeframe bar the newest revealed 1m candle sits. Null on a 1m
   // pane (nothing to count) or before the first reveal.
   const htf = useMemo(
-    () => htfProgress(visibleCandles.length ? visibleCandles[visibleCandles.length - 1].time : null, timeframe, dayStartHour),
-    [visibleCandles, timeframe, dayStartHour],
+    // None during a look, which shows candles past the one it counts.
+    () => (lookUntil !== null ? null
+      : htfProgress(visibleCandles.length ? visibleCandles[visibleCandles.length - 1].time : null, timeframe, dayStartHour)),
+    [lookUntil, visibleCandles, timeframe, dayStartHour],
   );
 
   // Extended-hours filter (NYSE regular hours, DST-aware) — a fixed real-world market fact,
@@ -743,13 +771,20 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     if (timeframe === '1m') {
       // 1m needs no aggregation — only filter + shift the growing revealed tail, then concat the
       // stable context.
-      const vis = toChartCandles(filterSessionHours(visibleCandles, showExtendedHours));
+      const vis = toChartCandles(filterSessionHours(shownCandles, showExtendedHours));
       return ctxDisplay.length ? [...ctxDisplay, ...vis] : vis;
     }
     // Higher timeframes: filter, then aggregate the COMBINED window so a bucket straddling the
     // day boundary isn't split into two same-timestamp candles (which lightweight-charts rejects).
-    return toChartCandles(filterSessionHours([...previousDaysCandles, ...visibleCandles], showExtendedHours));
-  }, [timeframe, ctxDisplay, visibleCandles, previousDaysCandles, toChartCandles, filterSessionHours, showExtendedHours]);
+    return toChartCandles(filterSessionHours([...previousDaysCandles, ...shownCandles], showExtendedHours));
+  }, [timeframe, ctxDisplay, shownCandles, previousDaysCandles, toChartCandles, filterSessionHours, showExtendedHours]);
+
+  // The first candle that holds prices from after the replay time: it and those after it are dimmed.
+  const firstLater = useMemo(() => {
+    const first = filterSessionHours(laterCandles, showExtendedHours)[0];
+    if (!first) return allCandles.length;
+    return lowerBoundByTime(allCandles, axis.toAxis(candleSpan(first.time, TIMEFRAME_SECONDS[timeframe], dayStartHour).start));
+  }, [laterCandles, allCandles, filterSessionHours, showExtendedHours, axis, timeframe, dayStartHour]);
 
   // Keep ref in sync for mouse handlers
   allCandlesRef.current = allCandles;
@@ -760,8 +795,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   const historyStart = (previousDaysCandles[0] ?? visibleCandles[0])?.time;
   const chartSessionMarks = useMemo<SessionMarkData[]>(() => {
     if (historyStart === undefined) return [];
-    return sessionMarks({
-      candles: loadedCandles, from: historyStart, replayTime, timeframe, switches: sessionSwitches,
+    const marks: SessionMarkData[] = sessionMarks({
+      candles: loadedCandles, from: historyStart, replayTime: lookUntil ?? replayTime, timeframe, switches: sessionSwitches,
       isShown: (c) => showExtendedHours || isNyseRegularHours(c.time),
     }).map(({ session, kind, time }) => ({
       time: axis.toAxis(time),
@@ -770,7 +805,16 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       lineStyle: kind === 'open' ? 'solid' : 'dashed',
       row: SESSIONS.indexOf(session),
     }));
-  }, [loadedCandles, historyStart, replayTime, timeframe, sessionSwitches, showExtendedHours, axis, displayTimezoneZone]);
+    // Where replay is, on the boundary before the first candle that holds later prices.
+    if (lookUntil !== null && firstLater > 0 && firstLater < allCandles.length) {
+      marks.push({
+        time: allCandles[firstLater - 1].time + TIMEFRAME_SECONDS[timeframe] / 2,
+        label: `Replay ${formatInZone(replayTime, displayTimezoneZone).slice(0, 5)}`,
+        color: COLORS.replayMark, lineStyle: 'dashed', row: SESSIONS.length,
+      });
+    }
+    return marks;
+  }, [lookUntil, firstLater, allCandles, loadedCandles, historyStart, replayTime, timeframe, sessionSwitches, showExtendedHours, axis, displayTimezoneZone]);
 
   // A second, opposite-of-display extended-hours variant — computed only when some visible EMA
   // is actually pinned to the setting OPPOSITE of what's currently shown (e.g. chart showing
@@ -788,11 +832,11 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   const allCandlesAlt = useMemo<Candle[]>(() => {
     if (!needsAltExtendedVariant) return EMPTY_CANDLES;
     if (timeframe === '1m') {
-      const vis = toChartCandles(filterSessionHours(visibleCandles, altIncludeExtended));
+      const vis = toChartCandles(filterSessionHours(shownCandles, altIncludeExtended));
       return ctxDisplayAlt.length ? [...ctxDisplayAlt, ...vis] : vis;
     }
-    return toChartCandles(filterSessionHours([...previousDaysCandles, ...visibleCandles], altIncludeExtended));
-  }, [needsAltExtendedVariant, timeframe, ctxDisplayAlt, visibleCandles, previousDaysCandles, toChartCandles, filterSessionHours, altIncludeExtended]);
+    return toChartCandles(filterSessionHours([...previousDaysCandles, ...shownCandles], altIncludeExtended));
+  }, [needsAltExtendedVariant, timeframe, ctxDisplayAlt, shownCandles, previousDaysCandles, toChartCandles, filterSessionHours, altIncludeExtended]);
 
   // Reset the viewport, anchored to the newest candle (see zoomRange). Used on first load and
   // whenever the timeframe, day or configured days change (setData otherwise preserves the old
@@ -931,7 +975,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     // as the display filter itself — a coarser aggregated candle's single timestamp isn't
     // "within" a narrow window), then shifted into display time to line up with the candles.
     const sessionBands: SessionBandData[] = showExtendedHours
-      ? computeExtendedHoursBands([...previousDaysCandles, ...visibleCandles]).map((b) => ({
+      ? computeExtendedHoursBands([...previousDaysCandles, ...shownCandles]).map((b) => ({
           ...convertSpan(b, axis.toAxis),
           fillColor: EXTENDED_HOURS_BAND_COLOR,
         }))
@@ -968,7 +1012,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     // Depend on allCandles too: whenever the candle set changes (reveal, context growth, split-view
     // re-slice) we re-sync the primitive's candle list AND re-map the drawings together, so a box's
     // time→pixel mapping is never computed against a stale candle list (the split-view bleed).
-  }, [boxes, lines, rays, fibs, chartId, axis, allCandles, showExtendedHours, previousDaysCandles, visibleCandles, chartSessionMarks, timeframe]);
+  }, [boxes, lines, rays, fibs, chartId, axis, allCandles, showExtendedHours, previousDaysCandles, shownCandles, chartSessionMarks, timeframe]);
 
   // --------------------------------------------------------------------------
   // Disable chart panning/scrolling when drawing mode is active
@@ -1341,15 +1385,25 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       return;
     }
 
-    const data = allCandles.map(toCandlestickData);
+    // The view from before a look, to go back to when it ends.
+    const timeScale = chart.timeScale();
+    if (firstLater < allCandles.length) viewBeforeLookRef.current ??= timeScale.getVisibleLogicalRange();
+
+    const data = allCandles.map((c, i) => {
+      if (i < firstLater) return toCandlestickData(c);
+      const color = c.close >= c.open ? COLORS.laterUp : COLORS.laterDown;
+      // A faint body with its outline, so that it still reads as up or down.
+      return { ...toCandlestickData(c), color, borderColor: COLORS.laterEdge, wickColor: COLORS.laterEdge };
+    });
     series.setData(data);
 
     // Volume histogram, coloured by candle direction.
     volumeSeriesRef.current?.setData(
-      allCandles.map((c) => ({
+      allCandles.map((c, i) => ({
         time: c.time as unknown as Time,
         value: c.volume ?? 0,
-        color: c.close >= c.open ? 'rgba(74,222,128,0.45)' : 'rgba(248,113,113,0.45)',
+        color: i >= firstLater ? (c.close >= c.open ? COLORS.laterUp : COLORS.laterDown)
+          : c.close >= c.open ? 'rgba(74,222,128,0.45)' : 'rgba(248,113,113,0.45)',
       })),
     );
 
@@ -1362,7 +1416,20 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       fitToContext();
     }
     prevCandleCountRef.current = allCandles.length;
-  }, [allCandles, fitToContext]);
+
+    const before = viewBeforeLookRef.current;
+    if (!before) return;
+    if (firstLater < allCandles.length) {
+      // The newest candles at the right, and room enough for all the later ones beside those before them.
+      const width = Math.max(before.to - before.from, (allCandles.length - firstLater) * 2 + 10);
+      // Clear of the price scale, with room for the replay mark's label.
+      const to = allCandles.length - 1 + Math.max(3, width * 0.12);
+      timeScale.setVisibleLogicalRange({ from: to - width, to });
+    } else {
+      timeScale.setVisibleLogicalRange(before);
+      viewBeforeLookRef.current = null;
+    }
+  }, [allCandles, firstLater, fitToContext]);
 
   // Re-fit the viewport when the context window itself changes — i.e. on timeframe switch,
   // context-size change, or day change (all of which re-slice `previousDaysCandles`), but NOT
@@ -1370,7 +1437,8 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
   // Keying on previousDaysCandles is essential: setPreviousDayCount loads years async, so a
   // timeframe switch settles over two renders and we must fit once the real context arrives.
   useEffect(() => {
-    fitToContext();
+    // Not during a look, which has placed the view itself: loading a later year re-makes these.
+    if (!viewBeforeLookRef.current) fitToContext();
   }, [previousDaysCandles, timeframe, contextDays, fitToContext]);
 
   // --------------------------------------------------------------------------
@@ -1408,6 +1476,7 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
     // --- Open trades (solid) and waiting orders (dotted) ---
     // With several, each line carries its trade's number, as its label does, and the chosen one's are thicker.
     drawnTrades.forEach((trade, i) => {
+      if (trade.uid === lookedAt?.uid) return;   // drawn below, with the stops of entries already closed
       const several = drawnTrades.length > 1;
       const number = several ? ` ${i + 1}` : '';
       const width = several && trade.uid === chosenUid ? 2 : 1;
@@ -1424,6 +1493,15 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
       }
     });
 
+    // --- The trade looked at: its levels also once it has closed ---
+    if (lookedLevels) {
+      createLine(lookedLevels.entry, COLORS.entry, 'Entry');
+      for (const stop of lookedLevels.stops) {
+        createLine(stop.price, COLORS.stopLoss, stop.entry === undefined ? 'SL' : `SL E${stop.entry + 1}`);
+      }
+      if (lookedLevels.target != null) createLine(lookedLevels.target, COLORS.takeProfit, 'TP');
+    }
+
     // --- Draft lines (dashed) ---
     if (placement.step === 'draft') {
       const dashed = LightweightCharts.LineStyle.Dashed;
@@ -1438,12 +1516,17 @@ function ChartContainer({ timeframe = '1m', chartId, showTradeOverlay = true }: 
         createLine(placement.takeProfit, COLORS.takeProfit, 'TP', dashed);
       }
     }
-  }, [drawnTrades, open, levelPreview, chosenUid, placement]);
+  }, [drawnTrades, open, levelPreview, chosenUid, placement, lookedAt, lookedLevels]);
 
   // The price scale makes room for the levels, so that each chart shows them. It goes by the saved ones,
   // and holds still while one is dragged. A scale set by hand stays as it is.
   const levelDragging = useLevelDragging();
-  const scaleLevels = JSON.stringify(levelsToShow(open, placement));
+  const scaleLevels = JSON.stringify([
+    ...levelsToShow(open, placement),
+    ...(lookedLevels
+      ? [lookedLevels.entry, ...lookedLevels.stops.map((s) => s.price), lookedLevels.target].filter((p) => !!p)
+      : []),
+  ]);
   useEffect(() => {
     if (levelDragging) return;
     const prices = JSON.parse(scaleLevels) as number[];
