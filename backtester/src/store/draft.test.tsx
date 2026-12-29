@@ -165,6 +165,14 @@ describe('the draft on every chart', () => {
     expect(new Set(taking())).toEqual(new Set(['auto']));
   });
 
+  it('moves a level by the distance dragged, so that one grabbed beside its line does not jump', async () => {
+    await open();
+    await showCharts();
+    await draw();
+    await drag('left', 'stop', 91, 96);
+    expect(s().placement.stopLoss).toBe(95);
+  });
+
   it('shows its figures on each chart while it is dragged', async () => {
     await open();
     await showCharts();

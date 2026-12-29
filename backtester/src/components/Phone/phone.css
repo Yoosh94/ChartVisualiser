@@ -26,7 +26,10 @@
 .app-phone [data-label] button { display: none; }
 
 /* The note's buttons stay in view when the keyboard leaves little room and the pop-up scrolls. */
-.app-phone .note-buttons { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 8px 0 16px; background: #161616; }
+.app-phone .note-buttons { position: sticky; bottom: -16px; padding: 8px 0; background: #161616; }
+
+/* The phone layout shows one chart, chosen at the top: the menu has no split controls. */
+.app-phone .split-controls { display: none !important; }
 
 /* The folded draft controls leave room to drag the levels beside them. */
 .app-phone [data-folded] { max-width: 150px; }

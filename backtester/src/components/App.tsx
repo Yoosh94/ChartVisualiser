@@ -62,6 +62,13 @@ const C = {
 export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false);
   const phone = usePhoneLayout();
+  // The history to load depends on the charts shown, and the phone layout shows one.
+  const wasPhone = useRef(phone);
+  useEffect(() => {
+    if (wasPhone.current === phone) return;
+    wasPhone.current = phone;
+    useStore.getState().syncContextWindow();
+  }, [phone]);
 
   // ---- Resizable trade panel ----
   const [panelWidth, setPanelWidth] = useState(340);
@@ -116,6 +123,8 @@ export default function App() {
   const showStrategyBuilder = useStore((s) => s.showStrategyBuilder);
   const setShowStrategyBuilder = useStore((s) => s.setShowStrategyBuilder);
   const setShowSettings = useStore((s) => s.setShowSettings);
+  const showTradePanel = useStore((s) => s.showTradePanel);
+  const setShowTradePanel = useStore((s) => s.setShowTradePanel);
   const trades = useStore((s) => s.trades);
   const splitView = useStore((s) => s.splitView);
   const setChartShare = useStore((s) => s.setChartShare);
@@ -163,7 +172,9 @@ export default function App() {
       if (useStore.getState().notePrompts.length) return;
 
       if (e.key === 'Escape') {
-        cancelPlacement();
+        // The help over the charts is closed first, and a draft under it is kept.
+        if (showShortcuts) setShowShortcuts(false);
+        else cancelPlacement();
         return;
       }
 
@@ -223,6 +234,7 @@ export default function App() {
       setAutoPlay,
       cancelPlacement,
       startPlacement,
+      showShortcuts,
     ]
   );
 
@@ -763,6 +775,21 @@ export default function App() {
           >
             Trades
           </button>
+          {/* A phone has "Trade details" in its menu. */}
+          {isActive && !phone && (
+            <button
+              onClick={() => setShowTradePanel(!showTradePanel)}
+              aria-pressed={showTradePanel}
+              style={{
+                ...styles.tbBtn,
+                color: showTradePanel ? C.blue : C.muted,
+                borderBottom: showTradePanel ? `2px solid ${C.blue}` : '2px solid transparent',
+                borderRadius: 0,
+              }}
+            >
+              Trade panel
+            </button>
+          )}
           <button
             onClick={() => setShowSettings(true)}
             style={{
@@ -860,21 +887,25 @@ export default function App() {
               <ChartContainer chartId="main" timeframe={mainTimeframe} showTradeOverlay={true} />
             )}
           </div>
-          {/* Drag handle */}
-          <div
-            onMouseDown={handleDragStart}
-            style={{
-              width: 4,
-              cursor: 'col-resize',
-              background: isDragging ? C.blue : C.border,
-              flexShrink: 0,
-              transition: isDragging ? 'none' : 'background 0.15s',
-            }}
-          />
-          {/* Trade panel with dynamic width */}
-          <div style={{ width: panelWidth, maxWidth: '50%', flexShrink: 0, borderLeft: `1px solid ${C.border}`, overflow: 'auto' }}>
-            <TradePanel />
-          </div>
+          {showTradePanel && (
+            <>
+              {/* Drag handle */}
+              <div
+                onMouseDown={handleDragStart}
+                style={{
+                  width: 4,
+                  cursor: 'col-resize',
+                  background: isDragging ? C.blue : C.border,
+                  flexShrink: 0,
+                  transition: isDragging ? 'none' : 'background 0.15s',
+                }}
+              />
+              {/* Trade panel with dynamic width */}
+              <div style={{ width: panelWidth, maxWidth: '50%', flexShrink: 0, borderLeft: `1px solid ${C.border}`, overflow: 'auto' }}>
+                <TradePanel />
+              </div>
+            </>
+          )}
         </div>
       )}
 

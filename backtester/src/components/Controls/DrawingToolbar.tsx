@@ -230,57 +230,60 @@ function DrawingToolbar() {
         </span>
       )}
 
-      {/* ---- Split View: one chart, two side by side, or three (one side split top/bottom) ---- */}
-      <span style={{ color: colors.muted }}>Split:</span>
-      <div style={segmentedGroup}>
-        {SPLIT_CHOICES.map((c, idx) => (
-          <button
-            key={c.panes}
-            onClick={() => setSplitPanes(c.panes)}
-            title={c.title}
-            style={{
-              ...segmentBtn(activePanes === c.panes),
-              ...(idx === SPLIT_CHOICES.length - 1 ? { borderRight: 'none' } : {}),
-            }}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-
-      {/* ---- Timeframe Selectors (labelled by pane position) ---- */}
-      {splitView.enabled ? (
-        <>
-          <span style={separatorStyle} />
-          {tfSelect(stackLeft ? 'L-top:' : 'Left:', splitView.leftTimeframe, setLeftTimeframe)}
-          {stackLeft && tfSelect('L-bottom:', splitView.stackedTimeframe, setStackedTimeframe)}
-          {tfSelect(stackRight ? 'R-top:' : 'Right:', splitView.rightTimeframe, setRightTimeframe)}
-          {stackRight && tfSelect('R-bottom:', splitView.stackedTimeframe, setStackedTimeframe)}
-          {activePanes === 3 && (
+      {/* The phone layout shows one chart, so it has no use for these. */}
+      <span className="split-controls" style={{ display: 'contents' }}>
+        {/* ---- Split View: one chart, two side by side, or three (one side split top/bottom) ---- */}
+        <span style={{ color: colors.muted }}>Split:</span>
+        <div style={segmentedGroup}>
+          {SPLIT_CHOICES.map((c, idx) => (
             <button
-              onClick={() => setStackedSide(stackLeft ? 'right' : 'left')}
-              style={smallBtn}
-              title={`Stack the ${stackLeft ? 'right' : 'left'} side instead`}
+              key={c.panes}
+              onClick={() => setSplitPanes(c.panes)}
+              title={c.title}
+              style={{
+                ...segmentBtn(activePanes === c.panes),
+                ...(idx === SPLIT_CHOICES.length - 1 ? { borderRight: 'none' } : {}),
+              }}
             >
-              ⇄
+              {c.label}
             </button>
-          )}
-        </>
-      ) : (
-        <>
-          <span style={separatorStyle} />
-          <span style={{ color: colors.muted }}>TF:</span>
-          <select
-            value={mainTimeframe}
-            onChange={(e) => setMainTimeframe(e.target.value as Timeframe)}
-            style={selectStyle}
-          >
-            {TIMEFRAMES.map((tf) => (
-              <option key={tf} value={tf}>{tf}</option>
-            ))}
-          </select>
-        </>
-      )}
+          ))}
+        </div>
+
+        {/* ---- Timeframe Selectors (labelled by pane position) ---- */}
+        {splitView.enabled ? (
+          <>
+            <span style={separatorStyle} />
+            {tfSelect(stackLeft ? 'L-top:' : 'Left:', splitView.leftTimeframe, setLeftTimeframe)}
+            {stackLeft && tfSelect('L-bottom:', splitView.stackedTimeframe, setStackedTimeframe)}
+            {tfSelect(stackRight ? 'R-top:' : 'Right:', splitView.rightTimeframe, setRightTimeframe)}
+            {stackRight && tfSelect('R-bottom:', splitView.stackedTimeframe, setStackedTimeframe)}
+            {activePanes === 3 && (
+              <button
+                onClick={() => setStackedSide(stackLeft ? 'right' : 'left')}
+                style={smallBtn}
+                title={`Stack the ${stackLeft ? 'right' : 'left'} side instead`}
+              >
+                ⇄
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <span style={separatorStyle} />
+            <span style={{ color: colors.muted }}>TF:</span>
+            <select
+              value={mainTimeframe}
+              onChange={(e) => setMainTimeframe(e.target.value as Timeframe)}
+              style={selectStyle}
+            >
+              {TIMEFRAMES.map((tf) => (
+                <option key={tf} value={tf}>{tf}</option>
+              ))}
+            </select>
+          </>
+        )}
+      </span>
 
       {/* ---- Separator ---- */}
       <span style={separatorStyle} />

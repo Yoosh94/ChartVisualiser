@@ -28,8 +28,26 @@ const button: CSSProperties = {
 /** Where the pop-up was last dragged to. The next one opens there, until the page is reloaded. */
 let movedTo: Point | null = null;
 
-/** Lets the pop-up be dragged by its heading. `at` stays null until it has been. */
-function useDrag() {
+/** The part of the window that can be seen. An iPhone's keyboard covers the page without shrinking it. */
+interface View { left: number; top: number; width: number; height: number }
+
+function useVisibleView(enabled: boolean): View | null {
+  const [view, setView] = useState<View | null>(null);
+  useEffect(() => {
+    const seen = window.visualViewport;
+    if (!enabled || !seen) return;
+    const read = () => setView({ left: seen.offsetLeft, top: seen.offsetTop, width: seen.width, height: seen.height });
+    read();
+    seen.addEventListener('resize', read);
+    seen.addEventListener('scroll', read);
+    return () => { seen.removeEventListener('resize', read); seen.removeEventListener('scroll', read); };
+  }, [enabled]);
+  return enabled ? view : null;
+}
+
+/** Lets the pop-up be dragged by its heading, within `view`, or the window without one. `at` stays null until
+ *  it has been. */
+function useDrag(view: View | null) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(movedTo);
   /** Where the pointer holds the box, from its top left, while it is being dragged. */
@@ -37,7 +55,7 @@ function useDrag() {
 
   const inWindow = (point: Point) => keepInWindow(point,
     { width: box.current?.offsetWidth ?? 0, height: box.current?.offsetHeight ?? 0 },
-    { width: window.innerWidth, height: window.innerHeight });
+    view ?? { width: window.innerWidth, height: window.innerHeight });
 
   // A pop-up of another width, one that grows, or a smaller window, must not leave it over the edge. This
   // leaves `movedTo` alone, so that it goes back there when there is room again.
@@ -48,7 +66,8 @@ function useDrag() {
     const grown = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
     if (box.current) grown?.observe(box.current);
     return () => { window.removeEventListener('resize', fit); grown?.disconnect(); };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view?.width, view?.height]);
 
   const release = () => { held.current = null; };
   const handle = {
@@ -57,7 +76,7 @@ function useDrag() {
       // Leaves the cursor in the note, and selects no text while dragging.
       e.preventDefault();
       const { left, top } = box.current.getBoundingClientRect();
-      held.current = { x: e.clientX - left, y: e.clientY - top };
+      held.current = { x: e.clientX - left + (view?.left ?? 0), y: e.clientY - top + (view?.top ?? 0) };
       e.currentTarget.setPointerCapture?.(e.pointerId);
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
@@ -135,7 +154,8 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
   /** The reminder list while it is being changed. */
   const [list, setList] = useState<string | null>(null);
   const dismiss = () => useStore.getState().dismissNote(prompt.id);
-  const { box, at, handle } = useDrag();
+  const view = useVisibleView(phone);
+  const { box, at, handle } = useDrag(view);
 
   if (!trade) return null;
   const action = prompt.at === null ? trade.actions?.find(a => a.type === 'filled') : trade.actions?.[prompt.at];
@@ -156,7 +176,8 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
   };
 
   return (
-    <div className={phone ? 'app-phone' : undefined} style={{ position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,0.2)' }}>
+    <div className={phone ? 'app-phone' : undefined}
+      style={{ position: 'fixed', ...(view ?? { inset: 0 }), zIndex: 10001, background: 'rgba(0,0,0,0.2)' }}>
       <div
         ref={box} role="dialog" aria-modal="true" aria-label={`${TITLES[prompt.kind]}: ${name}`}
         onKeyDown={e => {
@@ -186,7 +207,7 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
           <textarea aria-label={TITLES[prompt.kind]} autoFocus rows={phone ? 4 : 7} value={text} readOnly={state === 'saving'}
             placeholder={NOTE_PLACEHOLDERS[prompt.kind]}
             onChange={e => setText(e.target.value)} style={{ ...field, flex: 1, minWidth: phone ? '100%' : 0 }} />
-          {forEntry && <Reminders typed={list} setTyped={setList} />}
+          {forEntry && !phone && <Reminders typed={list} setTyped={setList} />}
         </div>
         {(state === 'failed' || state === 'refused') && (
           <div role="alert" style={{ color: '#f87171', fontSize: 12, marginTop: 8 }}>
@@ -200,6 +221,8 @@ function Ask({ prompt }: { prompt: NotePrompt }) {
             Save note
           </button>
         </div>
+        {/* Under the buttons on a phone, so that the keyboard does not push them below the list. */}
+        {forEntry && phone && <Reminders typed={list} setTyped={setList} />}
       </div>
     </div>
   );

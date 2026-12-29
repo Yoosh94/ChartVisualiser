@@ -35,3 +35,11 @@ Known limits:
 - Three split charts at 768x600 are small, and their labels crowd the price scale.
 
 NOT VERIFIED: Safari, Firefox and a real touch screen; the server notice banner; the partial-exit form and "Entries and exits" were checked only for clipping, not by eye.
+
+## After review
+
+- A closed trade panel leaves no empty column, and a "Trade panel" button beside "Trades" brings it back.
+- Esc closes the shortcuts help, and leaves a draft under it.
+- A level dragged with the mouse moves by the distance dragged, so it no longer jumps to a pointer beside its line.
+
+`npm test` 902 passed, `npx tsc -b` clean, `npm run lint` the 11 problems there before. Panel closed and reopened in Chromium at 1280x700.

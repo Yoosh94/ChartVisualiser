@@ -79,18 +79,24 @@ const buy = () => step(async () => {
   await s().confirmPlacement({ atMarket: true });
 });
 
-/** One finger on a level: pressed, moved and lifted, with a second finger moving about meanwhile. */
-async function swipe(level: string, from: number, to: number, end = 'pointerup') {
-  const finger = { bubbles: true, pointerType: 'touch', pointerId: 7 };
+/** The first finger pressing something. */
+const finger = { bubbles: true, pointerType: 'touch', pointerId: 7, isPrimary: true };
+const other = { ...finger, pointerId: 8, isPrimary: false };
+const strip = (level: string) => page.querySelector<HTMLElement>(`[data-level="${level}"]`)!;
+const fire = (target: EventTarget, type: string, price: number, more: PointerEventInit = {}, x = 0) =>
+  target.dispatchEvent(new PointerEvent(type, { ...finger, ...more, clientX: x, clientY: yOf(price) }));
+
+/** One finger on a level: pressed, moved and lifted. */
+async function swipe(level: string, from: number, to: number, { end = 'pointerup', dx = 0 } = {}) {
   await act(async () => {
-    page.querySelector(`[data-level="${level}"]`)!.dispatchEvent(new PointerEvent('pointerdown', { ...finger, clientY: yOf(from) }));
-    window.dispatchEvent(new PointerEvent('pointermove', { ...finger, clientY: yOf(to) }));
-    window.dispatchEvent(new PointerEvent('pointermove', { ...finger, pointerId: 8, clientY: yOf(to + 30) }));
-    window.dispatchEvent(new PointerEvent('pointerup', { ...finger, pointerId: 8 }));
-    window.dispatchEvent(new PointerEvent(end, finger));
+    fire(strip(level), 'pointerdown', from);
+    fire(window, 'pointermove', to, {}, dx);
+    fire(window, end, to, {}, dx);
     await settle();
   });
 }
+const levels = () => [trades()[0].stopLoss, trades()[0].takeProfit];
+const wait = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 550)));
 
 describe('the phone layout', () => {
   it('shows one chart and what replays and trades, with the step chosen apart from the timeframe', async () => {
@@ -123,26 +129,114 @@ describe('the phone layout', () => {
     expect(button('Playbook')).toBeUndefined();
   });
 
-  it('moves the stop and target under one finger, grabbed from further than a mouse would', async () => {
+  it('moves a level by as far as the finger is dragged, from a tab at one edge of its line', async () => {
     await buy();
-    const stop = page.querySelector<HTMLElement>('[data-level="stop"]')!;
-    expect(stop.style.height).toBe('24px');
-    await swipe('stop', 90, 95);
-    await swipe('target', 120, 130, 'pointercancel');   // the browser can take a touch over
-    expect(trades()[0]).toMatchObject({ stopLoss: 95, takeProfit: 130 });
+    expect([strip('stop').style.height, strip('stop').style.width, strip('stop').style.left]).toEqual(['24px', '64px', '536px']);
+    expect(strip('stop').textContent).toContain('stop');
+    await swipe('stop', 91, 96);   // pressed a point above the line, which does not jump there
+    await swipe('target', 119, 129);
+    expect(levels()).toEqual([95, 130]);
     // The finger is up: another one moving does not move a level.
-    await act(async () => { window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 7, clientY: yOf(99) })); });
+    await act(async () => { fire(window, 'pointermove', 99); });
     expect(s().levelPreview).toBeNull();
   });
 
-  it('closes a trade on the second tap only', async () => {
+  it.each([
+    ['a wobble under 8 pixels', 91.5, 0],
+    ['a sideways pan', 96, 80],
+  ])('moves no level on %s', async (_, to, dx) => {
+    await buy();
+    await swipe('stop', 90, to, { dx });
+    expect(levels()).toEqual([90, 120]);
+  });
+
+  it('gives up a drag for good once it has started sideways', async () => {
+    await buy();
+    await act(async () => {
+      fire(strip('stop'), 'pointerdown', 90);
+      fire(window, 'pointermove', 90, {}, 30);
+      fire(window, 'pointermove', 110, {}, 30);
+      fire(window, 'pointerup', 110, {}, 30);
+      await settle();
+    });
+    expect(levels()).toEqual([90, 120]);
+  });
+
+  it('puts the level back when a second finger comes down, or the browser takes the touch', async () => {
+    await buy();
+    await act(async () => {
+      fire(strip('stop'), 'pointerdown', 90);
+      fire(window, 'pointermove', 96);
+    });
+    expect(s().levelPreview).toMatchObject({ stopLoss: 96 });
+    await act(async () => {
+      fire(strip('target'), 'pointerdown', 120, other);   // on another tab, where it must not start a drag
+      fire(window, 'pointermove', 130, other);
+      fire(window, 'pointerup', 130, other);
+      fire(window, 'pointermove', 99);
+      fire(window, 'pointerup', 99);
+      await settle();
+    });
+    await swipe('target', 120, 130, { end: 'pointercancel' });
+    expect([...levels(), s().levelPreview]).toEqual([90, 120, null]);
+  });
+
+  it('puts a draft back when its drag is taken over', async () => {
+    await tap('Long');
+    const draft = () => [s().placement.entryPrice, s().placement.stopLoss, s().placement.takeProfit];
+    const before = draft();
+    for (const part of ['stop', 'profit zone']) {
+      await act(async () => {
+        const grabbed = page.querySelector(`[data-draft="${part}"]`)!;
+        fire(grabbed, 'pointerdown', 100);
+        fire(window, 'pointermove', 110);
+      });
+      expect(draft()).not.toEqual(before);
+      await act(async () => { fire(window, 'pointercancel', 110); });
+      expect(draft()).toEqual(before);
+    }
+  });
+
+  it('closes a trade on a second tap, and not on a double tap', async () => {
     await buy();
     await tap('Close trade');
-    await tap('Keep it');
+    // Where "Close trade" was, under the same finger, is "Keep it".
+    expect(button('Keep it')!.parentElement!.lastElementChild).toBe(button('Keep it'));
+    await tap(/^Close at 100/);
     expect(trades()[0].status).toBe('active');
+    await tap('Keep it');
     await tap('Close trade');
+    await wait();
     await tap(/^Close at 100/);
     expect(trades()[0].status).toBe('closed');
+  });
+
+  it('keeps a draft that was double tapped into being', async () => {
+    await tap('Long');
+    await tap('Cancel trade');
+    expect(s().placement.step).toBe('draft');
+    await wait();
+    await tap('Cancel trade');
+    expect(s().placement.step).toBe('idle');
+  });
+
+  it('names a filled trade and prices its close before the day\'s first candle', async () => {
+    await buy();
+    await act(async () => useStore.setState({ visibleCandles: [] }));
+    expect(page.querySelector('.phone-trade')!.textContent).toContain('+0.00R');
+    expect(page.querySelector('.phone-trade')!.textContent).not.toContain('Waiting order');
+    await tap('Close trade');
+    expect(button(/^Close at 100/)!.disabled).toBe(false);
+  });
+
+  it('dates the replay time', () => {
+    expect(page.querySelector('.phone-clock')!.textContent).toBe('4 Nov 10:00 (Mon)');
+  });
+
+  it('loads the history of its one chart, whatever the computer\'s split view holds', async () => {
+    await act(async () => { s().setSplitPanes(2); s().setMainTimeframe('1d'); });
+    expect(s().previousDayCount).toBe(s().contextDaysByTimeframe['1d']);
+    expect(s().splitView.enabled).toBe(true);
   });
 
   it('closes part of a trade', async () => {

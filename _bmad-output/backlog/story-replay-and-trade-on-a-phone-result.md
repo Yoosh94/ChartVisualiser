@@ -46,3 +46,17 @@ Also: one finger pans the chart and two zoom it. No computer control clipped at 
 
 - A real phone: iOS Safari, Android Chrome, the real keyboard (iOS does not shrink the page for it).
 - A second device reaching the server over Wi-Fi, and the computer's firewall.
+
+## After review
+
+- A finger grabs a level by a marked tab at the right of its line. Nothing moves until it has gone 8 px mainly up or down; a second finger or a cancelled touch puts the level back.
+- "Keep it" stands where "Close trade" was, and Close and "Cancel trade" ignore a tap in their first half second.
+- A filled trade is priced and named correctly before the day's first candle.
+- The note pop-up follows the visible part of the screen, with its buttons above the reminders.
+- A short, wide tablet keeps the computer layout (the short-screen rule now stops at 959 px wide).
+- With a saved split view, the phone's chart loads its own timeframe's history; the menu has no split or second timeframe control.
+- The clock shows day and month. `.local` host names are accepted.
+
+`npm test` 902 passed, `npx tsc -b` clean, `npm run lint` no new problems. Chromium with touch at 390x844, 360x640 and 844x390: a pan starting on the stop line, a sideways or tiny drag from its tab, a pinch and a cancelled touch left it unchanged; a deliberate drag moved it; a double tap on Close trade and on Short closed and cancelled nothing.
+
+Still NOT VERIFIED: a real phone, including the iOS keyboard (the pop-up's handling of it is covered by a unit test only).

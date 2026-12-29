@@ -11,7 +11,8 @@ import PlaybookSelect from '../Playbook/PlaybookSelect';
 import EntryChoice from '../Trade/EntryChoice';
 import { useTradeName } from '../Trade/useTradeName';
 import { addCandidates } from '../../utils/tradeEntries';
-import { grabReach } from '../../utils/screen';
+import { coarsePointer, grabReach, TAB_WIDTH } from '../../utils/screen';
+import LevelTab from './LevelTab';
 import { dragPrice, useSpot, type ChartRefs } from './levelDrag';
 
 const GREEN = '#4ade80';
@@ -122,7 +123,8 @@ export default function DraftBox(props: Props) {
 
   const drag = (event: ReactPointerEvent, move: (price: number, from: number) => void) => {
     if (event.button === 0) updateDraft({ chartId });
-    dragPrice(event, props, move);
+    // Taken over by the browser or a second finger, it goes back to where it was.
+    dragPrice(event, props, move, undefined, () => updateDraft(levels));
   };
 
   const left = Math.max(0, spot.width - BOX_WIDTH - 4);
@@ -140,12 +142,16 @@ export default function DraftBox(props: Props) {
       }}
     />
   );
-  const handle = (key: 'entryPrice' | 'stopLoss' | 'takeProfit', y: number, name: string) => (
+  const tab = coarsePointer();
+  const handleWidth = tab ? Math.min(TAB_WIDTH, spot.width) : spot.width;
+  const handle = (key: 'entryPrice' | 'stopLoss' | 'takeProfit', y: number, name: string, color: string) => (
     <div
       data-draft={name} title={`Drag to move the ${name}`}
-      onPointerDown={e => drag(e, price => updateDraft({ [key]: roundPrice(price, symbol) }))}
-      style={{ position: 'absolute', left: 0, width: spot.width, top: y - grabReach(), height: 2 * grabReach(), cursor: 'ns-resize', pointerEvents, touchAction: 'none' }}
-    />
+      onPointerDown={e => drag(e, (price, from) => updateDraft({ [key]: roundPrice(levels[key] + price - from, symbol) }))}
+      style={{ position: 'absolute', left: spot.width - handleWidth, width: handleWidth, top: y - grabReach(), height: 2 * grabReach(), cursor: 'ns-resize', pointerEvents, touchAction: 'none' }}
+    >
+      {tab && <LevelTab name={name} color={color} />}
+    </div>
   );
 
   const hasControls = placement.chartId === chartId || (placement.chartId === undefined && isPrimary);
@@ -185,9 +191,9 @@ export default function DraftBox(props: Props) {
       <div style={{ position: 'absolute', left: 0, top: 0, width: spot.width, height: spot.plot, overflow: 'hidden', pointerEvents: 'none', zIndex: 11 }}>
         {zone(entryY, targetY, 'rgba(74,222,128,0.22)', 'profit zone')}
         {zone(entryY, stopY, 'rgba(248,113,113,0.22)', 'loss zone')}
-        {handle('takeProfit', targetY, 'target')}
-        {handle('stopLoss', stopY, 'stop')}
-        {handle('entryPrice', entryY, 'entry')}
+        {handle('takeProfit', targetY, 'target', GREEN)}
+        {handle('stopLoss', stopY, 'stop', RED)}
+        {handle('entryPrice', entryY, 'entry', '#fb923c')}
       </div>
 
       {!hasControls && (

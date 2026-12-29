@@ -1,7 +1,7 @@
 // The app on a phone: one chart, and under it (beside it, held sideways) what it takes to replay and trade.
 // Everything else is one tap away, in the menu and the trade details.
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { openR } from '../../../server/tradeResults.mjs';
 import { useStore } from '../../store/useStore';
 import { TIMEFRAMES } from '../../utils/aggregation';
@@ -11,11 +11,21 @@ import { pricePrecision } from '../../utils/pips';
 import { playbookNameOf } from '../../utils/playbookStore';
 import { lastEnded } from '../../utils/replay';
 import { STEP_OPTIONS } from '../../utils/steps';
-import { formatInZone } from '../../utils/timezone';
+import { formatInZone, toZoneTime } from '../../utils/timezone';
 import ChartContainer from '../Chart/ChartContainer';
 import PartialForm from '../Trade/PartialForm';
 import TradePanel from '../Trade/TradePanel';
 import './phone.css';
+
+/** A tap this soon after a button appears is the second of a double tap, and is not meant for it. */
+const DOUBLE_TAP_MS = 500;
+
+/** The day, month and time, such as "4 Nov 10:00 (Mon)". */
+function clockOf(time: number, zone: string): string {
+  const day = new Date(toZoneTime(time, zone) * 1000)
+    .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return `${day} ${formatInZone(time, zone)}`;
+}
 
 interface Props {
   /** What is said over the chart: a trade closed, or why replay did not move. */
@@ -30,7 +40,7 @@ export default function PhoneLayout({ notice, toolbars }: Props) {
   const [partOf, setPartOf] = useState<string | null>(null);
   const parted = useStore(s => s.trades.find(t => t.uid === partOf && t.status === 'active'));
   const timeframe = useStore(s => s.mainTimeframe);
-  const clock = useStore(s => formatInZone(s.replayTime, s.displayTimezoneZone));
+  const clock = useStore(s => clockOf(s.replayTime, s.displayTimezoneZone));
   const showTradePanel = useStore(s => s.showTradePanel);
   const placing = useStore(s => s.placement.step !== 'idle');
   const { setMainTimeframe, stopBacktest, setShowTradePanel } = useStore.getState();
@@ -119,18 +129,22 @@ function TradeRows({ onDetails, onPart }: { onDetails: () => void; onPart: (uid:
   const chosen = useStore(s => s.activeTrade);
   const playbooks = useStore(s => s.playbooks);
   const precision = pricePrecision(useStore(s => s.openBacktest?.symbol) ?? '');
-  const last = useStore(s => s.visibleCandles[s.visibleCandles.length - 1]);
-  // A draft can be drawn at the last price shown, which before the day's first candle is the day before's.
-  const priced = useStore(s => lastEnded(s.candles, s.replayTime) !== undefined);
+  // The current price, which before the day's first candle is the day before's.
+  const last = useStore(s => lastEnded(s.candles, s.replayTime));
   const { startMarketPlacement, startAddition, cancelPlacement, manualCloseTrade, cancelOrder, chooseTrade } = useStore.getState();
   /** The trade whose closing is waiting for a second tap. */
   const [closing, setClosing] = useState<string | null>(null);
+  /** When the buttons that a double tap could press by mistake appeared. */
+  const askedAt = useRef(0);
+  const placedAt = useRef(0);
+  useEffect(() => { if (placing) placedAt.current = performance.now(); }, [placing]);
+  const meant = (shownAt: number) => performance.now() - shownAt >= DOUBLE_TAP_MS;
 
   if (placing) {
     return (
       <div className="phone-row">
         <span className="phone-label phone-grow">Drag the levels, then confirm on the chart.</span>
-        <button className="big" onClick={cancelPlacement}>Cancel trade</button>
+        <button className="big" onClick={() => { if (meant(placedAt.current)) cancelPlacement(); }}>Cancel trade</button>
       </div>
     );
   }
@@ -152,7 +166,7 @@ function TradeRows({ onDetails, onPart }: { onDetails: () => void; onPart: (uid:
                 {tradeLabel(trade, playbookNameOf(trade, playbooks), open.length > 1 ? at + 1 : undefined)}
               </b>
               <span className="phone-label">
-                {r === null ? 'Waiting order' : `${r >= 0 ? '+' : ''}${r.toFixed(2)}R`}
+                {!active ? 'Waiting order' : r === null ? 'Open' : `${r >= 0 ? '+' : ''}${r.toFixed(2)}R`}
                 {` · Stop ${trade.stopLoss.toFixed(precision)} · Target ${trade.takeProfit?.toFixed(precision) ?? 'none'}`}
               </span>
             </span>
@@ -166,25 +180,30 @@ function TradeRows({ onDetails, onPart }: { onDetails: () => void; onPart: (uid:
               <button className="big sell" onClick={() => void cancelOrder(trade.uid)}>Cancel order</button>
             ) : confirming ? (
               <>
-                <button className="big" onClick={() => setClosing(null)}>Keep it</button>
                 <button className="big sell" disabled={!last}
-                  onClick={() => { setClosing(null); if (last) void manualCloseTrade(last.close, last.time, trade.uid); }}>
+                  onClick={() => {
+                    if (!meant(askedAt.current) || !last) return;
+                    setClosing(null);
+                    void manualCloseTrade(last.close, last.time, trade.uid);
+                  }}>
                   Close at {last?.close.toFixed(precision)}
                 </button>
+                {/* Where "Close trade" was, so that a second tap there keeps it. */}
+                <button className="big" onClick={() => setClosing(null)}>Keep it</button>
               </>
             ) : (
               <>
                 <button className="big" onClick={() => startAddition(trade.uid, 'main')}>+ Add</button>
                 <button className="big" onClick={() => onPart(trade.uid)}>Part close</button>
-                <button className="big sell" onClick={() => setClosing(trade.uid)}>Close trade</button>
+                <button className="big sell" onClick={() => { askedAt.current = performance.now(); setClosing(trade.uid); }}>Close trade</button>
               </>
             )}
           </div>
         </>
       )}
       <div className="phone-row">
-        <button className="big buy" disabled={!priced} onClick={() => startMarketPlacement('long')}>Long</button>
-        <button className="big sell" disabled={!priced} onClick={() => startMarketPlacement('short')}>Short</button>
+        <button className="big buy" disabled={!last} onClick={() => startMarketPlacement('long')}>Long</button>
+        <button className="big sell" disabled={!last} onClick={() => startMarketPlacement('short')}>Short</button>
       </div>
     </>
   );
