@@ -15,7 +15,7 @@ npm install
 npm start
 ```
 
-Open **http://localhost:5173** in your browser.
+Open **http://localhost:5173** in your browser. The app has no password, so it can be opened only on the computer it runs on.
 
 To run on a specific port:
 
