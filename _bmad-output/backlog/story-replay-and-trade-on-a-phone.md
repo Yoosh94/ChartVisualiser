@@ -52,3 +52,4 @@ Verify: on a phone, choose 5m, set Next to 15m, press Next, buy at market, move 
 - Decision (2026-12-29): Ayush asked for this story to be built.
 - Decision (2026-12-29): Next's step is chosen apart from the chart timeframe (on 15m, Next can move 1 minute).
 - Decision (2026-12-29): Ayush chose home Wi-Fi with no password, for now.
+- Decision (2027-01-01): Wi-Fi and phone access removed. REQ-08 no longer applies: the app and server answer this computer only. The small-screen layout stays.

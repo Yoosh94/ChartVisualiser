@@ -347,7 +347,8 @@ app.get('/api/screenshots/:uid/:chart', async (req, res) => {
   }
 });
 
-app.listen(PORT, (e) => {
+// This computer only: there is no password, so nothing on the network may reach the saved data.
+app.listen(PORT, '127.0.0.1', (e) => {
   if (e) {
     console.error(e.code === 'EADDRINUSE'
       ? `Port ${PORT} is already in use. Is the server already running?`
